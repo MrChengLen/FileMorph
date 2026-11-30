@@ -57,10 +57,10 @@
 
         <!-- FAQ — visible question-headings for humans + AI answer engines (GEO) -->
         {% call us.section(title=_('Frequently asked questions'), divided=True) %}
-        <div class="max-w-prose space-y-4">
+        <div class="max-w-prose space-y-6">
           {% for q, a in content.faq %}
-          <div>
-            <h3 class="font-semibold text-ink">{{ q }}</h3>
+          <div class="space-y-1">
+            <h3 class="text-h-card text-ink">{{ q }}</h3>
             <p>{{ a }}</p>
           </div>
           {% endfor %}

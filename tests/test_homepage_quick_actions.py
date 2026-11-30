@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Homepage quick actions — Step 2 of the operations-visibility rework
-(docs-internal/operations-visibility-konzept.md, section "Startseite").
+(the homepage part).
 
 Replaces tests/test_homepage_more_tools.py: the old "More tools" box is
 gone, and its links now live in the quick actions rendered inside the
@@ -36,8 +36,7 @@ import pytest
 
 _APP_JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "app.js"
 
-# Chip order + targets (docs-internal/operations-visibility-konzept.md,
-# "Startseite"; grouped by /tools section since 2026-10-28):
+# Chip order + targets (grouped by /tools section since 2026-10-28):
 # (url_path, EN label, DE label), in the order the page shows them.
 _CHIPS = (
     ("/pdf/compress", "Compress PDF", "PDF verkleinern"),
@@ -149,7 +148,7 @@ def test_quick_action_groups_follow_the_tools_sections(client, prefix):
         group = re.search(rf'<ul aria-labelledby="quick-actions-{family}".*?</ul>', block, re.S)
         hrefs = re.findall(r'href="([^"]+)"', group.group(0))
         assert hrefs and all(f'href="{href}"' in section for href in hrefs), family
-    sections = re.findall(r'<h2 class="text-base font-semibold text-white">([^<]+)</h2>', tools)
+    sections = re.findall(r'<section id="[a-z]+"[^>]*>\s*<h2[^>]*>([^<]+)</h2>', tools)
     assert groups == [name for name in sections if name in groups]
 
 

@@ -685,6 +685,18 @@ def test_button_hidden_and_the_look_of_a_script_disabled_button(env: Environment
     assert {"disabled:bg-surface-sunken", "disabled:cursor-not-allowed"} <= set(btn["class"])
 
 
+def test_section_id_is_opt_in(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/section.html" as s %}'
+        "{% call s.section(divided=True, id='self-hosted') %}x{% endcall %}"
+        "{% call s.section(divided=True) %}y{% endcall %}",
+    )
+    first, second = soup.find_all("section", attrs={"data-component": "section"})
+    assert first["id"] == "self-hosted"
+    assert not second.has_attr("id")
+
+
 def test_section_divided_has_a_rule_instead_of_a_box(env: Environment) -> None:
     soup = _render(
         env,

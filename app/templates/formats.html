@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_components/page.html" as up %}
+{% import "_components/page_header.html" as uh %}
 {% block title %}{{ _('Supported file formats & conversions') }} | FileMorph{% endblock %}
 {% block scripts %}<script src="{{ static_url('js/format-filter.js') }}"></script>{% endblock %}
 {% block meta_description %}{{ _('Every conversion FileMorph supports — images, documents, spreadsheets, audio and video, plus compression to a target size. Free, open source.') }}{% endblock %}
@@ -13,16 +14,21 @@
   'other': _('Other'),
 } %}
 {% call up.page(max_w='wide') %}
-<div class="space-y-10 text-gray-300 text-sm leading-relaxed">
+{#- A catalogue page, like /tools: the shared page header, a 16 px intro in a
+    42rem column, sections 48 px apart under a 24 px heading. The chips are
+    32 px targets at 14 px. format-filter.js hides a group with the hidden
+    attribute, so the elements carrying data-filter-group never get a display
+    class (it would beat the attribute), and it hides a chip with the hidden
+    class, which comes after inline-flex in the CSS and wins. -#}
+<div class="space-y-section-sm text-base leading-relaxed text-ink-muted">
 
-  <div>
-    <a href="{{ localized_url('/', current_prefix) }}" class="text-sm text-ink-faint hover:text-gray-300 transition-colors">{{ _('← Back to converter') }}</a>
-    <h1 class="text-2xl font-bold mt-4 text-white">{{ _('Supported file formats') }}</h1>
-    <p class="text-gray-400 mt-2 max-w-2xl">
+  <div class="space-y-4">
+    {{ uh.page_header(_('Supported file formats'), localized_url('/', current_prefix), _('← Back to converter')) }}
+    <p class="max-w-prose-narrow">
       {{ _('FileMorph converts between the formats below and compresses JPEG, WebP and AVIF images to a target size — PNG and TIFF are compressed losslessly, video by quality. Everything runs for free, with no account — or self-host it under AGPLv3. Pick any pair and start on the') }}
-      <a href="{{ localized_url('/', current_prefix) }}" class="text-brand-light hover:underline">{{ _('converter') }}</a>.
+      <a href="{{ localized_url('/', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('converter') }}</a>.
       {{ _('Prefer operations over formats?') }}
-      <a href="{{ localized_url('/tools', current_prefix) }}" class="text-brand-light hover:underline">{{ _('See all tools') }}</a>.
+      <a href="{{ localized_url('/tools', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('See all tools') }}</a>.
     </p>
   </div>
 
@@ -36,20 +42,20 @@
        attributes are what the format search filters by. -->
   {% for cat_key, sources in format_groups %}
   <section class="space-y-4" data-filter-group>
-    <h2 class="text-base font-semibold text-white border-b border-gray-800 pb-2">{{ category_labels.get(cat_key, cat_key) }}</h2>
-    <div class="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+    <h2 class="text-h-sect text-ink">{{ category_labels.get(cat_key, cat_key) }}</h2>
+    <div class="grid gap-6 sm:grid-cols-2">
       {% for src, targets in sources %}
-      <div class="space-y-1.5" data-filter-group>
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-200">
+      <div class="space-y-2" data-filter-group>
+        <h3 class="text-eyebrow uppercase text-ink">
           {{ _('Convert %(src)s to') % {'src': format_labels[src]} }}
         </h3>
-        <div class="flex flex-wrap gap-1.5">
+        <div class="flex flex-wrap gap-2">
           {% for tgt in targets %}
           {% set page_path = pair_pages.get((src, tgt)) %}
           <a href="{% if page_path %}{{ localized_url(page_path, current_prefix) }}{% else %}{{ localized_url('/', current_prefix) }}#convert={{ src }}-to-{{ tgt }}{% endif %}"
             data-pair="{{ src }} {{ tgt }}"
             aria-label="{{ _('Convert %(src)s to %(tgt)s') % {'src': format_labels[src], 'tgt': format_labels[tgt]} }}"
-            class="inline-block text-xs px-2 py-1 rounded border border-gray-700 bg-gray-900 text-gray-300 hover:border-brand hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors">{{ format_labels[tgt] }}</a>
+            class="inline-flex min-h-8 items-center rounded-control border border-hairline-strong bg-surface px-2.5 text-sm text-ink-soft transition-colors hover:border-brand hover:text-ink-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{{ format_labels[tgt] }}</a>
           {% endfor %}
         </div>
       </div>
@@ -60,58 +66,58 @@
 
   <!-- Compression — surfaced from the compressor modules' supported-format
        lists (same source the /api/v1/formats endpoint reads). -->
-  <section class="space-y-3" data-filter-group>
-    <h2 class="text-base font-semibold text-white border-b border-gray-800 pb-2">{{ _('Compress to a target size') }}</h2>
-    <p class="text-gray-400 max-w-2xl">
+  <section class="space-y-4" data-filter-group>
+    <h2 class="text-h-sect text-ink">{{ _('Compress to a target size') }}</h2>
+    <p class="max-w-prose-narrow">
       {{ _('FileMorph can shrink a JPEG, WebP or AVIF image to at most a target size (for example 5 MB) — useful for upload limits and email attachments. It searches for the best quality that fits and, if even the lowest quality is too big, scales the image down and says so. PNG and TIFF below are compressed losslessly and video by quality, not to a target size.') }}
-      <a href="{{ localized_url('/compress', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Try the compressor →') }}</a>
+      <a href="{{ localized_url('/compress', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Try the compressor →') }}</a>
     </p>
-    <div class="grid sm:grid-cols-2 gap-x-8 gap-y-4">
-      <div class="space-y-1.5" data-filter-group>
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-200">{{ _('Images') }}</h3>
-        <div class="flex flex-wrap gap-1.5">
+    <div class="grid gap-6 sm:grid-cols-2">
+      <div class="space-y-2" data-filter-group>
+        <h3 class="text-eyebrow uppercase text-ink">{{ _('Images') }}</h3>
+        <div class="flex flex-wrap gap-2">
           {% for fmt in compress_image %}
-          <span data-formats="{{ fmt }}" class="text-xs px-2 py-0.5 rounded border border-gray-800 bg-gray-900 text-gray-400">{{ format_labels[fmt] }}</span>
+          <span data-formats="{{ fmt }}" class="inline-flex min-h-8 items-center rounded-control border border-hairline px-2.5 text-sm text-ink-muted">{{ format_labels[fmt] }}</span>
           {% endfor %}
         </div>
       </div>
-      <div class="space-y-1.5" data-filter-group>
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-gray-200">{{ _('Video') }}</h3>
-        <div class="flex flex-wrap gap-1.5">
+      <div class="space-y-2" data-filter-group>
+        <h3 class="text-eyebrow uppercase text-ink">{{ _('Video') }}</h3>
+        <div class="flex flex-wrap gap-2">
           {% for fmt in compress_video %}
-          <span data-formats="{{ fmt }}" class="text-xs px-2 py-0.5 rounded border border-gray-800 bg-gray-900 text-gray-400">{{ format_labels[fmt] }}</span>
+          <span data-formats="{{ fmt }}" class="inline-flex min-h-8 items-center rounded-control border border-hairline px-2.5 text-sm text-ink-muted">{{ format_labels[fmt] }}</span>
           {% endfor %}
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Tools — the tool pages of the catalogue, each with the formats it
-       takes (and makes), so a format search finds them too: "PDF" shows the
-       PDF tools. Conversions with a page of their own are chips above. -->
-  <section class="space-y-3" data-filter-group>
-    <h2 class="text-base font-semibold text-white border-b border-gray-800 pb-2">{{ _('Tools') }}</h2>
-    <div class="flex flex-wrap gap-1.5">
+  {# Tools — the tool pages of the catalogue, each with the formats it takes
+     (and makes), so a format search finds them too: "PDF" shows the PDF
+     tools. Conversions with a page of their own are chips above. #}
+  <section class="space-y-4" data-filter-group>
+    <h2 class="text-h-sect text-ink">{{ _('Tools') }}</h2>
+    <div class="flex flex-wrap gap-2">
       {% for tool in tool_chips %}
       <a href="{{ localized_url(tool.path, current_prefix) }}" data-tool data-formats="{{ tool.formats|join(' ') }}"
-        class="inline-block text-xs px-2 py-1 rounded border border-gray-700 bg-gray-900 text-gray-300 hover:border-brand hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors">{{ tool.label }}</a>
+        class="inline-flex min-h-8 items-center rounded-control border border-hairline-strong bg-surface px-2.5 text-sm text-ink-soft transition-colors hover:border-brand hover:text-ink-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{{ tool.label }}</a>
       {% endfor %}
     </div>
   </section>
 
-  <!-- The tools are described on the /tools hub (IA rework PR 2); the row
-       above only names them, so the format search finds them. -->
-  <p class="text-gray-400 max-w-2xl">
-    <a href="{{ localized_url('/tools', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Looking for an operation instead of a format? Browse all tools →') }}</a>
+  {# The tools are described on the /tools hub (IA rework PR 2); the row above
+     only names them, so the format search finds them. #}
+  <p class="max-w-prose-narrow">
+    <a href="{{ localized_url('/tools', current_prefix) }}" class="inline-flex min-h-6 items-center text-brand-light hover:underline">{{ _('Looking for an operation instead of a format? Browse all tools →') }}</a>
   </p>
 
-  <section class="space-y-3 border-t border-gray-800 pt-8">
-    <h2 class="text-base font-semibold text-white">{{ _('Need a format that isn\'t listed?') }}</h2>
-    <p class="text-gray-400 max-w-2xl">
+  <section class="space-y-4 border-t border-hairline pt-8">
+    <h2 class="text-h-sect text-ink">{{ _('Need a format that isn\'t listed?') }}</h2>
+    <p class="max-w-prose-narrow">
       {{ _('FileMorph is open source and the converter registry is plugin-based — new formats are added with a small Python module. Request one or contribute it on') }}
-      <a href="https://github.com/MrChengLen/FileMorph" target="_blank" rel="noopener noreferrer" class="text-brand-light hover:underline">GitHub</a>,
+      <a href="https://github.com/MrChengLen/FileMorph" target="_blank" rel="noopener noreferrer" class="text-brand-light underline hover:text-ink-strong">GitHub</a>,
       {{ _('or reach us via the') }}
-      <a href="{{ localized_url('/contact', current_prefix) }}" class="text-brand-light hover:underline">{{ _('contact form') }}</a>.
+      <a href="{{ localized_url('/contact', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('contact form') }}</a>.
     </p>
   </section>
 

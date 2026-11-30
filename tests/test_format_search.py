@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """/formats: each conversion once, and the format search (2026-10-29).
 
-docs-internal/navigation-suche-konzept-2026-10.md. The page lists every
-conversion once, under the formats' first names: the registry also knows
+The page lists every conversion once, under the formats' first names: the registry also knows
 JPEG, TIF and HTM, which used to add 40 chips, three of them no conversion at
 all (JPG to JPEG, TIF to TIFF, TIFF to TIF). Above the list, format-filter.js
 filters it in place by format, another name, kind of file or pair. The field
@@ -225,7 +224,7 @@ def test_format_filter_js_writes_plain_text_and_fetches_nothing():
 
 
 def test_format_filter_js_hides_chips_by_class():
-    """A chip's inline-block beats the hidden attribute; the class wins."""
+    """A chip's inline-flex beats the hidden attribute; the class wins."""
     source = _JS.read_text(encoding="utf-8")
     assert "el.classList.toggle('hidden', !visible)" in source
     assert re.search(r"group\.hidden = !visible", source)

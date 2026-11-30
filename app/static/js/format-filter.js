@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Format search on /formats (docs-internal/navigation-suche-konzept-2026-10.md):
-// filters the server-rendered list in place, by format ("heic", ".jpeg"),
-// another name or a kind of file ("Word", "iPhone", "Foto") or a pair
-// ("heic to jpg"). The words and labels come from the server
+// Format search on /formats: filters the server-rendered list in place, by
+// format ("heic", ".jpeg"), another name or a kind of file ("Word", "iPhone",
+// "Foto") or a pair ("heic to jpg"). The words and labels come from the server
 // (partials/format_filter.html), the texts as data-* attributes. Without this
 // script the field stays invisible and the full list shows. The query lives in
 // the fragment (#q=), never in a query string, so it makes no new addresses.
@@ -94,7 +93,7 @@
   }
 
   function show(el, visible) {
-    // Chips carry display classes (inline-block), which beat the hidden
+    // Chips carry a display class (inline-flex), which beats the hidden
     // attribute; the class "hidden" comes later in the stylesheet and wins.
     el.classList.toggle('hidden', !visible);
   }
