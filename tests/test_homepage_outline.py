@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from bs4 import BeautifulSoup
 
 from app.core.config import settings
 from app.core.templates import templates
@@ -37,12 +38,20 @@ def stripe_enabled(monkeypatch):
     monkeypatch.setitem(templates.env.globals, "stripe_enabled", True)
 
 
+def _section_heading(html: str, text: str):
+    """The h2 with ``text``: a real heading of its own divided section, styled
+    like every other section heading on the page (UI frame package 3c)."""
+    main = BeautifulSoup(html, "html.parser").find("main")
+    h2 = main.find("h2", string=text)
+    assert h2 is not None, f"no <h2>{text}</h2>"
+    assert {"text-lg", "font-semibold", "text-ink"} <= set(h2["class"])
+    section = h2.find_parent("section")
+    assert section is not None and section["data-component"] == "section"
+    return h2
+
+
 def test_plans_block_uses_h2(client, pricing_enabled, stripe_enabled):
-    html = client.get("/en/").text
-    assert (
-        '<h2 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">'
-        "Plans</h2>" in html
-    )
+    _section_heading(client.get("/en/").text, "Plans")
 
 
 @pytest.fixture
@@ -56,19 +65,20 @@ def test_free_block_uses_h2(client, pricing_enabled, stripe_disabled):
     """Without Stripe no plan can be booked, so the free teaser takes the
     Plans block's place — with the same kind of heading."""
     html = client.get("/en/").text
-    assert (
-        '<h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">'
-        "Free</h2>" in html
-    )
+    _section_heading(html, "Free")
     assert ">Plans</h2>" not in html
 
 
 def test_for_developers_block_uses_h2(client):
-    html = client.get("/en/").text
-    assert (
-        '<h2 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">'
-        "For Developers</h2>" in html
-    )
+    _section_heading(client.get("/en/").text, "For Developers")
+
+
+def test_every_homepage_h2_has_one_look(client, pricing_enabled, stripe_disabled):
+    """Two h2 looks on one page are gone: the teasers' h2s used to be 12 px
+    grey capitals, the others 16 px white."""
+    main = BeautifulSoup(client.get("/en/").text, "html.parser").find("main")
+    looks = {frozenset(h2["class"]) for h2 in main.find_all("h2")}
+    assert looks == {frozenset({"text-lg", "font-semibold", "text-ink"})}
 
 
 def test_homepage_h2_count_default(client):

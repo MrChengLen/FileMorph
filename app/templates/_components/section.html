@@ -1,4 +1,4 @@
-{# section(title=None, eyebrow=None, padded=True, divided=False)
+{# section(title=None, eyebrow=None, padded=True, divided=False, id=None)
 
    Semantic <section> with optional eyebrow + h2 stacked above the
    body. Body is yielded via {{ caller() }}.
@@ -10,9 +10,14 @@
    divided=True is the reading section below a tool: no box, a hairline
    above it, an 18px heading and 16px body text (ink-muted; <strong> and
    <h3> in ink). Callers cap paragraphs at max-w-prose. Overrides padded.
+   A section whose heading shares a row with a link leaves title empty
+   and puts an h2 with the same classes (text-lg font-semibold text-ink)
+   into its body.
+
+   id — optional DOM id, an anchor target (the homepage's #self-hosted).
 #}
-{% macro section(title=None, eyebrow=None, padded=True, divided=False) %}
-<section class="{% if divided %}space-y-3 border-t border-hairline pt-6 text-base leading-relaxed text-ink-muted{% elif padded %}space-y-5 bg-surface-raised border border-hairline rounded-card p-card-pad-md{% else %}space-y-5{% endif %}"
+{% macro section(title=None, eyebrow=None, padded=True, divided=False, id=None) %}
+<section{% if id %} id="{{ id }}"{% endif %} class="{% if divided %}space-y-3 border-t border-hairline pt-6 text-base leading-relaxed text-ink-muted{% elif padded %}space-y-5 bg-surface-raised border border-hairline rounded-card p-card-pad-md{% else %}space-y-5{% endif %}"
          data-component="section">
   {% if eyebrow %}
   <p class="text-eyebrow uppercase text-ink-faint">{{ eyebrow }}</p>

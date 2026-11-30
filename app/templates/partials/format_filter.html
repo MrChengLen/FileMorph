@@ -1,6 +1,6 @@
-{# Format search on /formats (docs-internal/navigation-suche-konzept-2026-10.md).
-   format-filter.js filters the list below in place: by a format, another
-   name or a kind of file (search_words) or a pair ("heic to jpg").
+{# Format search on /formats. format-filter.js filters the list below in
+   place: by a format, another name or a kind of file (search_words) or a
+   pair ("heic to jpg").
    Invisible until the script runs, so without it nothing is hidden and the
    full list shows (G6); invisible, not hidden, so the field's space is kept
    and the list doesn't jump when it appears. The texts ride along as data-*
@@ -26,8 +26,8 @@
   {# No match: the status says so, these say where to go next. #}
   <div id="format-empty" hidden>
     <p class="flex flex-wrap gap-x-6 gap-y-2">
-      <button type="button" id="format-show-all" class="rounded text-brand-light hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{{ _('Show all formats') }}</button>
-      <a href="{{ localized_url('/', current_prefix) }}" class="rounded text-brand-light hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{{ _('Have the file? Drop it into the converter, it shows every target →') }}</a>
+      <button type="button" id="format-show-all" class="inline-flex min-h-6 items-center rounded-control text-brand-light hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{{ _('Show all formats') }}</button>
+      <a href="{{ localized_url('/', current_prefix) }}" class="inline-flex min-h-6 items-center rounded-control text-brand-light hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{{ _('Have the file? Drop it into the converter, it shows every target →') }}</a>
     </p>
   </div>
 </div>

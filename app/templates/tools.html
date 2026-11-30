@@ -1,33 +1,37 @@
 {% extends "base.html" %}
 {% import "_components/card.html" as uc %}
-{% import "partials/tool_sections.html" as ts with context %}
 {% import "_components/page.html" as up %}
+{% import "_components/page_header.html" as uh %}
+{% import "partials/tool_sections.html" as ts with context %}
 {% block title %}{{ content.title }} | FileMorph{% endblock %}
 {% block meta_description %}{{ content.meta }}{% endblock %}
 {% block content %}
 {% call up.page(max_w='wide') %}
-<div class="space-y-10 text-gray-300 text-sm leading-relaxed">
+{#- A catalogue page, like /formats: the shared page header, a 16 px intro in a
+    42rem column, sections 48 px apart under a 24 px heading, and the cards in
+    two columns from 640 px. -#}
+<div class="space-y-section-sm text-base leading-relaxed text-ink-muted">
 
-  <div>
-    <a href="{{ localized_url('/', current_prefix) }}" class="text-sm text-ink-faint hover:text-gray-300 transition-colors">{{ _('← Back to converter') }}</a>
-    <h1 class="text-2xl font-bold mt-4 text-white">{{ content.h1 }}</h1>
-    <p class="text-gray-400 mt-2 max-w-2xl">{{ content.hero }}</p>
-    {# The converter on the homepage is the only surface for multi-file batch
-       conversion, a mode with no URL of its own (Konsistenzregel #4), so the
-       intro names it. #}
-    <p class="text-gray-400 mt-2 max-w-2xl">
-      {{ content.intro }}
-      <a href="{{ localized_url('/', current_prefix) }}" class="text-brand-light hover:underline">{{ content.intro_link }}</a>
-    </p>
+  <div class="space-y-4">
+    {{ uh.page_header(content.h1, localized_url('/', current_prefix), _('← Back to converter')) }}
+    <div class="max-w-prose-narrow space-y-2">
+      <p>{{ content.hero }}</p>
+      {# The converter on the homepage is the only surface for multi-file batch
+         conversion, a mode with no URL of its own (Konsistenzregel #4), so the
+         intro names it. #}
+      <p>
+        {{ content.intro }}
+        <a href="{{ localized_url('/', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ content.intro_link }}</a>
+      </p>
+    </div>
+    {% if sections|length > 1 %}
+    <nav aria-label="{{ _('Tool sections') }}" class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      {% for family, cards in sections %}
+      <a href="#{{ family }}" class="inline-flex min-h-6 items-center text-brand-light hover:underline">{{ ts.section_name(family) }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
   </div>
-
-  {% if sections|length > 1 %}
-  <nav aria-label="{{ _('Tool sections') }}" class="flex flex-wrap gap-x-6 gap-y-1.5 text-sm">
-    {% for family, cards in sections %}
-    <a href="#{{ family }}" class="text-brand-light hover:underline">{{ ts.section_name(family) }}</a>
-    {% endfor %}
-  </nav>
-  {% endif %}
 
   {# One card per tool page of the page catalogue, under the name the tool
      carries on the homepage chips and in the footer. Every tool runs on the
@@ -35,15 +39,15 @@
      link: it sits in the h3, so its text is just the tool's name, and its
      after: overlay stretches over the card ("Open →" is only a cue). #}
   {% for family, cards in sections %}
-  <section id="{{ family }}" class="space-y-4{% if not loop.first %} border-t border-gray-800 pt-8{% endif %}">
-    <h2 class="text-base font-semibold text-white">{{ ts.section_name(family) }}</h2>
-    <div class="grid md:grid-cols-2 gap-6">
+  <section id="{{ family }}" class="space-y-4">
+    <h2 class="text-h-sect text-ink">{{ ts.section_name(family) }}</h2>
+    <div class="grid gap-6 sm:grid-cols-2">
       {% for card in cards %}
       {% call uc.card(interactive=True) %}
       <div class="space-y-2">
-        <h3 class="text-base font-semibold text-ink"><a href="{{ localized_url(card.path, current_prefix) }}" class="after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand">{{ card.title }}</a></h3>
-        <span class="inline-block text-xs px-2 py-0.5 rounded border border-hairline bg-surface-sunken text-ink-muted" data-location="server">{{ _('Runs via our server') }}</span>
-        <p class="text-sm text-ink-muted leading-relaxed">{{ card.desc }}</p>
+        <h3 class="text-h-card text-ink"><a href="{{ localized_url(card.path, current_prefix) }}" class="after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand">{{ card.title }}</a></h3>
+        <span class="inline-block rounded-pill border border-hairline bg-surface-sunken px-2 py-0.5 text-xs text-ink-muted" data-location="server">{{ _('Runs via our server') }}</span>
+        <p class="text-sm leading-relaxed text-ink-muted">{{ card.desc }}</p>
         <span class="inline-block text-sm text-brand-light" aria-hidden="true">{{ _('Open →') }}</span>
       </div>
       {% endcall %}
@@ -54,9 +58,9 @@
 
   {# Reverse cross-link — /formats is the format-first reference matrix, this
      hub is operations-first; each links back to the other. #}
-  <p class="text-ink-faint text-xs border-t border-gray-800 pt-8">
+  <p class="border-t border-hairline pt-8 text-sm">
     {{ _('Looking up a specific format instead? Browse the') }}
-    <a href="{{ localized_url('/formats', current_prefix) }}" class="text-brand-light hover:underline">{{ _('conversion matrix →') }}</a>
+    <a href="{{ localized_url('/formats', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('conversion matrix →') }}</a>
   </p>
 
 </div>
