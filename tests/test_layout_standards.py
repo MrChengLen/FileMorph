@@ -10,10 +10,10 @@ bottom of a short page. These checks keep the pages from drifting back:
 2. No page is sized to, or centred in, the screen height (min-h-screen,
    min-h-full): a centred page jumps when its content grows, and the footer
    ends up in the middle of a tall screen.
-3. Templates already moved onto the design tokens stay on them: no raw
-   gray-* colours, no rounded-sm/md/lg/xl/2xl/3xl, no arbitrary text sizes.
-   TOKEN_FILES grows as templates move onto the tokens, until it covers
-   every template.
+3. Templates and scripts stay on the design tokens: no raw gray-* colours
+   (print: styles excepted, they are for paper), no rounded-sm/md/lg/xl/2xl/3xl,
+   no arbitrary text sizes. Every template and script is checked except the
+   ones in NOT_YET_ON_TOKENS, which empties with the last package.
 4. Footer links stay big enough to tap: 44-px rows on a phone, 24 px from
    640 px (WCAG 2.2 SC 2.5.8).
 
@@ -53,60 +53,47 @@ _RAW_RADIUS = re.compile(
 )
 _ARBITRARY_TEXT = re.compile(r"(?<![\w-])(?:[a-z0-9]+:)*text-\[[^\]]+\]")
 
-# Templates on the design tokens: the page shell, the component macros, the
-# cookie bar and the tool pages (the shared tool layout, the three tool cards
-# and what they include). Add a template here once it is moved onto the tokens.
-TOKEN_FILES = [
-    "base.html",
-    "partials/cookie_notice.html",
-    "layouts/tool_page.html",
-    "compress.html",
-    "convert_pair.html",
-    "pdf_tool.html",
-    "video_to_gif.html",
-    "video_to_mp3.html",
-    "redact.html",
-    "device_check.html",
-    "partials/convert_tool.html",
-    "partials/pdf_tool.html",
-    "partials/redact_tool.html",
-    "partials/quick_actions.html",
-    "partials/breadcrumb.html",
-    "partials/location_hint.html",
-    # The text pages (UI frame package 3a).
-    "security.html",
-    "privacy.html",
-    "terms.html",
-    "impressum.html",
-    "contact.html",
-    # Pricing and the Compliance Edition page (package 3b).
-    "pricing.html",
-    "enterprise.html",
-    "partials/hosting_note.html",
-    # The homepage and the catalogue pages (package 3c).
-    "index.html",
-    "tools.html",
-    "formats.html",
-    "partials/format_filter.html",
-    *sorted(
-        p.relative_to(TEMPLATES).as_posix() for p in (TEMPLATES / "_components").glob("*.html")
-    ),
-]
-
-# The scripts that build or restyle markup on those pages follow the same
-# rules for the classes they set (app.js: file rows, batch summary; the PDF and
-# redact scripts: drag state, findings rows; contact.js: the status box;
-# pricing-segment.js: the audience panels; format-filter.js: the format search).
 SCRIPTS = TEMPLATES.parent / "static" / "js"
-TOKEN_SCRIPTS = [
+# Block and line comments; not the // of a URL ('https://…') in a string.
+_JS_COMMENTS = re.compile(r"/\*.*?\*/|(?<!:)//[^\n]*", re.DOTALL)
+
+
+def _pages() -> list[Path]:
+    # Email templates render for mail clients (inline styles), not for the site.
+    return sorted(p for p in TEMPLATES.rglob("*.html") if "emails" not in p.parts)
+
+
+# Not on the design tokens yet: the admin cockpit, the last package of the UI
+# frame. Empty after it, and then every template and script is checked.
+NOT_YET_ON_TOKENS = {"cockpit.html", "cockpit.js", "cockpit-metrics.js"}
+
+# Every template, and every script for the classes it sets on the markup it
+# builds or restyles (file rows, findings, key rows, the account menu …).
+TOKEN_FILES = [
+    rel
+    for rel in (p.relative_to(TEMPLATES).as_posix() for p in _pages())
+    if rel not in NOT_YET_ON_TOKENS
+]
+TOKEN_SCRIPTS = sorted(p.name for p in SCRIPTS.glob("*.js") if p.name not in NOT_YET_ON_TOKENS)
+
+# Scripts that say every message on the page itself (a notice box or a status
+# line), never in alert()/confirm(): the tools, the contact form, pricing's
+# audience switch, the format search, the account forms and the cancellation
+# page.
+MESSAGE_BOX_SCRIPTS = [
     "app.js",
     "pdf-tools.js",
     "redact.js",
     "contact.js",
     "pricing-segment.js",
     "format-filter.js",
+    "login.js",
+    "register.js",
+    "forgot-password.js",
+    "reset-password.js",
+    "verify-email.js",
+    "cancel.js",
 ]
-_JS_COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 
 
 def _code(path: Path) -> str:
@@ -116,16 +103,15 @@ def _code(path: Path) -> str:
 
 def _token_violations(code: str) -> dict[str, list[str]]:
     found = {
-        "raw gray (use ink-*, surface-*, hairline-*)": _RAW_GRAY.findall(code),
+        # A print: grey is for paper, where the light ink tokens would vanish on
+        # white (the cancel receipt prints its labels dark grey).
+        "raw gray (use ink-*, surface-*, hairline-*)": [
+            hit for hit in _RAW_GRAY.findall(code) if not hit.startswith("print:")
+        ],
         "raw radius (use rounded-card / rounded-control / rounded-pill)": _RAW_RADIUS.findall(code),
         "arbitrary text size (use the type scale)": _ARBITRARY_TEXT.findall(code),
     }
     return {rule: hits for rule, hits in found.items() if hits}
-
-
-def _pages() -> list[Path]:
-    # Email templates render for mail clients (inline styles), not for the site.
-    return sorted(p for p in TEMPLATES.rglob("*.html") if "emails" not in p.parts)
 
 
 def test_every_main_comes_from_the_page_macro():
@@ -161,15 +147,36 @@ def test_token_files_use_only_design_tokens(name):
 
 
 @pytest.mark.parametrize("name", TOKEN_SCRIPTS)
-def test_tool_scripts_set_only_design_tokens(name):
+def test_scripts_set_only_design_tokens(name):
     found = _token_violations(_JS_COMMENTS.sub("", (SCRIPTS / name).read_text(encoding="utf-8")))
     assert not found, f"{name}: {found}"
 
 
-@pytest.mark.parametrize("name", TOKEN_SCRIPTS)
-def test_tool_scripts_never_open_a_browser_dialog(name):
-    """Missing input is said in the tool's own error box (role="alert"), not in
-    alert()/confirm(): one place for every message, the way the PDF tools did."""
+def test_the_exceptions_are_real_files_still_off_the_tokens():
+    """A stale entry (a renamed cockpit file, or one already moved to the
+    tokens) would keep a name on the list that no longer exempts anything, and
+    hide that the list is done."""
+    names = {p.relative_to(TEMPLATES).as_posix() for p in _pages()}
+    names |= {p.name for p in SCRIPTS.glob("*.js")}
+    assert NOT_YET_ON_TOKENS <= names
+    for name in sorted(NOT_YET_ON_TOKENS):
+        if name.endswith(".html"):
+            code = _code(TEMPLATES / name)
+        else:
+            code = _JS_COMMENTS.sub("", (SCRIPTS / name).read_text(encoding="utf-8"))
+        assert _token_violations(code), f"{name} is on the tokens: drop it from NOT_YET_ON_TOKENS"
+
+
+def test_print_greys_are_left_to_paper():
+    assert not _token_violations('class="text-ink-muted print:text-gray-700"')
+    assert _token_violations('class="text-gray-400 print:text-gray-700"')
+
+
+@pytest.mark.parametrize("name", MESSAGE_BOX_SCRIPTS)
+def test_message_box_scripts_never_open_a_browser_dialog(name):
+    """Every message is said on the page (the tool's error box, the form's
+    notice or status line), not in alert()/confirm(): one place for every
+    message, the way the PDF tools did."""
     code = _JS_COMMENTS.sub("", (SCRIPTS / name).read_text(encoding="utf-8"))
     assert not re.search(r"(?<![\w.])(?:window\.)?(?:alert|confirm)\(", code), name
 
@@ -191,6 +198,9 @@ def test_js_comments_are_not_mistaken_for_classes():
     code = "/* was bg-gray-800 */ el.className = 'bg-surface-sunken'; // not rounded-lg\n"
     assert not _token_violations(_JS_COMMENTS.sub("", code))
     assert _token_violations(_JS_COMMENTS.sub("", "el.className = 'rounded text-gray-200';"))
+    # A URL in a string is no comment: the class after it on the line still counts.
+    url_line = "fetch('https://example.test/'); el.className = 'text-gray-200';"
+    assert _token_violations(_JS_COMMENTS.sub("", url_line))
 
 
 @pytest.mark.parametrize(

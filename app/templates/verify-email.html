@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_components/card.html" as uc %}
+{% import "_components/notice.html" as un %}
 {% import "_components/page.html" as up %}
 {% block title %}{{ _('Confirming email') }} — FileMorph{% endblock %}
 {% block content %}
@@ -7,27 +8,29 @@
   <div class="space-y-6">
 
     <div class="text-center space-y-1">
-      <h1 class="text-h-sect text-ink">{{ _('Confirm your email') }}</h1>
-      <p class="text-ink-muted text-sm">{{ _("One click and you're done") }}</p>
+      <h1 class="text-h-page text-ink">{{ _('Confirm your email') }}</h1>
+      <p class="text-sm text-ink-muted">{{ _("One click and you're done") }}</p>
     </div>
 
     {% call uc.card() %}
-    <div class="space-y-4">
+    {# verify-email.js shows one of the four boxes at a time. A flex column,
+       not space-y: the hidden ones leave no gap behind. #}
+    <div class="flex flex-col gap-4">
 
-      <div id="no-token-msg" class="hidden text-amber-400 text-sm bg-amber-950 rounded-lg px-4 py-3">
+      {% call un.notice(tone='warn', id='no-token-msg', hidden=True) %}
         {{ _('This link is missing a verification token. Sign in and request a new verification email from your dashboard.') }}
-      </div>
+      {% endcall %}
 
-      <div id="pending-msg" class="hidden text-ink-muted text-sm bg-surface-sunken rounded-lg px-4 py-3 text-center">
+      {% call un.notice(tone='info', id='pending-msg', hidden=True) %}
         {{ _('Confirming your email…') }}
-      </div>
+      {% endcall %}
 
-      <div id="success-msg" class="hidden text-emerald-400 text-sm bg-emerald-950 rounded-lg px-4 py-3 text-center space-y-2">
-        <div>{{ _('Your email is now verified.') }}</div>
-        <a href="{{ localized_url('/dashboard', current_prefix) }}" class="inline-block mt-1 text-brand-light hover:underline">{{ _('Open dashboard') }} &rarr;</a>
-      </div>
+      {% call un.notice(tone='ok', id='success-msg', hidden=True) %}
+        {{ _('Your email is now verified.') }}
+        <a href="{{ localized_url('/dashboard', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Open dashboard') }} &rarr;</a>
+      {% endcall %}
 
-      <div id="error-msg" class="hidden text-red-400 text-sm bg-red-950 rounded-lg px-4 py-3"></div>
+      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True) }}
 
       <p class="text-center text-sm text-ink-faint">
         <a href="{{ localized_url('/login', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Back to Sign In') }}</a>
