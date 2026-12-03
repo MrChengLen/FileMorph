@@ -5,29 +5,40 @@ function _t(key, fallback) {
 
 async function doLogin() {
   const btn = document.getElementById('login-btn');
+  // Enter again while signing in: one request, not two.
+  if (btn.disabled) return;
   const err = document.getElementById('error-msg');
   const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
   err.classList.add('hidden');
   btn.disabled = true;
   btn.textContent = _t('signingIn', 'Signing in\u2026');
+  let res = null;
   try {
-    const res = await fetch('/api/v1/auth/login', {
+    res = await fetch('/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    const data = await res.json();
-    if (!res.ok) { throw new Error(data.detail || _t('loginFailed', 'Login failed.')); }
-    localStorage.setItem('fm_access_token', data.access_token);
-    localStorage.setItem('fm_refresh_token', data.refresh_token);
-    window.location.href = '/dashboard';
-  } catch (e) {
-    err.textContent = e.message;
-    err.classList.remove('hidden');
-    btn.disabled = false;
-    btn.textContent = _t('signIn', 'Sign In');
-  }
+    if (res.ok) {
+      const data = await res.json();
+      localStorage.setItem('fm_access_token', data.access_token);
+      localStorage.setItem('fm_refresh_token', data.refresh_token);
+      // Back restores this page from the back/forward cache: a button left
+      // disabled there would make the guard above ignore every click and
+      // Enter (openBillingPortal resets its button the same way).
+      btn.disabled = false;
+      btn.textContent = _t('signIn', 'Sign In');
+      window.location.href = '/dashboard';
+      return;
+    }
+  } catch (_) { /* network error: reported below */ }
+  // The refusal in the page's language, from the error box: data-err-401 /
+  // -422 / -429 via getAttribute (dataset.err401 is undefined), else data-err.
+  err.textContent = (res && err.getAttribute('data-err-' + res.status)) || err.dataset.err;
+  err.classList.remove('hidden');
+  btn.disabled = false;
+  btn.textContent = _t('signIn', 'Sign In');
 }
 
 document.addEventListener('DOMContentLoaded', function () {

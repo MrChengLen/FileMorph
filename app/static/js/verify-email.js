@@ -33,22 +33,26 @@
 
   async function doVerify(token) {
     show('pending-msg');
+    let res = null;
     try {
-      const res = await fetch('/api/v1/auth/verify-email', {
+      res = await fetch('/api/v1/auth/verify-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: token }),
       });
-      const data = await res.json().catch(function () { return {}; });
-      hide('pending-msg');
-      if (!res.ok) {
-        throw new Error(data.detail || 'Verification failed.');
-      }
+    } catch (_) { /* network error: reported below */ }
+    hide('pending-msg');
+    if (res && res.ok) {
       show('success-msg');
-    } catch (e) {
-      hide('pending-msg');
-      showError(e.message);
+      // The page confirms on its own and nothing has focus: the live region
+      // reads the sentence out.
+      window.FM_announce && window.FM_announce(document.getElementById('success-text').textContent);
+      return;
     }
+    const err = document.getElementById('error-msg');
+    // The refusal in the page's language, from the error box: data-err-400 /
+    // -429 via getAttribute (dataset.err400 is undefined), else data-err.
+    showError((res && err.getAttribute('data-err-' + res.status)) || err.dataset.err);
   }
 
   document.addEventListener('DOMContentLoaded', function () {

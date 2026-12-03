@@ -21,9 +21,13 @@ Pinned contracts:
 5. ``/resend-verification`` is auth-required (401 without auth) and
    returns a no-op 200 if the user is already verified — so we
    never confirm verification state of an arbitrary email to an
-   unauthenticated caller.
+   unauthenticated caller. Its ``email_verified`` tells the two 200s
+   apart, and a mail that did not go out (no SMTP, delivery failed) is
+   a 503, never "sent": the dashboard reports what this route answers.
 6. The ``/verify-email`` HTML page renders so an email-link click
    produces a real page (not a JSON error).
+7. ``/me`` reports ``email_verified``: the dashboard offers a new
+   verification email while it is false.
 """
 
 from __future__ import annotations
@@ -34,8 +38,10 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
+from app.api.routes.auth import UserResponse
 from app.core import email as email_mod
 from app.core.auth import hash_password
+from app.core.config import settings
 from app.core.tokens import create_email_verify_token
 from app.db.models import TierEnum, User
 
@@ -47,8 +53,10 @@ _db = cloud_db()
 
 @pytest.fixture
 def mock_send_email(monkeypatch):
+    """A deployment with SMTP whose mails are captured: none leaves the process."""
     mock = AsyncMock()
     monkeypatch.setattr(email_mod, "send_email", mock)
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
     return mock
 
 
@@ -264,6 +272,7 @@ def test_resend_verification_dispatches_for_unverified(client, mock_send_email):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert res.status_code == 200
+    assert res.json()["email_verified"] is False
     assert mock_send_email.await_count == 1
     assert mock_send_email.await_args.kwargs["to"] == "alice@example.com"
 
@@ -282,7 +291,45 @@ def test_resend_verification_noop_for_already_verified(client, mock_send_email):
     )
     assert res.status_code == 200
     assert "already" in res.json()["message"].lower()
+    assert res.json()["email_verified"] is True
     mock_send_email.assert_not_awaited()
+
+
+@pytest.mark.parametrize("cause", ["no_smtp", "delivery_failed"])
+def test_resend_verification_never_reports_a_mail_that_did_not_go_out(client, monkeypatch, cause):
+    """Without SMTP ``send_email`` skips the mail, and a failed delivery is
+    swallowed: both used to answer "Verification email sent.", which the
+    dashboard would have shown as sent."""
+    asyncio.run(_insert_user(email="alice@example.com"))
+    token = _login(client, "alice@example.com")
+    if cause == "no_smtp":
+        monkeypatch.setattr(settings, "smtp_host", "")
+    else:
+        monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
+        failing = AsyncMock(side_effect=email_mod.EmailSendError("simulated smtp down"))
+        monkeypatch.setattr(email_mod, "send_email", failing)
+
+    res = client.post(
+        "/api/v1/auth/resend-verification",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 503, res.text
+
+
+@pytest.mark.parametrize("verified", [False, True])
+def test_me_reports_whether_the_email_is_verified(client, verified):
+    asyncio.run(_insert_user(email="alice@example.com", verified=verified))
+    token = _login(client, "alice@example.com")
+
+    res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200, res.text
+    assert res.json()["email_verified"] is verified
+
+
+def test_me_never_defaults_email_verified():
+    """A response that forgot the field must fail rather than say False: the
+    dashboard would offer every verified user a new verification email."""
+    assert UserResponse.model_fields["email_verified"].is_required()
 
 
 # ── Email-link landing page (GET /verify-email) ───────────────────────────────

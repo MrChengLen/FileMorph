@@ -42,6 +42,7 @@ from app.core.data_classification import (
     RESPONSE_HEADER as _DATA_CLASSIFICATION_RESPONSE_HEADER,
     normalize_classification as _normalize_data_classification,
 )
+from app.core.email import smtp_configured
 from app.core.engine import ENGINE_DIR, ENGINE_URL_PREFIX, EngineFiles, engine_tree_hash
 from app.core.i18n import (
     SUPPORTED_LOCALES,
@@ -116,6 +117,11 @@ templates.env.globals["security_contact_email"] = settings.security_contact_emai
 # flags so the plans can show while the paid ones are not bookable.
 templates.env.globals["pricing_enabled"] = bool(settings.pricing_page_enabled)
 templates.env.globals["stripe_enabled"] = bool(settings.stripe_secret_key)
+# Account emails need SMTP: without it the dashboard offers no "send a new
+# verification email" that could only fail. The function itself, called per
+# render like accounts_enabled below, so the page and the resend route read
+# the same setting.
+templates.env.globals["email_enabled"] = smtp_configured
 # Status page link (footer): empty for self-hosters, set per deployment.
 templates.env.globals["status_page_url"] = settings.status_page_url
 # Accounts: the function itself, called per render like the limit messages and

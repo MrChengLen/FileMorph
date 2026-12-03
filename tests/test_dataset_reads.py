@@ -22,11 +22,16 @@ from tests.support.dataset import dataset_keys, dataset_reads
 
 JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
 
-# script → (page, needs Stripe, keys only rows built by the script carry)
+# script → (page, fixtures the page needs, keys only rows built by the script carry)
 PAGES = {
-    "cancel.js": ("/en/cancel", True, set()),
-    "contact.js": ("/en/contact", False, set()),
-    "dashboard.js": ("/en/dashboard", True, {"revokeId"}),
+    "cancel.js": ("/en/cancel", ("stripe_on",), set()),
+    "contact.js": ("/en/contact", (), set()),
+    "dashboard.js": ("/en/dashboard", ("stripe_on", "email_on"), {"revokeId"}),
+    "forgot-password.js": ("/en/forgot-password", (), set()),
+    "login.js": ("/en/login", (), set()),
+    "register.js": ("/en/register", (), set()),
+    "reset-password.js": ("/en/reset-password", (), set()),
+    "verify-email.js": ("/en/verify-email", (), set()),
 }
 
 
@@ -38,9 +43,9 @@ def stripe_on(monkeypatch):
 
 @pytest.mark.parametrize("script", sorted(PAGES))
 def test_scripts_read_only_dataset_keys_their_page_provides(client, accounts_on, request, script):
-    path, needs_stripe, script_built = PAGES[script]
-    if needs_stripe:
-        request.getfixturevalue("stripe_on")
+    path, fixtures, script_built = PAGES[script]
+    for fixture in fixtures:
+        request.getfixturevalue(fixture)
     reads = dataset_reads((JS / script).read_text(encoding="utf-8"))
     assert reads, f"{script} reads no dataset keys — regex drift?"
     missing = reads - dataset_keys(client.get(path).text) - script_built

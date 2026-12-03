@@ -17,16 +17,36 @@
      ends a stack, where its margin would leave a strip at the bottom of the
      card. #}
   {% call uc.card() %}
-  <div class="flex items-center gap-5">
-    <div id="user-avatar"
-      class="flex size-14 shrink-0 items-center justify-center rounded-pill bg-brand-dark text-2xl font-bold text-ink-strong">?</div>
-    <div class="min-w-0 space-y-1">
-      {# break-all: a long address wraps instead of losing its end. #}
-      <p id="user-email" class="break-all font-semibold">{{ _('Loading…') }}</p>
-      <span id="user-tier"
-        class="block w-fit rounded-pill bg-brand/20 px-2 py-0.5 text-xs text-brand-light capitalize">—</span>
-      <p class="text-xs text-ink-faint">{{ _('Member since') }} <span id="user-since">—</span></p>
+  {# The account; under it, while the address is unconfirmed, the way to a new
+     verification email that verify-email points to. Only on a server that can
+     send mail: elsewhere the button could only fail. A flex column, so the
+     hidden box leaves no gap. #}
+  <div class="flex flex-col gap-4">
+    <div class="flex items-center gap-5">
+      <div id="user-avatar"
+        class="flex size-14 shrink-0 items-center justify-center rounded-pill bg-brand-dark text-2xl font-bold text-ink-strong">?</div>
+      <div class="min-w-0 space-y-1">
+        {# break-all: a long address wraps instead of losing its end. #}
+        <p id="user-email" class="break-all font-semibold">{{ _('Loading…') }}</p>
+        <span id="user-tier"
+          class="block w-fit rounded-pill bg-brand/20 px-2 py-0.5 text-xs text-brand-light capitalize">—</span>
+        <p class="text-xs text-ink-faint">{{ _('Member since') }} <span id="user-since">—</span></p>
+      </div>
     </div>
+    {% if email_enabled() %}
+    {% call un.notice(tone='info', tag='div', id='verify-box', hidden=True) %}
+      <p id="verify-text">{{ _('Your email address is not confirmed yet.') }}</p>
+      <div id="resend-verify-row" class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {{ ub.button(_('Send new verification email'), id='resend-verify-btn', size='sm', variant='secondary') }}
+        <span id="resend-verify-status" class="text-sm" aria-live="polite"
+          data-sent="{{ _('Sent. Please check your inbox and your spam folder.') }}"
+          data-verified="{{ _('Your email address is already confirmed.') }}"
+          data-err-429="{{ _('Too many attempts. Please try again in a minute.') }}"
+          data-err-503="{{ _('The email could not be sent right now. Please try again later.') }}"
+          data-err="{{ _('Something went wrong. Please try again.') }}"></span>
+      </div>
+    {% endcall %}
+    {% endif %}
   </div>
   {% endcall %}
 
@@ -85,6 +105,10 @@
       </div>
     {% endcall %}
 
+    {# Answers the Revoke buttons in the list below. #}
+    <span id="revoke-key-status" class="block text-sm text-tone-err" aria-live="polite"
+      data-err-429="{{ _('Too many attempts. Please try again in a minute.') }}"
+      data-err="{{ _('Could not revoke the key. Please try again.') }}"></span>
     <div id="keys-list" class="space-y-2">
       <p class="text-sm text-ink-faint">{{ _('Loading…') }}</p>
     </div>
@@ -126,7 +150,9 @@
       <span id="delete-status" class="block text-sm text-tone-err" aria-live="polite"
         data-err-400="{{ _('Confirmation did not match. Try again.') }}"
         data-err-409="{{ _('You are the only active admin. Promote another user to admin before deleting your account.') }}"
-        data-err-500="{{ _('Something went wrong on our end. Your account is unchanged. Please try again.') }}"></span>
+        data-err-429="{{ _('Too many attempts. Please try again in a minute.') }}"
+        data-err-500="{{ _('Something went wrong on our end. Your account is unchanged. Please try again.') }}"
+        data-err="{{ _('Something went wrong. Please try again.') }}"></span>
       <div class="flex flex-wrap items-center gap-3">
         {{ ub.button(_('Confirm deletion'), id='delete-confirm-submit', size='sm', variant='danger', type='button') }}
         {{ ub.button(_('Cancel'), id='delete-cancel-btn', size='sm', variant='ghost', type='button') }}
