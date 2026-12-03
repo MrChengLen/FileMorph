@@ -34,9 +34,22 @@ OSV_QUERYBATCH = "https://api.osv.dev/v1/querybatch"
 # Advisories accepted for now: the package and version they hit, why they do
 # not apply or cannot be fixed yet, and the date by which to look again. Each
 # entry: {"id": "GHSA-…", "package": …, "version": …, "reason": … (ASCII),
-# "review_by": "YYYY-MM-DD"}. Empty since Swagger UI 5.34.1 (DOMPurify 3.4.17)
-# fixed the last five.
-ACCEPTED: list[dict[str, str]] = []
+# "review_by": "YYYY-MM-DD"}.
+ACCEPTED: list[dict[str, str]] = [
+    {
+        "id": "GHSA-qm7q-q8h9-jg8q",
+        "package": "dompurify",
+        "version": "3.4.17",
+        "reason": (
+            "Moderate; needs SAFE_FOR_TEMPLATES plus a template engine (Vue, AngularJS) "
+            "compiling the sanitized DOM. Swagger UI's only sanitize() call leaves that "
+            "option off and inserts the result via React's dangerouslySetInnerHTML; /docs "
+            "runs no template engine. No swagger-ui-dist release bundles DOMPurify 3.4.18 "
+            "or later yet (5.36.0 ships 3.4.17). Maintainer decision 2026-12-03."
+        ),
+        "review_by": "2026-12-31",
+    },
+]
 
 
 def packages(manifest: dict) -> list[tuple[str, str]]:

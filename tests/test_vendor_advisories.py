@@ -224,6 +224,25 @@ def test_every_acceptance_is_complete():
         dt.date.fromisoformat(acceptance["review_by"])
 
 
+def test_the_security_overview_lists_every_acceptance():
+    # Its "Accepted advisories" section gives each exception a row with the reason.
+    text = (ROOT / "docs" / "security-overview.md").read_text(encoding="utf-8")
+    for acceptance in check.ACCEPTED:
+        assert f"| {acceptance['id']} |" in text, acceptance["id"]
+
+
+def test_swagger_ui_never_turns_on_safe_for_templates():
+    # GHSA-qm7q-q8h9-jg8q is accepted only because Swagger UI's one DOMPurify
+    # call leaves SAFE_FOR_TEMPLATES off: a bundle that changes the call has to
+    # decide that acceptance again. Goes together with that ACCEPTED entry.
+    bundle = (ROOT / "app" / "static" / "vendor" / "swagger-ui-bundle.js").read_text(
+        encoding="utf-8"
+    )
+    calls = re.findall(r"\.sanitize\(\w+,(\{[^}]*\})\)", bundle)
+    assert len(calls) == 1 and "SAFE_FOR_TEMPLATES" not in calls[0], calls
+    assert ".setConfig(" not in bundle
+
+
 def test_the_manifest_names_the_dompurify_version_the_swagger_bundle_ships():
     manifest = json.loads(
         (ROOT / "app" / "static" / "vendor" / "manifest.json").read_text(encoding="utf-8")
