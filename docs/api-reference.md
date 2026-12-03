@@ -80,7 +80,7 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `POST /api/v1/auth/forgot-password` | none | Issue a single-use password-reset link via email (30 min TTL). |
 | `POST /api/v1/auth/reset-password` | reset-token in body | Set a new password. Every access and refresh token issued before the reset stops working, so all existing sign-ins end. |
 | `POST /api/v1/auth/verify-email` | verify-token | Mark the user's email as verified. |
-| `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). |
+| `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day (see Rate Limiting). |
 | `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
 **API keys (`/api/v1/keys`)**
@@ -779,8 +779,9 @@ Every endpoint in a row has its own budget (`/convert` and `/compress`
 allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
 Most limits count per client IP address. The account endpoints for API
-keys, billing and the email language count per signed-in account instead,
-so colleagues behind one office IP don't share a budget. Every API
+keys, billing, the email language and a new verification email count per
+signed-in account instead, so colleagues behind one office IP don't share a
+budget, and a new IP address is no new budget. Every API
 endpoint is listed, including the four that are deliberately not limited;
 there is no catch-all limit, so the HTML pages and `/static` are not
 rate-limited.
@@ -803,9 +804,10 @@ item 3).
 | `GET /api/v1/formats` | 120 / minute | IP |
 | `GET /api/v1/health`, `GET /api/v1/ready` | 30 / minute | IP |
 | `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/reset-password` | 5 / minute | IP |
-| `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/resend-verification` | 3 / minute | IP |
+| `POST /api/v1/auth/forgot-password` | 3 / minute | IP |
 | `POST /api/v1/auth/verify-email` | 10 / minute | IP |
 | `DELETE /api/v1/auth/account` | 1 / minute | IP |
+| `POST /api/v1/auth/resend-verification` | 3 / minute, 5 / day | account |
 | `PUT /api/v1/auth/account/language` | 10 / minute | account |
 | `POST /api/v1/keys` | 10 / minute | account |
 | `GET /api/v1/keys` | 120 / minute | account |
@@ -819,6 +821,13 @@ item 3).
 | `GET /api/v1/auth/me` | not limited — the token check does the work before any limit could apply, and the web UI calls it on every page view | — |
 | `POST /api/v1/billing/webhook` | not limited — Stripe signs every delivery and retries failed ones | — |
 | `GET /api/v1/metrics` | not limited — Prometheus scrape target; restrict it at your proxy (see [`security-overview.md`](./security-overview.md)) | — |
+
+A row with two limits enforces both. Its day is the 24 hours from the
+first request it counts, not a calendar day. A request the minute limit
+refuses does not count toward the day; one that ends in `503` (the
+verification email did not go out) does. These limits, like the
+failed-key budget below, count in the server's memory, so a restart starts
+them afresh; the monthly quota further down is kept in the database.
 
 When exceeded, the response is `429 Too Many Requests`. For higher
 limits, self-host your own instance and adjust the decorators in

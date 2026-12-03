@@ -718,22 +718,31 @@ async def verify_email(
     return {"message": "Email verified."}
 
 
+# Counted per account, as on the key, billing and language routes: a new IP is
+# no new budget, and colleagues behind one IP don't share one. Each request
+# mails the account's address, which registering never proved to be the
+# user's own, so the day cap bounds how many one account can have sent there.
+# It does not bound the address: deleting the account and registering again
+# starts a new count (both limited per IP). One mail is enough (its link works
+# for 7 days, and so do the older ones); five a day still cover a lost mail and
+# retries after a 503, which count as well. The minute comes first: a click it
+# refuses spends none of the day.
 @router.post(
     "/resend-verification",
     status_code=status.HTTP_200_OK,
     response_model=ResendVerificationResponse,
 )
-@limiter.limit("3/minute")
+@limiter.limit("3/minute;5/day", key_func=account_or_ip)
 async def resend_verification(request: Request, user: User = Depends(get_current_user)):
     """Send a fresh verification email to the authenticated user.
 
-    Auth-required so the endpoint can't be used as a free email-spam
-    vector. Returns 200 with a no-op message when the email is already
-    verified (rather than 4xx) — the user-visible UX is "we tried to
-    help you" regardless of state, and we never confirm verification
-    state of an arbitrary email to an unauthenticated caller.
-    ``email_verified`` tells the two 200s apart. A mail that did not go
-    out is a 503: the dashboard shows "sent" only for a 200."""
+    Auth-required and limited per account (see above). Returns 200 with a no-op
+    message when the email is already verified (rather than 4xx) — the
+    user-visible UX is "we tried to help you" regardless of state, and we
+    never confirm verification state of an arbitrary email to an
+    unauthenticated caller. ``email_verified`` tells the two 200s apart. A
+    mail that did not go out is a 503: the dashboard shows "sent" only for
+    a 200."""
     if user.email_verified_at is not None:
         return ResendVerificationResponse(message="Email already verified.", email_verified=True)
     sent = await _send_verify_email_safe(user, user.preferred_lang or await get_locale(request))

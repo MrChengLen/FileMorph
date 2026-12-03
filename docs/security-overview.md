@@ -172,11 +172,11 @@ regression guard in
   Hardening" below covers both that case and the opposite
   failure mode — the shipped default, where all traffic shares a
   single bucket per endpoint. The account endpoints (API keys,
-  billing, email language) count per signed-in account, so they
-  stay per user either way. Rejected `X-API-Key` attempts have
-  their own budget: past 30 per minute per IP they get `429`
-  instead of `401`, while a valid key is never refused. The
-  per-endpoint limits are listed in
+  billing, email language, a new verification email) count per
+  signed-in account, so they stay per user either way. Rejected
+  `X-API-Key` attempts have their own budget: past 30 per minute
+  per IP they get `429` instead of `401`, while a valid key is
+  never refused. The per-endpoint limits are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
 
 ### What is not provided
@@ -873,7 +873,8 @@ The slowapi limiter (`app/core/rate_limit.py`) uses in-memory
 storage. A multi-instance deployment will give each worker its
 own bucket, multiplying the effective ceiling. The replacement is
 an external Redis backend, which is not currently installed.
-Single-instance deployments are not affected.
+Single-instance deployments are not affected, though a restart
+starts every count afresh.
 
 ### Stripe webhook coverage
 
