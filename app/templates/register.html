@@ -2,6 +2,7 @@
 {% import "_components/text_input.html" as ti %}
 {% import "_components/card.html" as uc %}
 {% import "_components/button.html" as ub %}
+{% import "_components/notice.html" as un %}
 {% import "_components/page.html" as up %}
 {% block title %}{{ _('Create Account') }} — FileMorph{% endblock %}
 {% block content %}
@@ -9,12 +10,13 @@
   <div class="space-y-6">
 
     <div class="text-center space-y-1">
-      <h1 class="text-h-sect text-ink">{{ _('Create Account') }}</h1>
-      <p class="text-ink-muted text-sm">{{ _('Free — for larger files, batch uploads and an API key') }}</p>
+      <h1 class="text-h-page text-ink">{{ _('Create Account') }}</h1>
+      <p class="text-sm text-ink-muted">{{ _('Free — for larger files, batch uploads and an API key') }}</p>
     </div>
 
     {% call uc.card() %}
-    <div class="space-y-4">
+    {# A flex column, not space-y: a hidden box leaves no gap behind. #}
+    <div class="flex flex-col gap-4">
       {{ ti.text_input('email', type='email', label=_('Email'),
                        placeholder='you@example.com', autocomplete='email') }}
 
@@ -25,7 +27,7 @@
       {{ ti.text_input('password2', type='password', label=_('Confirm Password'),
                        placeholder='••••••••', autocomplete='new-password') }}
 
-      <div id="error-msg" class="hidden text-red-400 text-sm bg-red-950 rounded-lg px-4 py-3"></div>
+      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True) }}
 
       {{ ub.button(_('Create Account'), id='reg-btn', full_width=True) }}
 

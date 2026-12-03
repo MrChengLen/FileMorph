@@ -2,6 +2,7 @@
 {% import "_components/text_input.html" as ti %}
 {% import "_components/card.html" as uc %}
 {% import "_components/button.html" as ub %}
+{% import "_components/notice.html" as un %}
 {% import "_components/page.html" as up %}
 {% block title %}{{ _('Sign In') }} — FileMorph{% endblock %}
 {% block content %}
@@ -9,28 +10,31 @@
   <div class="space-y-6">
 
     <div class="text-center space-y-1">
-      <h1 class="text-h-sect text-ink">{{ _('Sign In') }}</h1>
-      <p class="text-ink-muted text-sm">{{ _('Welcome back to FileMorph') }}</p>
+      <h1 class="text-h-page text-ink">{{ _('Sign In') }}</h1>
+      <p class="text-sm text-ink-muted">{{ _('Welcome back to FileMorph') }}</p>
     </div>
 
     {% call uc.card() %}
-    <div class="space-y-4">
+    {# A flex column, not space-y: a hidden box leaves no gap behind. #}
+    <div class="flex flex-col gap-4">
       {{ ti.text_input('email', type='email', label=_('Email'),
                        placeholder='you@example.com', autocomplete='email') }}
 
       {{ ti.text_input('password', type='password', label=_('Password'),
                        placeholder='••••••••', autocomplete='current-password') }}
 
-      <div id="error-msg" class="hidden text-red-400 text-sm bg-red-950 rounded-lg px-4 py-3"></div>
+      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True) }}
 
       {{ ub.button(_('Sign In'), id='login-btn', full_width=True) }}
 
-      <p class="text-center text-sm text-ink-faint">
-        {{ _('No account?') }}
-        <a href="{{ localized_url('/register', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Create one') }}</a>
-        &nbsp;·&nbsp;
+      {# One line each: side by side they wrapped with the separator dangling. #}
+      <div class="flex flex-col items-center gap-2 text-center text-sm">
+        <p class="text-ink-faint">
+          {{ _('No account?') }}
+          <a href="{{ localized_url('/register', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Create one') }}</a>
+        </p>
         <a href="{{ localized_url('/forgot-password', current_prefix) }}" class="text-ink-muted hover:underline">{{ _('Forgot password?') }}</a>
-      </p>
+      </div>
     </div>
     {% endcall %}
 

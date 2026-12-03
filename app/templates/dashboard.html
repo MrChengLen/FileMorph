@@ -1,25 +1,31 @@
 {% extends "base.html" %}
 {% import "_components/card.html" as uc %}
 {% import "_components/button.html" as ub %}
+{% import "_components/notice.html" as un %}
 {% import "_components/text_input.html" as ut %}
 {% import "_components/page.html" as up %}
 {% block title %}{{ _('Dashboard') }} — FileMorph{% endblock %}
 {% block content %}
-{% call up.page(max_w='wide') %}
+{% call up.page(max_w='prose-narrow') %}
 <div class="space-y-6">
 
-  <h1 class="text-h-sect text-ink">{{ _('Dashboard') }}</h1>
+  <h1 class="text-h-page text-ink">{{ _('Dashboard') }}</h1>
 
-  <!-- User info card -->
+  {# Every card after the first (the account itself): an h2 with its
+     description 4 px under it, then the card's content, 16 px apart. The
+     status lines stay in the page while empty (aria-live); an empty one never
+     ends a stack, where its margin would leave a strip at the bottom of the
+     card. #}
   {% call uc.card() %}
   <div class="flex items-center gap-5">
     <div id="user-avatar"
-      class="w-14 h-14 rounded-full bg-brand-dark flex items-center justify-center text-2xl font-bold text-white shrink-0">?</div>
-    <div class="min-w-0">
-      <p id="user-email" class="font-semibold truncate">{{ _('Loading…') }}</p>
+      class="flex size-14 shrink-0 items-center justify-center rounded-pill bg-brand-dark text-2xl font-bold text-ink-strong">?</div>
+    <div class="min-w-0 space-y-1">
+      {# break-all: a long address wraps instead of losing its end. #}
+      <p id="user-email" class="break-all font-semibold">{{ _('Loading…') }}</p>
       <span id="user-tier"
-        class="inline-block mt-1 text-xs px-2 py-0.5 rounded-full bg-brand/20 text-brand-light capitalize">—</span>
-      <p class="text-xs text-ink-faint mt-1">{{ _('Member since') }} <span id="user-since">—</span></p>
+        class="block w-fit rounded-pill bg-brand/20 px-2 py-0.5 text-xs text-brand-light capitalize">—</span>
+      <p class="text-xs text-ink-faint">{{ _('Member since') }} <span id="user-since">—</span></p>
     </div>
   </div>
   {% endcall %}
@@ -29,106 +35,103 @@
      /api/v1/auth/me reports a subscription_status. #}
   {% if stripe_enabled %}
   {% call uc.card(id='billing-card', hidden=True) %}
-  <div class="space-y-3">
-    <div>
-      <h2 class="font-semibold">{{ _('Subscription') }}</h2>
-      <p id="billing-status" class="text-sm text-ink-muted mt-0.5"
+  <div class="space-y-4">
+    <div class="space-y-1">
+      <h2 class="text-h-card text-ink">{{ _('Subscription') }}</h2>
+      <p id="billing-status" class="text-sm text-ink-muted"
         data-status-active="{{ _('Active') }}"
         data-status-trialing="{{ _('Trial') }}"
         data-status-past-due="{{ _('Payment failed — please update your payment method under “Manage billing”.') }}"
         data-status-ended="{{ _('Ended') }}"></p>
     </div>
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
       {{ ub.button(_('Manage billing'), id='manage-billing-btn', size='sm', variant='secondary') }}
       {# § 312k BGB: a second, permanent way to the cancellation page for signed-in
-         users (the footer link stays the mandatory one). Label is fixed by law. #}
+         users (the footer link stays the mandatory one). Label is fixed by law.
+         py-2: a 36-px target. #}
       <a id="cancel-contract-link" href="{{ localized_url('/cancel', current_prefix) }}"
-        class="hidden text-sm text-gray-300 underline hover:text-white transition-colors">{{ _('Cancel contracts here') }}</a>
+        class="hidden py-2 text-sm text-ink-soft underline transition-colors hover:text-ink-strong">{{ _('Cancel contracts here') }}</a>
     </div>
-    <span id="billing-action-status" class="block text-xs text-red-400" aria-live="polite"
+    <span id="billing-action-status" class="block text-sm text-tone-err" aria-live="polite"
       data-err-400="{{ _('No billing account was found for your account.') }}"
       data-err-429="{{ _('Too many attempts. Please try again in a minute.') }}"
       data-err-503="{{ _('Billing is not available right now.') }}"
       data-err="{{ _('Could not open the billing portal. Please try again.') }}"></span>
-    <p class="text-xs text-ink-faint">{{ _('Payment method and invoices are managed in Stripe’s customer portal.') }}</p>
+    <p class="text-sm text-ink-faint">{{ _('Payment method and invoices are managed in Stripe’s customer portal.') }}</p>
   </div>
   {% endcall %}
   {% endif %}
 
-  <!-- API Keys -->
   {% call uc.card() %}
   <div class="space-y-4">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div>
-        <h2 class="font-semibold">{{ _('API Keys') }}</h2>
-        <p class="text-xs text-ink-faint mt-0.5">{{ _('Use these to authenticate programmatic API requests.') }}</p>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="space-y-1">
+        <h2 class="text-h-card text-ink">{{ _('API Keys') }}</h2>
+        <p class="text-sm text-ink-faint">{{ _('Use these to authenticate programmatic API requests.') }}</p>
       </div>
       {{ ub.button(_('+ New Key'), id='create-key-btn', size='sm') }}
     </div>
-    <span id="create-key-status" class="block text-xs text-red-400" aria-live="polite"
+    <span id="create-key-status" class="block text-sm text-tone-err" aria-live="polite"
       data-err-limit="{{ _('You already have the maximum number of active API keys. Revoke one you no longer use, then create a new one.') }}"
       data-err="{{ _('Could not create the key. Please try again in a minute.') }}"></span>
 
-    <!-- New key reveal box -->
-    <div id="new-key-box" class="hidden bg-emerald-950 border border-emerald-800 rounded-xl p-4 space-y-2">
-      <p class="text-xs text-emerald-400 font-semibold">{{ _('Copy this key now — it will not be shown again.') }}</p>
-      <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+    {# A new key is shown once: the value, and a button that copies it. #}
+    {% call un.notice(tone='ok', tag='div', id='new-key-box', hidden=True) %}
+      <p class="font-semibold">{{ _('Copy this key now — it will not be shown again.') }}</p>
+      <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
         <code id="new-key-value"
-          class="flex-1 text-xs text-emerald-300 break-all font-mono bg-black/30 rounded-lg px-3 py-2"></code>
-        <button id="copy-key-btn"
-          class="shrink-0 text-sm px-3 py-2.5 rounded-lg border border-emerald-700 text-emerald-400 hover:bg-emerald-900 transition-colors">
-          {{ _('Copy') }}
-        </button>
+          class="flex-1 break-all rounded-control bg-surface-sunken px-3 py-2 font-mono text-sm text-ink"></code>
+        {{ ub.button(_('Copy'), id='copy-key-btn', size='sm', variant='secondary') }}
       </div>
-    </div>
+    {% endcall %}
 
-    <!-- Keys list -->
     <div id="keys-list" class="space-y-2">
       <p class="text-sm text-ink-faint">{{ _('Loading…') }}</p>
     </div>
   </div>
   {% endcall %}
 
-  <!-- Email language preference (PR-i18n-3) -->
   {% call uc.card() %}
-  <div class="space-y-3">
-    <div>
-      <h2 class="font-semibold">{{ _('Email language') }}</h2>
-      <p class="text-xs text-ink-faint mt-0.5">{{ _('The language we use for account emails — verification, password reset, billing notices. Separate from the website language.') }}</p>
+  <div class="space-y-4">
+    <div class="space-y-1">
+      <h2 class="text-h-card text-ink">{{ _('Email language') }}</h2>
+      <p class="text-sm text-ink-faint">{{ _('The language we use for account emails — verification, password reset, billing notices. Separate from the website language.') }}</p>
     </div>
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
+      {# The text_input recipe, as tall as the fields on the other forms. #}
       <select id="email-lang" aria-label="{{ _('Email language') }}"
-        class="bg-surface-sunken border border-hairline rounded-lg px-3 py-1.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand">
+        class="rounded-control border border-hairline bg-surface-sunken px-3 py-2.5 text-base text-ink transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand sm:text-sm">
         <option value="de">Deutsch</option>
         <option value="en">English</option>
       </select>
-      <span id="email-lang-status" class="text-xs text-ink-faint" aria-live="polite"
+      <span id="email-lang-status" class="text-sm text-ink-faint" aria-live="polite"
         data-saved="{{ _('Saved') }}" data-error="{{ _('Could not save — please try again.') }}"></span>
     </div>
   </div>
   {% endcall %}
 
-  <!-- Danger zone (PR-D) -->
   {% call uc.card() %}
-  <div class="space-y-3">
-    <div>
-      <h2 class="font-semibold text-red-400">{{ _('Danger zone') }}</h2>
-      <p class="text-xs text-ink-faint mt-0.5">{{ _('Permanently delete your account, API keys, and cancel any active subscription. Conversion-job records are anonymised. If you\'ve made a payment, we keep a minimal invoice-link record for 10 years (German tax law). This cannot be undone.') }}</p>
+  <div class="space-y-4">
+    <div class="space-y-1">
+      <h2 class="text-h-card text-tone-err">{{ _('Danger zone') }}</h2>
+      <p class="text-sm text-ink-faint">{{ _('Permanently delete your account, API keys, and cancel any active subscription. Conversion-job records are anonymised. If you\'ve made a payment, we keep a minimal invoice-link record for 10 years (German tax law). This cannot be undone.') }}</p>
     </div>
     {{ ub.button(_('Delete account'), id='delete-account-btn', size='sm', variant='danger') }}
-    <div id="delete-confirm-form" class="hidden space-y-3 pt-2">
+    <div id="delete-confirm-form" class="hidden space-y-4">
       {{ ut.text_input('confirm_email', type='email', label=_('Type your email address to confirm:'), id='delete-confirm-email', autocomplete='email') }}
       {{ ut.text_input('password', type='password', label=_('Enter your password:'), id='delete-confirm-password', autocomplete='current-password') }}
       {{ ut.text_input('confirm_word', type='text', label=_('Type the word DELETE to confirm:'), id='delete-confirm-word') }}
-      <div class="flex items-center gap-3">
+      {# Above the buttons, as on the other account forms. Empty, its margin
+         folds into the gap; at the end of the card it left a strip. #}
+      <span id="delete-status" class="block text-sm text-tone-err" aria-live="polite"
+        data-err-400="{{ _('Confirmation did not match. Try again.') }}"
+        data-err-409="{{ _('You are the only active admin. Promote another user to admin before deleting your account.') }}"
+        data-err-500="{{ _('Something went wrong on our end. Your account is unchanged. Please try again.') }}"></span>
+      <div class="flex flex-wrap items-center gap-3">
         {{ ub.button(_('Confirm deletion'), id='delete-confirm-submit', size='sm', variant='danger', type='button') }}
         {{ ub.button(_('Cancel'), id='delete-cancel-btn', size='sm', variant='ghost', type='button') }}
       </div>
     </div>
-    <span id="delete-status" class="block text-sm text-red-400" aria-live="polite"
-      data-err-400="{{ _('Confirmation did not match. Try again.') }}"
-      data-err-409="{{ _('You are the only active admin. Promote another user to admin before deleting your account.') }}"
-      data-err-500="{{ _('Something went wrong on our end. Your account is unchanged. Please try again.') }}"></span>
   </div>
   {% endcall %}
 

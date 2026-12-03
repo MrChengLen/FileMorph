@@ -39,7 +39,7 @@ function renderBilling(u) {
   } else {
     line.textContent = line.dataset.statusEnded;
   }
-  line.classList.toggle('text-amber-400', warn);
+  line.classList.toggle('text-tone-warn', warn);
   line.classList.toggle('text-ink-muted', !warn);
   document.getElementById('cancel-contract-link').classList.toggle('hidden', !CANCELLABLE_STATUSES.includes(s));
   card.classList.remove('hidden');
@@ -115,14 +115,16 @@ async function loadKeys() {
   const labelNeverUsed = _t('neverUsed', 'Never used');
   const labelRevoke = _t('revoke', 'Revoke');
   const dateLocale = (document.documentElement.lang || 'de').startsWith('en') ? 'en-GB' : 'de-DE';
+  // Revoke wears the classes of the template's small danger button
+  // (_components/button.html, variant danger, size sm), so it matches "Delete account".
   list.innerHTML = keys.map(function (k) {
-    return '<div class="flex items-center justify-between gap-3 bg-gray-800 rounded-xl px-4 py-3">' +
+    return '<div class="flex items-center justify-between gap-3 rounded-control border border-hairline bg-surface-sunken px-4 py-3">' +
       '<div class="min-w-0">' +
       '<p class="text-sm font-medium truncate">' + escapeHtml(k.label) + '</p>' +
       '<p class="text-xs text-ink-faint">' + escapeHtml(labelCreated) + ' ' + new Date(k.created_at).toLocaleDateString(dateLocale) +
       (k.last_used_at ? ' \u00b7 ' + escapeHtml(labelLastUsed) + ' ' + new Date(k.last_used_at).toLocaleDateString(dateLocale) : ' \u00b7 ' + escapeHtml(labelNeverUsed)) + '</p>' +
       '</div>' +
-      '<button data-revoke-id="' + escapeHtml(k.id) + '" class="shrink-0 text-xs text-red-400 hover:text-red-300 px-3 py-1.5 rounded-lg border border-red-900 hover:border-red-700 transition-colors">' + escapeHtml(labelRevoke) + '</button>' +
+      '<button type="button" data-revoke-id="' + escapeHtml(k.id) + '" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-control border border-red-900 px-4 py-2 text-sm font-semibold text-red-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">' + escapeHtml(labelRevoke) + '</button>' +
       '</div>';
   }).join('');
   list.querySelectorAll('[data-revoke-id]').forEach(function (btn) {
