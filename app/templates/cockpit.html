@@ -1,210 +1,187 @@
 {% extends "base.html" %}
+{% import "_components/button.html" as ub %}
 {% import "_components/card.html" as uc %}
+{% import "_components/notice.html" as un %}
 {% import "_components/page.html" as up %}
+{% import "_components/page_header.html" as uh %}
+{% import "_components/segmented.html" as useg %}
+{% import "_components/select.html" as us %}
+{% import "_components/text_input.html" as ut %}
 {% block title %}{{ _('Admin Cockpit') }} — FileMorph{% endblock %}
 {% block content %}
 {% call up.page(max_w='page') %}
-<div class="space-y-8">
+{#- Every part a script shows or hides sits in a flex column with gap: space-y
+    would keep the margin of a part after one hidden by class. -#}
+<div class="flex flex-col gap-8">
 
-  <div class="flex items-center justify-between">
-    <div>
-      <h1 class="text-h-sect text-ink">{{ _('Admin Cockpit') }}</h1>
-      <p id="ck-admin-email" class="text-xs text-ink-faint mt-1"></p>
-    </div>
-    <a href="{{ localized_url('/', current_prefix) }}" class="text-xs text-ink-faint hover:text-gray-300">{{ _('← Back to FileMorph') }}</a>
-  </div>
+  {# break-words: a long address wraps instead of widening a phone's page. #}
+  {% call uh.page_header(_('Admin Cockpit'), localized_url('/', current_prefix), _('← Back to FileMorph')) %}<span id="ck-admin-email" class="break-words"></span>{% endcall %}
 
-  <!-- Loading / not-admin states -->
   {% call uc.card(id='ck-loading', padded='lg') %}
-  <div class="text-center text-sm text-ink-faint">
-    {{ _('Verifying admin access…') }}
+  <p class="text-center text-sm text-ink-faint">{{ _('Verifying admin access…') }}</p>
+  {% endcall %}
+
+  {% call uc.card(id='ck-forbidden', padded='lg', hidden=True) %}
+  <div class="flex flex-col items-center gap-4 text-center">
+    <div class="space-y-1">
+      <p class="text-h-card text-tone-err">{{ _('Admin access required.') }}</p>
+      <p class="text-sm text-ink-faint">{{ _('Your account does not have the admin role.') }}</p>
+    </div>
+    {{ ub.button(_('Return to home'), href=localized_url('/', current_prefix), size='sm') }}
   </div>
   {% endcall %}
 
-  <div id="ck-forbidden" class="hidden bg-surface-raised border border-red-800 rounded-card p-8 text-center shadow-card">
-    <p class="text-red-400 font-semibold">{{ _('Admin access required.') }}</p>
-    <p class="text-xs text-ink-faint mt-2">{{ _('Your account does not have the admin role.') }}</p>
-    <a href="{{ localized_url('/', current_prefix) }}" class="inline-block mt-4 px-4 py-2 rounded-lg bg-brand-dark hover:bg-brand-deep text-white text-sm font-semibold">
-      {{ _('Return to home') }}
-    </a>
-  </div>
+  <div id="ck-dashboard" class="hidden flex flex-col gap-6">
 
-  <!-- Dashboard -->
-  <div id="ck-dashboard" class="hidden space-y-8">
-
-    <!-- Stats grid -->
-    <section>
-      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{{ _('Overview') }}</h2>
-      <div id="stats-grid" class="grid grid-cols-2 md:grid-cols-5 gap-4"></div>
-    </section>
-
-    <!-- Signups chart -->
     {% call uc.card() %}
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-sm font-semibold">{{ _('Signups over time') }}</h2>
-        <div class="flex gap-2 text-xs">
-          <button class="ck-range px-3 py-2 rounded-lg border border-hairline hover:border-brand" data-days="7">7 d</button>
-          <button class="ck-range px-3 py-2 rounded-lg border border-hairline hover:border-brand" data-days="30">30 d</button>
-          <button class="ck-range px-3 py-2 rounded-lg border border-hairline hover:border-brand" data-days="90">90 d</button>
+    <section class="flex flex-col gap-4">
+      <h2 class="text-h-card text-ink">{{ _('Overview') }}</h2>
+      <div id="stats-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5"></div>
+    </section>
+    {% endcall %}
+
+    {% call uc.card() %}
+    <section class="flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="ck-signups-title" class="text-h-card text-ink">{{ _('Signups over time') }}</h2>
+        {# The switch fills its box: as wide as the card on a phone, 12rem
+           beside the heading from 640 px (a box sized to its labels would
+           wrap "30 d"). #}
+        <div class="w-full sm:w-48">
+          {{ useg.segmented([
+            {'label': '7 d', 'data': {'data-days': '7'}, 'aria_label': _('Show last 7 days'), 'pressed': False},
+            {'label': '30 d', 'data': {'data-days': '30'}, 'aria_label': _('Show last 30 days'), 'pressed': True},
+            {'label': '90 d', 'data': {'data-days': '90'}, 'aria_label': _('Show last 90 days'), 'pressed': False},
+          ], id='ck-signups-range', label_id='ck-signups-title') }}
         </div>
       </div>
       <div class="relative h-64">
-        <canvas id="signups-chart"></canvas>
+        <canvas id="signups-chart" role="img" aria-labelledby="ck-signups-title"></canvas>
       </div>
     </section>
     {% endcall %}
 
-    <!-- S10-lite: Anonymous Analytics -->
+    {# S10-lite: anonymous analytics (cockpit-metrics.js). #}
     {% call uc.card() %}
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <div>
-          <h2 class="text-sm font-semibold">{{ _('Anonymous analytics') }}</h2>
-          <p class="text-xs text-ink-faint mt-1">{{ _('Aggregated counters — no personal data, no cookies.') }}</p>
+    <section class="flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-1">
+          <h2 class="text-h-card text-ink">{{ _('Anonymous analytics') }}</h2>
+          <p class="text-sm text-ink-faint">{{ _('Aggregated counters — no personal data, no cookies.') }}</p>
         </div>
-        <div class="flex gap-2 text-xs" role="group" aria-label="{{ _('Analytics time range') }}">
-          <button class="ck-mrange px-3 py-2 rounded-lg border border-gray-700 hover:border-brand" data-days="7" aria-pressed="true" aria-label="{{ _('Show last 7 days') }}">7 d</button>
-          <button class="ck-mrange px-3 py-2 rounded-lg border border-gray-700 hover:border-brand" data-days="30" aria-pressed="false" aria-label="{{ _('Show last 30 days') }}">30 d</button>
-          <button class="ck-mrange px-3 py-2 rounded-lg border border-gray-700 hover:border-brand" data-days="90" aria-pressed="false" aria-label="{{ _('Show last 90 days') }}">90 d</button>
-        </div>
-      </div>
-
-      <div id="metrics-disabled" class="hidden bg-gray-800/40 border border-gray-700 rounded-xl p-4 text-xs text-gray-400 mb-4" role="status" aria-live="polite">
-        {{ _('Tracking disabled — set') }} <code class="bg-gray-800 px-1.5 py-0.5 rounded">METRICS_ENABLED=true</code> {{ _('to enable.') }}
-      </div>
-
-      <div id="metrics-error" class="hidden bg-red-950/40 border border-red-900 rounded-xl p-4 text-xs text-red-300 mb-4" role="alert" aria-live="polite">
-        {{ _('Could not load analytics — check server logs. The metrics pipeline may be misconfigured.') }}
-      </div>
-
-      <div id="metrics-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4" aria-busy="true">
-        <!-- Loading-state placeholders — cockpit-metrics.js replaces this on
-             first successful fetch. Three pulsing cards keep the layout from
-             jumping when the real cards arrive. -->
-        <div class="bg-gray-950 border border-gray-800 rounded-xl p-4 animate-pulse" aria-hidden="true">
-          <div class="h-3 w-24 bg-gray-800 rounded"></div>
-          <div class="h-8 w-16 bg-gray-800 rounded mt-2"></div>
-          <div class="h-10 w-full bg-gray-800 rounded mt-3"></div>
-        </div>
-        <div class="bg-gray-950 border border-gray-800 rounded-xl p-4 animate-pulse" aria-hidden="true">
-          <div class="h-3 w-24 bg-gray-800 rounded"></div>
-          <div class="h-8 w-16 bg-gray-800 rounded mt-2"></div>
-          <div class="h-10 w-full bg-gray-800 rounded mt-3"></div>
-        </div>
-        <div class="bg-gray-950 border border-gray-800 rounded-xl p-4 animate-pulse" aria-hidden="true">
-          <div class="h-3 w-24 bg-gray-800 rounded"></div>
-          <div class="h-8 w-16 bg-gray-800 rounded mt-2"></div>
-          <div class="h-10 w-full bg-gray-800 rounded mt-3"></div>
+        <div class="w-full sm:w-48">
+          <p id="ck-metrics-range-label" class="sr-only">{{ _('Analytics time range') }}</p>
+          {{ useg.segmented([
+            {'label': '7 d', 'data': {'data-days': '7'}, 'aria_label': _('Show last 7 days'), 'pressed': True},
+            {'label': '30 d', 'data': {'data-days': '30'}, 'aria_label': _('Show last 30 days'), 'pressed': False},
+            {'label': '90 d', 'data': {'data-days': '90'}, 'aria_label': _('Show last 90 days'), 'pressed': False},
+          ], id='ck-metrics-range', label_id='ck-metrics-range-label') }}
         </div>
       </div>
 
-      <div id="metrics-extras" class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-        <div class="bg-surface-sunken border border-hairline rounded-xl p-4">
-          <p class="text-xs text-ink-faint uppercase tracking-wider mb-3">{{ _('Top conversion pairs (transforms only)') }}</p>
-          <ol id="metrics-pairs" class="space-y-1.5 text-sm"></ol>
+      {% call un.notice(tone='info', id='metrics-disabled', role='status', hidden=True) %}{{ _('Tracking disabled — set') }} <code class="rounded-control bg-surface-sunken px-1.5 py-0.5 text-ink-soft">METRICS_ENABLED=true</code> {{ _('to enable.') }}{% endcall %}
+      {% call un.notice(tone='err', id='metrics-error', role='alert', hidden=True) %}{{ _('Could not load analytics — check server logs. The metrics pipeline may be misconfigured.') }}{% endcall %}
+
+      <div id="metrics-grid" class="grid grid-cols-1 gap-4 md:grid-cols-3" aria-busy="true">
+        {# Placeholders as high as the cards cockpit-metrics.js puts in their
+           place, so the layout does not jump when the numbers arrive. #}
+        {% for placeholder in range(3) %}
+        <div class="animate-pulse rounded-control border border-hairline bg-surface-sunken p-4" aria-hidden="true">
+          <div class="h-4 w-24 rounded-control bg-hairline"></div>
+          <div class="mt-1 h-8 w-16 rounded-control bg-hairline sm:h-9"></div>
+          <div class="mt-3 h-10 w-full rounded-control bg-hairline"></div>
+          <div class="mt-1 h-4 w-12 rounded-control bg-hairline"></div>
         </div>
-        <div class="bg-surface-sunken border border-hairline rounded-xl p-4">
-          <p class="text-xs text-ink-faint uppercase tracking-wider mb-3">{{ _('Failure rate (today)') }}</p>
-          <p id="metrics-failure-rate" class="text-3xl font-bold mt-1 text-gray-300" aria-live="polite">—</p>
-          <p id="metrics-failure-hint" class="text-xs text-ink-faint mt-1"></p>
+        {% endfor %}
+      </div>
+
+      <div id="metrics-extras" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="rounded-control border border-hairline bg-surface-sunken p-4">
+          <p class="text-eyebrow uppercase text-ink-faint">{{ _('Top conversion pairs (transforms only)') }}</p>
+          <ol id="metrics-pairs" class="mt-3 space-y-1.5 text-sm"></ol>
+        </div>
+        <div class="rounded-control border border-hairline bg-surface-sunken p-4">
+          <p class="text-eyebrow uppercase text-ink-faint">{{ _('Failure rate (today)') }}</p>
+          <p id="metrics-failure-rate" class="mt-1 text-2xl font-bold tabular-nums text-ink-faint sm:text-3xl" aria-live="polite">—</p>
+          <p id="metrics-failure-hint" class="mt-1 text-xs text-ink-faint"></p>
         </div>
       </div>
     </section>
     {% endcall %}
 
-    <!-- Users table -->
-    <section class="bg-surface-raised border border-hairline rounded-card overflow-hidden shadow-card">
-      <div class="px-6 py-4 border-b border-hairline flex flex-col md:flex-row md:items-center gap-3 md:justify-between">
-        <h2 class="font-semibold text-sm">{{ _('Users') }} <span id="user-count" class="text-ink-faint font-normal"></span></h2>
-        <div class="flex flex-wrap gap-2">
-          <input id="users-q" type="search" placeholder="{{ _('Search email…') }}"
-            class="bg-surface-sunken border border-hairline rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand" />
-          <select id="users-tier"
-            class="bg-surface-sunken border border-hairline rounded-lg px-2 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand">
-            <option value="">{{ _('Any tier') }}</option>
-            <option value="free">Free</option>
-            <option value="pro">Pro</option>
-            <option value="business">Business</option>
-            <option value="enterprise">Enterprise</option>
-          </select>
-          <select id="users-role"
-            class="bg-surface-sunken border border-hairline rounded-lg px-2 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand">
-            <option value="">{{ _('Any role') }}</option>
-            <option value="user">User</option>
-            <option value="admin">Admin</option>
-          </select>
-          <select id="users-active"
-            class="bg-surface-sunken border border-hairline rounded-lg px-2 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand">
-            <option value="">{{ _('Any status') }}</option>
-            <option value="true">{{ _('Active') }}</option>
-            <option value="false">{{ _('Deactivated') }}</option>
-          </select>
+    {# The user table runs to the card's edges, so the card leaves the insets
+       to its head, cells and pager (16 px on a phone, 24 px from 640 px). #}
+    {% call uc.card(padded='none') %}
+    <section>
+      <div class="flex flex-col gap-4 border-b border-hairline p-4 sm:p-card-pad-md">
+        <h2 id="ck-users-title" class="text-h-card text-ink">{{ _('Users') }} <span id="user-count" class="font-normal text-ink-faint"></span></h2>
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div class="col-span-2">
+            {{ ut.text_input('users-q', type='search', label=_('Email'), placeholder=_('Search email…')) }}
+          </div>
+          {{ us.select('users-tier', [('', _('Any tier')), ('free', 'Free'), ('pro', 'Pro'), ('business', 'Business'), ('enterprise', 'Enterprise')], label=_('Tier')) }}
+          {{ us.select('users-role', [('', _('Any role')), ('user', 'User'), ('admin', 'Admin')], label=_('Role')) }}
+          {{ us.select('users-active', [('', _('Any status')), ('true', _('Active')), ('false', _('Deactivated'))], label=_('Active')) }}
         </div>
       </div>
-      <div class="overflow-x-auto">
+      {# A data table keeps its columns and scrolls sideways in its own box on
+         a narrow screen (WCAG 1.4.10 allows it for tables). The box takes the
+         keyboard focus, so it scrolls without a mouse too. #}
+      <div class="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+        tabindex="0" role="region" aria-labelledby="ck-users-title">
         <table class="w-full text-sm">
           <thead>
-            <tr class="border-b border-hairline text-ink-faint text-xs uppercase tracking-wider">
-              <th class="px-6 py-3 text-left">{{ _('Email') }}</th>
-              <th class="px-6 py-3 text-left">{{ _('Tier') }}</th>
-              <th class="px-6 py-3 text-left">{{ _('Role') }}</th>
-              <th class="px-6 py-3 text-left">{{ _('Active') }}</th>
-              <th class="px-6 py-3 text-left">{{ _('Joined') }}</th>
-              <th class="px-6 py-3 text-right">{{ _('Actions') }}</th>
+            <tr class="border-b border-hairline text-eyebrow uppercase text-ink-faint">
+              <th scope="col" class="px-4 py-3 text-left sm:px-card-pad-md">{{ _('Email') }}</th>
+              <th scope="col" class="px-4 py-3 text-left sm:px-card-pad-md">{{ _('Tier') }}</th>
+              <th scope="col" class="px-4 py-3 text-left sm:px-card-pad-md">{{ _('Role') }}</th>
+              <th scope="col" class="px-4 py-3 text-left sm:px-card-pad-md">{{ _('Active') }}</th>
+              <th scope="col" class="px-4 py-3 text-left sm:px-card-pad-md">{{ _('Joined') }}</th>
+              <th scope="col" class="px-4 py-3 text-right sm:px-card-pad-md">{{ _('Actions') }}</th>
             </tr>
           </thead>
-          <tbody id="users-tbody" class="divide-y divide-gray-800"></tbody>
+          <tbody id="users-tbody" class="divide-y divide-hairline"></tbody>
         </table>
       </div>
-      <div class="px-6 py-3 border-t border-hairline flex items-center justify-between text-xs text-ink-faint">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-3 text-sm text-ink-faint sm:px-card-pad-md">
         <span id="users-range"></span>
         <div class="flex gap-2">
-          <button id="users-prev" class="px-3 py-2 rounded border border-hairline hover:border-brand disabled:opacity-40" disabled>{{ _('← Prev') }}</button>
-          <button id="users-next" class="px-3 py-2 rounded border border-hairline hover:border-brand disabled:opacity-40" disabled>{{ _('Next →') }}</button>
+          {{ ub.button(_('← Prev'), id='users-prev', variant='secondary', size='sm', disabled=True) }}
+          {{ ub.button(_('Next →'), id='users-next', variant='secondary', size='sm', disabled=True) }}
         </div>
       </div>
     </section>
+    {% endcall %}
 
   </div>
 
-  <!-- Edit user modal -->
-  <div id="edit-modal"
-    class="hidden fixed inset-0 bg-black/70 z-40 flex items-center justify-center p-4">
-    <div class="bg-surface-raised border border-hairline rounded-card w-full max-w-md p-6 space-y-5 shadow-card">
-      <div>
-        <h3 class="font-semibold">{{ _('Edit user') }}</h3>
-        <p id="edit-email" class="text-xs text-ink-faint mt-1 font-mono"></p>
+  {# The edit dialog. showModal() keeps the page behind it inert, moves the
+     focus in and closes it on Esc. The <dialog> is a clear layer as wide as
+     the screen allows, with the panel centred in it: a click beside the
+     panel (or on the backdrop) lands on the dialog and closes it. The browser
+     caps its height and scrolls it on a short screen, so Save stays in reach
+     at 200 % zoom. #}
+  <dialog id="edit-modal" aria-labelledby="edit-title" class="w-full bg-transparent p-0 backdrop:bg-black/70">
+    <div class="mx-auto flex w-full max-w-md flex-col gap-5 rounded-card border border-hairline bg-surface-raised p-4 text-ink sm:p-card-pad-md">
+      <div class="space-y-1">
+        <h2 id="edit-title" class="text-h-card text-ink">{{ _('Edit user') }}</h2>
+        <p id="edit-email" class="break-all font-mono text-xs text-ink-faint"></p>
       </div>
-      <p id="edit-error" class="hidden text-red-400 text-xs"></p>
-      <div class="space-y-3 text-sm">
-        <label class="block">
-          <span class="text-xs text-ink-faint uppercase tracking-wider">{{ _('Tier') }}</span>
-          <select id="edit-tier" class="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand">
-            <option value="free">Free</option>
-            <option value="pro">Pro</option>
-            <option value="business">Business</option>
-            <option value="enterprise">Enterprise</option>
-          </select>
-        </label>
-        <label class="block">
-          <span class="text-xs text-ink-faint uppercase tracking-wider">{{ _('Role') }}</span>
-          <select id="edit-role" class="mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand">
-            <option value="user">User</option>
-            <option value="admin">Admin</option>
-          </select>
-        </label>
-        <label class="flex items-center gap-3">
-          <input id="edit-active" type="checkbox" class="h-4 w-4 rounded border-gray-700 bg-gray-800">
-          <span class="text-sm">{{ _('Account active') }}</span>
+      {{ un.notice(tone='err', id='edit-error', role='alert', hidden=True) }}
+      <div class="flex flex-col gap-4">
+        {{ us.select('edit-tier', [('free', 'Free'), ('pro', 'Pro'), ('business', 'Business'), ('enterprise', 'Enterprise')], label=_('Tier')) }}
+        {{ us.select('edit-role', [('user', 'User'), ('admin', 'Admin')], label=_('Role')) }}
+        <label class="flex min-h-6 items-center gap-3 text-sm">
+          <input id="edit-active" type="checkbox" class="size-4 shrink-0 accent-brand-dark">
+          {{ _('Account active') }}
         </label>
       </div>
-      <div class="flex justify-end gap-2">
-        <button id="edit-cancel" class="px-4 py-2 rounded-lg border border-gray-700 text-sm hover:border-brand">{{ _('Cancel') }}</button>
-        <button id="edit-save" class="px-4 py-2 rounded-lg bg-brand-dark hover:bg-brand-deep text-white text-sm font-semibold">{{ _('Save') }}</button>
+      <div class="flex flex-wrap justify-end gap-2">
+        {{ ub.button(_('Cancel'), id='edit-cancel', variant='secondary', size='sm') }}
+        {{ ub.button(_('Save'), id='edit-save', size='sm') }}
       </div>
     </div>
-  </div>
+  </dialog>
 
 </div>
 {% endcall %}

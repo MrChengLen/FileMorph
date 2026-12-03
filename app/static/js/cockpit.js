@@ -4,14 +4,26 @@
   'use strict';
 
   const TIER_COLOR = {
-    free: 'text-gray-400',
+    free: 'text-ink-muted',
     pro: 'text-brand-light',
     business: 'text-emerald-400',
     enterprise: 'text-yellow-400',
   };
   const ROLE_COLOR = {
-    user: 'text-gray-400',
+    user: 'text-ink-muted',
     admin: 'text-yellow-400',
+  };
+  // A table cell's insets: the card's own (16 px on a phone, 24 px from 640 px).
+  const CELL = 'px-4 py-3 sm:px-card-pad-md';
+  // Chart.js paints on a canvas and cannot use Tailwind classes; these are the
+  // values of the tokens brand (line, fill at 20 %), ink-faint, ink-muted and
+  // hairline in tailwind.config.js.
+  const CHART_COLORS = {
+    line: '#6366f1',
+    fill: 'rgba(99, 102, 241, 0.2)',
+    ticks: '#8b929e',
+    legend: '#9ca3af',
+    grid: '#1f2937',
   };
 
   const state = {
@@ -47,19 +59,21 @@
     const res = await window.FM.authFetch('/api/v1/cockpit/stats');
     if (!res.ok) return;
     const s = await res.json();
+    // A no-break space keeps a number and its unit together ("24 h"), so a
+    // narrow tile wraps before them and never leaves the unit alone.
     const cards = [
-      { label: 'Total users', value: s.users.total, color: 'text-white' },
-      { label: 'Active 24 h', value: s.active_24h, color: 'text-emerald-400' },
-      { label: 'Signups 7 d', value: s.signups_7d, color: 'text-brand' },
-      { label: 'Operations', value: s.operations_total, color: 'text-white' },
-      { label: 'Failures 24 h', value: s.failed_24h, color: s.failed_24h > 0 ? 'text-red-400' : 'text-gray-400' },
+      { label: 'Total users', value: s.users.total, color: 'text-ink-strong' },
+      { label: 'Active 24\u00a0h', value: s.active_24h, color: 'text-emerald-400' },
+      { label: 'Signups 7\u00a0d', value: s.signups_7d, color: 'text-brand' },
+      { label: 'Operations', value: s.operations_total, color: 'text-ink-strong' },
+      { label: 'Failures 24\u00a0h', value: s.failed_24h, color: s.failed_24h > 0 ? 'text-tone-err' : 'text-ink-muted' },
     ];
     $('stats-grid').innerHTML = cards
       .map(
         (c) => `
-        <div class="bg-gray-900 border border-gray-800 rounded-xl p-4">
-          <p class="text-xs text-ink-faint uppercase tracking-wider">${escapeHtml(c.label)}</p>
-          <p class="text-3xl font-bold mt-1 ${c.color}">${c.value.toLocaleString()}</p>
+        <div class="min-w-0 rounded-control border border-hairline bg-surface-sunken p-4">
+          <p class="text-eyebrow uppercase text-ink-faint">${escapeHtml(c.label)}</p>
+          <p class="mt-1 text-2xl font-bold tabular-nums sm:text-3xl ${c.color}">${c.value.toLocaleString()}</p>
         </div>`,
       )
       .join('');
@@ -78,6 +92,8 @@
 
     const ctx = $('signups-chart').getContext('2d');
     if (state.chart) state.chart.destroy();
+    // The canvas cannot read the Tailwind tokens: the colours repeat their
+    // values (brand, ink-faint for the axis labels, hairline, ink-muted).
     // eslint-disable-next-line no-undef
     state.chart = new Chart(ctx, {
       type: 'line',
@@ -87,8 +103,8 @@
           {
             label: `Signups per ${bucket}`,
             data: values,
-            borderColor: '#6366f1',
-            backgroundColor: 'rgba(99, 102, 241, 0.2)',
+            borderColor: CHART_COLORS.line,
+            backgroundColor: CHART_COLORS.fill,
             fill: true,
             tension: 0.3,
             pointRadius: 3,
@@ -99,10 +115,10 @@
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          x: { ticks: { color: '#6b7280' }, grid: { color: '#1f2937' } },
-          y: { ticks: { color: '#6b7280', precision: 0 }, grid: { color: '#1f2937' }, beginAtZero: true },
+          x: { ticks: { color: CHART_COLORS.ticks }, grid: { color: CHART_COLORS.grid } },
+          y: { ticks: { color: CHART_COLORS.ticks, precision: 0 }, grid: { color: CHART_COLORS.grid }, beginAtZero: true },
         },
-        plugins: { legend: { labels: { color: '#9ca3af' } } },
+        plugins: { legend: { labels: { color: CHART_COLORS.legend } } },
       },
     });
   }
@@ -135,22 +151,27 @@
     $('user-count').textContent = `(${state.total.toLocaleString()})`;
     const tbody = $('users-tbody');
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="px-6 py-8 text-center text-ink-faint">No users match these filters.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-ink-faint sm:px-card-pad-md">No users match these filters.</td></tr>';
       return;
     }
+    // Edit and Deactivate wear the classes of the template's small buttons
+    // (_components/button.html, size sm: variant secondary and danger), so the
+    // row matches the pager and the dialog.
     tbody.innerHTML = items
       .map((u) => {
         const isSelf = state.me && u.id === state.me.id;
         return `
-          <tr class="hover:bg-gray-800/50 transition-colors" data-uid="${u.id}">
-            <td class="px-6 py-3 font-mono text-xs text-gray-300">${escapeHtml(u.email)}${isSelf ? ' <span class="text-yellow-400 text-[10px]">(you)</span>' : ''}</td>
-            <td class="px-6 py-3 capitalize font-semibold ${TIER_COLOR[u.tier] || 'text-gray-300'}">${escapeHtml(u.tier)}</td>
-            <td class="px-6 py-3 capitalize ${ROLE_COLOR[u.role] || 'text-gray-300'}">${escapeHtml(u.role)}</td>
-            <td class="px-6 py-3">${u.is_active ? '<span class="text-emerald-400">✓</span>' : '<span class="text-red-400">✗</span>'}</td>
-            <td class="px-6 py-3 text-ink-faint text-xs">${u.created_at ? new Date(u.created_at).toLocaleDateString('de-DE') : '—'}</td>
-            <td class="px-6 py-3 text-right space-x-2">
-              <button class="ck-edit px-2 py-1 text-xs rounded border border-gray-700 hover:border-brand">Edit</button>
-              <button class="ck-deact px-2 py-1 text-xs rounded border border-gray-700 hover:border-red-500 disabled:opacity-30" ${isSelf || !u.is_active ? 'disabled' : ''}>Deactivate</button>
+          <tr class="transition-colors hover:bg-surface-sunken" data-uid="${escapeHtml(u.id)}">
+            <td class="${CELL} font-mono text-xs text-ink-soft">${escapeHtml(u.email)}${isSelf ? ' <span class="text-xs text-yellow-400">(you)</span>' : ''}</td>
+            <td class="${CELL} capitalize font-semibold ${TIER_COLOR[u.tier] || 'text-ink-soft'}">${escapeHtml(u.tier)}</td>
+            <td class="${CELL} capitalize ${ROLE_COLOR[u.role] || 'text-ink-soft'}">${escapeHtml(u.role)}</td>
+            <td class="${CELL}">${u.is_active ? '<span class="text-tone-ok">✓</span>' : '<span class="text-tone-err">✗</span>'}</td>
+            <td class="${CELL} text-ink-faint text-xs">${u.created_at ? new Date(u.created_at).toLocaleDateString('de-DE') : '—'}</td>
+            <td class="${CELL}">
+              <div class="flex justify-end gap-2">
+                <button type="button" class="ck-edit inline-flex items-center justify-center gap-2 rounded-control font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-sunken disabled:text-ink-muted px-4 py-2 text-sm border border-hairline text-ink hover:border-brand hover:text-ink">Edit</button>
+                <button type="button" class="ck-deact inline-flex items-center justify-center gap-2 rounded-control font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-sunken disabled:text-ink-muted px-4 py-2 text-sm border border-red-900 text-red-400" ${isSelf || !u.is_active ? 'disabled' : ''}>Deactivate</button>
+              </div>
             </td>
           </tr>`;
       })
@@ -192,53 +213,68 @@
   }
 
   function openEditModal(uid, user) {
+    const dialog = $('edit-modal');
     $('edit-email').textContent = user.email;
     $('edit-tier').value = user.tier;
     $('edit-role').value = user.role;
     $('edit-active').checked = !!user.is_active;
     $('edit-error').classList.add('hidden');
-    $('edit-modal').classList.remove('hidden');
-    $('edit-modal').dataset.uid = uid;
+    dialog.dataset.uid = uid;
+    dialog.showModal();
   }
 
   function closeEditModal() {
-    $('edit-modal').classList.add('hidden');
-    delete $('edit-modal').dataset.uid;
+    $('edit-modal').close();
   }
 
   async function saveEdit() {
-    const uid = $('edit-modal').dataset.uid;
+    const dialog = $('edit-modal');
+    const uid = dialog.dataset.uid;
+    if (!uid) return;
     const body = {
       tier: $('edit-tier').value,
       role: $('edit-role').value,
       is_active: $('edit-active').checked,
     };
     const err = $('edit-error');
+    const save = $('edit-save');
     err.classList.add('hidden');
-    const res = await window.FM.authFetch(`/api/v1/cockpit/users/${uid}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      err.textContent = data.detail || (window.FM_I18N && window.FM_I18N.saveFailed) || 'Save failed.';
-      err.classList.remove('hidden');
-      return;
+    save.disabled = true;
+    try {
+      const res = await window.FM.authFetch(`/api/v1/cockpit/users/${uid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      // Only a dialog still open for this user takes the answer. Closed (Esc,
+      // Cancel) or opened for another user while the request ran, the table
+      // alone shows how it went.
+      if (dialog.open && dialog.dataset.uid === uid) {
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          err.textContent = data.detail || (window.FM_I18N && window.FM_I18N.saveFailed) || 'Save failed.';
+          err.classList.remove('hidden');
+          return;
+        }
+        closeEditModal();
+      }
+      await Promise.all([loadUsers(), loadStats()]);
+      // Closing gave the focus back to the row's Edit button, which the
+      // reloaded table replaced: hand it to the new one, unless the focus has
+      // moved on (another user's dialog, a filter).
+      if (document.activeElement === document.body) {
+        const edit = $('users-tbody').querySelector(`tr[data-uid="${CSS.escape(uid)}"] .ck-edit`);
+        if (edit) edit.focus();
+      }
+    } finally {
+      save.disabled = false;
     }
-    closeEditModal();
-    await Promise.all([loadUsers(), loadStats()]);
   }
 
+  // The range switch is the segmented component: its look follows aria-pressed.
   function highlightRange() {
-    document.querySelectorAll('.ck-range').forEach((btn) => {
-      if (Number(btn.dataset.days) === state.range) {
-        btn.classList.add('border-brand', 'text-white');
-        btn.classList.remove('text-gray-400');
-      } else {
-        btn.classList.remove('border-brand', 'text-white');
-        btn.classList.add('text-gray-400');
-      }
+    document.querySelectorAll('#ck-signups-range button').forEach((btn) => {
+      btn.setAttribute('aria-pressed', Number(btn.dataset.days) === state.range ? 'true' : 'false');
     });
   }
 
@@ -257,8 +293,9 @@
     showDashboard();
 
     highlightRange();
-    await Promise.all([loadStats(), loadChart(state.range), loadUsers()]);
 
+    // Wire the controls before the first load: a slow chart must not leave a
+    // dialog opened from an already listed row without Cancel or Save.
     // Filter change triggers — reset to page 1.
     ['users-q', 'users-tier', 'users-role', 'users-active'].forEach((id) => {
       const el = $(id);
@@ -271,7 +308,7 @@
       if (state.page * state.limit < state.total) { state.page++; loadUsers(); }
     });
 
-    document.querySelectorAll('.ck-range').forEach((btn) => {
+    document.querySelectorAll('#ck-signups-range button').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.range = Number(btn.dataset.days);
         highlightRange();
@@ -279,11 +316,21 @@
       });
     });
 
+    const dialog = $('edit-modal');
     $('edit-cancel').addEventListener('click', closeEditModal);
     $('edit-save').addEventListener('click', saveEdit);
-    $('edit-modal').addEventListener('click', (e) => {
-      if (e.target === $('edit-modal')) closeEditModal();
+    // A click on the dialog itself, beside its panel or on the backdrop, closes it.
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) closeEditModal();
     });
+    // Closed by Cancel, Save, a click beside it or Esc: forget the user. The
+    // close event comes a task later, when the dialog may already be open for
+    // the next user (Esc, then Edit on another row); that user stays.
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) delete dialog.dataset.uid;
+    });
+
+    await Promise.all([loadStats(), loadChart(state.range), loadUsers()]);
   }
 
   document.addEventListener('DOMContentLoaded', init);

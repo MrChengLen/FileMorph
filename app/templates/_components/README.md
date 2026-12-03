@@ -28,7 +28,7 @@ macros are just function-like calls.
 |---|---|---|---|
 | `page.page(title=None, max_w='page', center=False)` | `page.html` | `{% call %}` | The one `<main>` of every page (CI-gated, `tests/test_layout_standards.py`). `<main>` is the page frame — `max-w-page` and the 16 / 24 / 32 px gutters, the same as the header and footer in `base.html` — and fills the screen so the footer sits at the bottom. `max_w` picks the content column inside it: `page` (whole frame), `wide` (56rem), `prose-narrow` (42rem), `form` (28rem). Never centred vertically |
 | `section.section(title=None, eyebrow=None, padded=True, divided=False, id=None)` | `section.html` | `{% call %}` | Semantic `<section>` with optional eyebrow + h2; body via `{{ caller() }}`. `divided=True`: the reading section under a tool (tool pages, homepage) — no box, a hairline above, 18 px heading, 16 px text. `id`: an anchor target (the homepage's `#self-hosted`) |
-| `card.card(border='default', padded='md', shadow=True, id=None, hidden=False, interactive=False, badge=None)` | `card.html` | `{% call %}` | Surface card with hairline border + radius-card + padding (16 px on a phone). `interactive=True`: the whole card is one link (a stretched `<a>` in its heading). `badge`: a pill label on the top edge (the highlighted plan, with `border='brand'`) |
+| `card.card(border='default', padded='md', shadow=True, id=None, hidden=False, interactive=False, badge=None)` | `card.html` | `{% call %}` | Surface card with hairline border + radius-card + padding (16 px on a phone). `padded='none'` leaves the insets to the content: rows that run to the card's edge (the cockpit's user table between its head and its pager). `interactive=True`: the whole card is one link (a stretched `<a>` in its heading). `badge`: a pill label on the top edge (the highlighted plan, with `border='brand'`) |
 | `button.button(label=None, href=None, variant='primary', size='md', disabled=False, type='button', id=None, full_width=False, hidden=False, download=False, external=False)` | `button.html` | simple or `{% call %}` | Variants: primary / secondary / ghost / danger / success. Sizes: sm / md / lg. `full_width` stretches it to its container; called with `{% call %}`, the body (icon + label) replaces `label`. `disabled=True` renders the `disabled` attribute and keeps the variant: the muted look comes from the `disabled:` variants, so a script that enables the button later gets its look back. `external` opens a link in a new tab |
 | `check_item.check_item()` | `check_item.html` | `{% call %}` | One line of a ✓ list (plan features, "what you can verify"): green tick, the call body as text. The caller owns the `<ul>`, its spacing and text size |
 | `data_attrs.data_attrs(attrs)` | `data_attrs.html` | simple | Extra `data-*` attributes from a dict for `dropzone`, `segmented`, `notice`: plain `data-` keys only (autoescape guards values, not names) |
@@ -40,6 +40,7 @@ macros are just function-like calls.
 | `eyebrow.eyebrow(text, color='gray')` | `eyebrow.html` | simple | Small all-caps tracking-wide label above headings |
 | `text_input.text_input(name, type='text', label=None, placeholder='', autocomplete=None, required=False, value='', id=None, help=None)` | `text_input.html` | simple | Form input with optional label and help text. Used in auth + cockpit + index |
 | `textarea.textarea(name, label=None, placeholder='', autocomplete=None, required=False, rows=6, id=None, help=None)` | `textarea.html` | simple | Multi-line sibling of `text_input`, same recipe. Used on /contact and /cancel |
+| `select.select(name, options, label=None, id=None, value=None)` | `select.html` | simple | Dropdown sibling of `text_input`, same recipe. `options`: (value, text) pairs, texts translated by the caller; `value` marks one selected. Used in the cockpit's filters and edit dialog |
 | `icon.icon(name)` | `icon.html` | simple | Quick-action icon; `name` is one of `catalog.ICONS` (app/core/catalog.py) |
 
 ### Not built (yet)
@@ -47,8 +48,10 @@ macros are just function-like calls.
 Earlier versions of this file listed Tier 2 macros (`check_list`, `tier_card`)
 and an admin family (`metric_card`, `data_table`, `modal`, …). None of those
 files exist: a plan card on /pricing is `card()` + `eyebrow()` + `check_item()`
-+ `button()`, and the cockpit carries its own markup. A shared macro gets
-built where it replaces real duplicates.
++ `button()`, the cockpit's tiles are written by its scripts, its user table
+is plain markup on the tokens inside `card(padded='none')`, and its edit
+dialog is a native `<dialog>`. A shared macro gets built where it replaces
+real duplicates.
 
 ## The dynamic-class rule (CI-gated)
 
