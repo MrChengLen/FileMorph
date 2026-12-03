@@ -27,7 +27,14 @@
       {{ ti.text_input('password2', type='password', label=_('Confirm Password'),
                        placeholder='••••••••', autocomplete='new-password') }}
 
-      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True) }}
+      {# The server's refusals in the page's language (register.js): data-err-409 /
+         -422 (a malformed address, or a password the server counts
+         differently) / -429, else data-err. #}
+      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
+           'data-err-409': _('An account with this email address already exists. Sign in or reset your password.'),
+           'data-err-422': _('Please check your email address.') ~ ' ' ~ _('Your password must be 8 to 128 characters long.'),
+           'data-err-429': _('Too many attempts. Please try again in a minute.'),
+           'data-err': _('Registration failed.')}) }}
 
       {{ ub.button(_('Create Account'), id='reg-btn', full_width=True) }}
 

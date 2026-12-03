@@ -25,12 +25,18 @@
         {{ _('Confirming your email…') }}
       {% endcall %}
 
+      {# verify-email.js has the sentence read out, not the link after it. #}
       {% call un.notice(tone='ok', id='success-msg', hidden=True) %}
-        {{ _('Your email is now verified.') }}
+        <span id="success-text">{{ _('Your email is now verified.') }}</span>
         <a href="{{ localized_url('/dashboard', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Open dashboard') }} &rarr;</a>
       {% endcall %}
 
-      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True) }}
+      {# The server's refusals in the page's language: data-err-400 / -429,
+         else data-err. #}
+      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
+           'data-err-400': _('This link is invalid or has expired. Sign in and request a new verification email from your dashboard.'),
+           'data-err-429': _('Too many attempts. Please try again in a minute.'),
+           'data-err': _('Something went wrong. Please try again.')}) }}
 
       <p class="text-center text-sm text-ink-faint">
         <a href="{{ localized_url('/login', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Back to Sign In') }}</a>

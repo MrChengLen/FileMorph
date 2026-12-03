@@ -165,6 +165,7 @@ def test_dashboard_status_lines_share_one_size(client, accounts_on, stripe_on):
     for line_id in (
         "billing-action-status",
         "create-key-status",
+        "revoke-key-status",
         "email-lang-status",
         "delete-status",
     ):

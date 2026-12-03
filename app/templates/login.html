@@ -23,7 +23,13 @@
       {{ ti.text_input('password', type='password', label=_('Password'),
                        placeholder='••••••••', autocomplete='current-password') }}
 
-      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True) }}
+      {# The server's refusals in the page's language (login.js): data-err-401 /
+         -422 (a malformed address) / -429, else data-err. #}
+      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
+           'data-err-401': _('Invalid email or password.'),
+           'data-err-422': _('Invalid email or password.'),
+           'data-err-429': _('Too many attempts. Please try again in a minute.'),
+           'data-err': _('Login failed.')}) }}
 
       {{ ub.button(_('Sign In'), id='login-btn', full_width=True) }}
 

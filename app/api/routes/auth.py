@@ -89,6 +89,17 @@ class UserResponse(BaseModel):
     # ``en``). ``None`` = no explicit preference → operator default
     # (``LANG_DEFAULT``). Set via PUT /auth/account/language.
     preferred_lang: str | None = None
+    # The dashboard offers a new verification email while this is false.
+    # Required: a default of False would show that offer to every verified
+    # user whose response forgot the field.
+    email_verified: bool
+
+
+class ResendVerificationResponse(BaseModel):
+    message: str
+    # True: confirmed already, so no email was sent. A 200 with False means
+    # one was handed to the mail server.
+    email_verified: bool
 
 
 class PreferredLanguageRequest(BaseModel):
@@ -419,6 +430,7 @@ def _user_response(user: User) -> UserResponse:
         created_at=user.created_at,
         subscription_status=user.subscription_status,
         preferred_lang=user.preferred_lang,
+        email_verified=user.email_verified_at is not None,
     )
 
 
@@ -516,15 +528,17 @@ def _render_verify_emails(user_email: str, verify_url: str, locale: str) -> tupl
     )
 
 
-async def _send_verify_email_safe(user: User, locale: str) -> None:
-    """Fire-and-forget verification email — never raises into the caller.
+async def _send_verify_email_safe(user: User, locale: str) -> bool:
+    """Send the verification email; ``True`` once it was handed to SMTP.
 
-    Used from /register (right after the user row is committed) and from
-    /resend-verification. SMTP failures are logged but do not roll back
-    the underlying state change: a user who never gets the email can
-    request another one via the resend route. ``locale`` picks the
-    language — the registration locale at /register, or the user's saved
-    ``preferred_lang`` (falling back to the request locale) on resend."""
+    Never raises into the caller. Used from /register (right after the user
+    row is committed), which goes ahead either way: a user who never gets
+    the email can request another one via the resend route. That route
+    reports the result, so ``False`` covers both mails that did not go out:
+    no SMTP on this deployment (``send_email`` skips the mail) and a failed
+    delivery. ``locale`` picks the language — the registration locale at
+    /register, or the user's saved ``preferred_lang`` (falling back to the
+    request locale) on resend."""
     token = create_email_verify_token(str(user.id), user.email)
     verify_url = _build_verify_url(token)
     subject, html, text = _render_verify_emails(
@@ -532,9 +546,13 @@ async def _send_verify_email_safe(user: User, locale: str) -> None:
     )
     try:
         await email_mod.send_email(to=user.email, subject=subject, html=html, text=text)
-        logger.info("verify_email: dispatched user=%s", user.id)
     except email_mod.EmailSendError:
         logger.exception("verify_email: delivery failed user=%s", user.id)
+        return False
+    if not email_mod.smtp_configured():
+        return False  # send_email has logged the skip
+    logger.info("verify_email: dispatched user=%s", user.id)
+    return True
 
 
 @router.post("/forgot-password", status_code=status.HTTP_200_OK)
@@ -700,7 +718,11 @@ async def verify_email(
     return {"message": "Email verified."}
 
 
-@router.post("/resend-verification", status_code=status.HTTP_200_OK)
+@router.post(
+    "/resend-verification",
+    status_code=status.HTTP_200_OK,
+    response_model=ResendVerificationResponse,
+)
 @limiter.limit("3/minute")
 async def resend_verification(request: Request, user: User = Depends(get_current_user)):
     """Send a fresh verification email to the authenticated user.
@@ -709,16 +731,23 @@ async def resend_verification(request: Request, user: User = Depends(get_current
     vector. Returns 200 with a no-op message when the email is already
     verified (rather than 4xx) — the user-visible UX is "we tried to
     help you" regardless of state, and we never confirm verification
-    state of an arbitrary email to an unauthenticated caller."""
+    state of an arbitrary email to an unauthenticated caller.
+    ``email_verified`` tells the two 200s apart. A mail that did not go
+    out is a 503: the dashboard shows "sent" only for a 200."""
     if user.email_verified_at is not None:
-        return {"message": "Email already verified."}
-    await _send_verify_email_safe(user, user.preferred_lang or await get_locale(request))
+        return ResendVerificationResponse(message="Email already verified.", email_verified=True)
+    sent = await _send_verify_email_safe(user, user.preferred_lang or await get_locale(request))
     await audit_record(
         "auth.email_verification.requested",
         actor_user_id=user.id,
         payload={"trigger": "resend"},
     )
-    return {"message": "Verification email sent."}
+    if not sent:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The verification email could not be sent. Please try again later.",
+        )
+    return ResendVerificationResponse(message="Verification email sent.", email_verified=False)
 
 
 # ── Account deletion (NEU-B.3 slice c.1 free path + PR-D slice c.2 paid path) ──

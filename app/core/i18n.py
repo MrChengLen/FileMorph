@@ -591,11 +591,16 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         "batchMoreInManifest": _("(more — see manifest.json inside the ZIP)"),
         "batchUnknownName": _("(unknown)"),
         "batchUnparseable": _("(unparseable)"),
-        # dashboard.js — API-key management
+        # dashboard.js — API-key management and the question before the
+        # account-deletion form opens
         "copied": _("Copied!"),
         "copy": _("Copy"),
         "created": _("Created"),
         "creating": _("Creating…"),
+        "deleteAccountConfirm": _(
+            "This will permanently delete your account, API keys, and cancel any active "
+            "subscription. Conversion-job records are anonymized. Continue?"
+        ),
         "lastUsed": _("Last used"),
         "neverUsed": _("Never used"),
         "newKey": _("+ New Key"),
@@ -611,13 +616,13 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         # forgot-password.js / login.js / register.js — auth flows
         "createAccount": _("Create Account"),
         "creatingAccount": _("Creating account…"),
-        "loginFailed": _("Login failed."),
         "passwordTooShort": _("Password must be at least 8 characters."),
         "passwordsDontMatch": _("Passwords do not match."),
-        "registrationFailed": _("Registration failed."),
         "sending": _("Sending…"),
         "signIn": _("Sign In"),
         "signingIn": _("Signing in…"),
+        # reset-password.js — the button while the new password is saved
+        "updating": _("Updating…"),
         # pricing.js — Stripe upgrade buttons
         "paymentsNotActive": _("Payments are currently not available."),
         "redirecting": _("Redirecting…"),

@@ -32,11 +32,11 @@ is exactly why the column exists. The cancellation confirmation falls back to th
 language of the page it was sent from — not `LANG_DEFAULT` — when the address
 belongs to no account or the account has no saved language.
 
-If `SMTP_HOST` is empty, every feature above except the contact form degrades
-gracefully — they return their normal success status regardless, and the
-outbound send is silently skipped:
+If `SMTP_HOST` is empty, every feature above except the contact form and
+`/resend-verification` degrades gracefully — they return their normal success
+status regardless, and the outbound send is silently skipped:
 
-- `/forgot-password` and `/resend-verification` still return `200`.
+- `/forgot-password` still returns `200`.
   `send_email()` sees `SMTP_HOST` is empty, logs `send_email skipped —
   SMTP not configured (to_domain=…)` at WARNING and returns
   without sending — no exception reaches the route, so there is no
@@ -48,6 +48,10 @@ outbound send is silently skipped:
   itself is sent after the response.
 - `/register` still creates the user — the verification email is fire-and-forget.
   The user can request a fresh link via `/resend-verification` once SMTP is wired.
+- `/resend-verification` returns `503`: the signed-in user asked for this one
+  mail, so the route never reports one that did not go out (a failed delivery
+  is a `503` as well). The dashboard offers the button only when `SMTP_HOST`
+  is set.
 - `/auth/account` deletes the user even if the confirmation email cannot be sent;
   the deletion itself is the legally-binding action.
 - `/billing/cancellation` still records the cancellation and returns `200`, but with

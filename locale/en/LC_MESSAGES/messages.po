@@ -359,6 +359,13 @@ msgid ""
 msgstr ""
 
 msgid ""
+"An account with this email address already exists. Sign in or reset your "
+"password."
+msgstr ""
+"An account with this email address already exists. Sign in or reset your "
+"password."
+
+msgid ""
 "An orientation about the provider categories common in DACH RFPs. In "
 "individual cases, a specific product may do more — please check "
 "individually."
@@ -803,6 +810,9 @@ msgstr ""
 
 msgid "Could not read the PDF. Verify the file is valid."
 msgstr ""
+
+msgid "Could not revoke the key. Please try again."
+msgstr "Could not revoke the key. Please try again."
 
 msgid "Could not save — please try again."
 msgstr ""
@@ -1608,6 +1618,9 @@ msgstr ""
 msgid "Invalid API key. Check your key and try again."
 msgstr ""
 
+msgid "Invalid email or password."
+msgstr "Invalid email or password."
+
 msgid "Invalid page selection. Use 1-based page numbers and ranges, e.g. '1-3,5'."
 msgstr ""
 
@@ -2058,6 +2071,9 @@ msgid ""
 "must not be in the past."
 msgstr ""
 
+msgid "Please check your email address."
+msgstr "Please check your email address."
+
 msgid "Please email us directly at"
 msgstr ""
 
@@ -2496,6 +2512,9 @@ msgstr ""
 msgid "Send message"
 msgstr ""
 
+msgid "Send new verification email"
+msgstr "Send new verification email"
+
 msgid "Send us a message and we will get back to you."
 msgstr ""
 
@@ -2504,6 +2523,9 @@ msgstr "Sending messages through this form is not set up on this server."
 
 msgid "Sending…"
 msgstr ""
+
+msgid "Sent. Please check your inbox and your spam folder."
+msgstr "Sent. Please check your inbox and your spam folder."
 
 msgid "Server at Hetzner in the EU, connections via Cloudflare (USA)"
 msgstr "Server at Hetzner in the EU, connections via Cloudflare (USA)"
@@ -2844,6 +2866,9 @@ msgid ""
 "networks."
 msgstr ""
 
+msgid "The email could not be sent right now. Please try again later."
+msgstr "The email could not be sent right now. Please try again later."
+
 msgid ""
 "The high-fidelity LibreOffice engine wasn't available on this deployment "
 "— output uses the pure-Python fallback pipeline, which simplifies complex"
@@ -3048,6 +3073,13 @@ msgstr ""
 msgid "This form needs JavaScript. Please enable it and reload the page."
 msgstr ""
 
+msgid ""
+"This link is invalid or has expired. Sign in and request a new "
+"verification email from your dashboard."
+msgstr ""
+"This link is invalid or has expired. Sign in and request a new "
+"verification email from your dashboard."
+
 msgid "This link is missing a reset token. Request a new one from"
 msgstr ""
 
@@ -3060,6 +3092,13 @@ msgid ""
 "This notice applies to filemorph.io; if you run FileMorph yourself, you "
 "need a notice of your own."
 msgstr ""
+
+msgid ""
+"This reset link is invalid or has expired. Request a new one under "
+"“Forgot password?” on the sign-in page."
+msgstr ""
+"This reset link is invalid or has expired. Request a new one under "
+"“Forgot password?” on the sign-in page."
 
 msgid ""
 "This tool compresses images and video. To shrink a PDF, use the dedicated"
@@ -3082,6 +3121,13 @@ msgid ""
 "This video is too large to turn into a GIF in time. Use a shorter clip or"
 " a lower resolution (for example 1080p), then try again."
 msgstr ""
+
+msgid ""
+"This will permanently delete your account, API keys, and cancel any "
+"active subscription. Conversion-job records are anonymized. Continue?"
+msgstr ""
+"This will permanently delete your account, API keys, and cancel any "
+"active subscription. Conversion-job records are anonymized. Continue?"
 
 msgid ""
 "Three spots. Six months free. Direct influence on the Compliance Edition "
@@ -3194,6 +3240,9 @@ msgstr ""
 
 msgid "Update payment method"
 msgstr ""
+
+msgid "Updating…"
+msgstr "Updating…"
 
 msgid "Upgrade to Business"
 msgstr ""
@@ -3720,6 +3769,12 @@ msgstr ""
 msgid "Your cancellation has been received"
 msgstr ""
 
+msgid "Your email address is already confirmed."
+msgstr "Your email address is already confirmed."
+
+msgid "Your email address is not confirmed yet."
+msgstr "Your email address is not confirmed yet."
+
 msgid "Your email is now verified."
 msgstr ""
 
@@ -3734,6 +3789,9 @@ msgstr "Your original, without metadata"
 
 msgid "Your password has been updated."
 msgstr ""
+
+msgid "Your password must be 8 to 128 characters long."
+msgstr "Your password must be 8 to 128 characters long."
 
 msgid "Your payment didn't go through"
 msgstr ""

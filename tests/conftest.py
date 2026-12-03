@@ -81,6 +81,15 @@ def accounts_on(monkeypatch):
     monkeypatch.setattr(db_base, "AsyncSessionLocal", async_sessionmaker())
 
 
+@pytest.fixture
+def email_on(monkeypatch):
+    """A server that can send mail (``SMTP_HOST`` set). Pages and routes both
+    ask ``smtp_configured()``, so this one setting switches them together."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
+
+
 @pytest.fixture(params=[False, True], ids=["community", "accounts"])
 def accounts(request):
     """Run a test on both editions: without a database (the suite's default, no
