@@ -15,15 +15,14 @@
   };
   // A table cell's insets: the card's own (16 px on a phone, 24 px from 640 px).
   const CELL = 'px-4 py-3 sm:px-card-pad-md';
-  // Chart.js paints on a canvas and cannot use Tailwind classes; these are the
-  // values of the tokens brand (line, fill at 20 %), ink-faint, ink-muted and
-  // hairline in tailwind.config.js.
+  // Chart.js paints on a canvas and cannot use Tailwind classes: these are the
+  // values of the tokens in tailwind.config.js.
   const CHART_COLORS = {
-    line: '#6366f1',
-    fill: 'rgba(99, 102, 241, 0.2)',
-    ticks: '#8b929e',
-    legend: '#9ca3af',
-    grid: '#1f2937',
+    line: '#6366f1', // brand
+    fill: 'rgba(99, 102, 241, 0.2)', // brand at 20 %
+    ticks: '#8b929e', // ink-faint
+    legend: '#9ca3af', // ink-muted
+    grid: '#1f2937', // hairline
   };
 
   const state = {
@@ -92,8 +91,6 @@
 
     const ctx = $('signups-chart').getContext('2d');
     if (state.chart) state.chart.destroy();
-    // The canvas cannot read the Tailwind tokens: the colours repeat their
-    // values (brand, ink-faint for the axis labels, hairline, ink-muted).
     // eslint-disable-next-line no-undef
     state.chart = new Chart(ctx, {
       type: 'line',

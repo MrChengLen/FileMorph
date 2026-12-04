@@ -14,6 +14,7 @@ These checks keep it from drifting back to hand-made markup:
   focus and carries the table's heading as its name; its head, rows and
   pager share the card's insets;
 - the edit dialog is a native <dialog> named by its heading;
+- the tier and role choices are the ones of the account model;
 - every part a script shows or hides sits in a flex column with gap;
 - the row buttons cockpit.js builds wear the template's small buttons.
 """
@@ -27,6 +28,7 @@ from bs4 import BeautifulSoup, Tag
 from fastapi.testclient import TestClient
 
 from app.core.templates import templates
+from app.db.models import RoleEnum, TierEnum
 
 JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
 SCRIPTS = ("cockpit.js", "cockpit-metrics.js")
@@ -47,6 +49,10 @@ def _classes(start_tag: str) -> set[str]:
 
 def _script(name: str) -> str:
     return (JS / name).read_text(encoding="utf-8")
+
+
+def _option_values(main: Tag, select_id: str) -> list[str]:
+    return [option["value"] for option in main.find(id=select_id).find_all("option")]
 
 
 def test_cockpit_has_the_page_header_and_one_title_token(client, accounts_on):
@@ -139,6 +145,17 @@ def test_edit_dialog_is_a_native_dialog_named_by_its_heading(client, accounts_on
     # The close event comes a task late; reopened for the next user by then,
     # the dialog must keep that user's id.
     assert "if (!dialog.open) delete dialog.dataset.uid" in js
+
+
+def test_tier_and_role_choices_match_the_account_model(client, accounts_on):
+    """The template lists the tiers and roles once, for the filters and the
+    edit dialog. A tier added to the model but not there would leave the
+    dialog without a choice for such a user, and Save would be refused."""
+    main = _main(client)
+    assert _option_values(main, "edit-tier") == [tier.value for tier in TierEnum]
+    assert _option_values(main, "edit-role") == [role.value for role in RoleEnum]
+    assert _option_values(main, "users-tier") == ["", *_option_values(main, "edit-tier")]
+    assert _option_values(main, "users-role") == ["", *_option_values(main, "edit-role")]
 
 
 def test_parts_a_script_toggles_sit_in_a_flex_column(client, accounts_on):

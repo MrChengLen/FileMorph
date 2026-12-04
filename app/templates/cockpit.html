@@ -9,6 +9,9 @@
 {% import "_components/text_input.html" as ut %}
 {% block title %}{{ _('Admin Cockpit') }} — FileMorph{% endblock %}
 {% block content %}
+{#- The account tiers and roles, once for the filters and the edit dialog. -#}
+{%- set tiers = [('free', 'Free'), ('pro', 'Pro'), ('business', 'Business'), ('enterprise', 'Enterprise')] -%}
+{%- set roles = [('user', 'User'), ('admin', 'Admin')] -%}
 {% call up.page(max_w='page') %}
 {#- Every part a script shows or hides sits in a flex column with gap: space-y
     would keep the margin of a part after one hidden by class. -#}
@@ -119,8 +122,8 @@
           <div class="col-span-2">
             {{ ut.text_input('users-q', type='search', label=_('Email'), placeholder=_('Search email…')) }}
           </div>
-          {{ us.select('users-tier', [('', _('Any tier')), ('free', 'Free'), ('pro', 'Pro'), ('business', 'Business'), ('enterprise', 'Enterprise')], label=_('Tier')) }}
-          {{ us.select('users-role', [('', _('Any role')), ('user', 'User'), ('admin', 'Admin')], label=_('Role')) }}
+          {{ us.select('users-tier', [('', _('Any tier'))] + tiers, label=_('Tier')) }}
+          {{ us.select('users-role', [('', _('Any role'))] + roles, label=_('Role')) }}
           {{ us.select('users-active', [('', _('Any status')), ('true', _('Active')), ('false', _('Deactivated'))], label=_('Active')) }}
         </div>
       </div>
@@ -169,8 +172,8 @@
       </div>
       {{ un.notice(tone='err', id='edit-error', role='alert', hidden=True) }}
       <div class="flex flex-col gap-4">
-        {{ us.select('edit-tier', [('free', 'Free'), ('pro', 'Pro'), ('business', 'Business'), ('enterprise', 'Enterprise')], label=_('Tier')) }}
-        {{ us.select('edit-role', [('user', 'User'), ('admin', 'Admin')], label=_('Role')) }}
+        {{ us.select('edit-tier', tiers, label=_('Tier')) }}
+        {{ us.select('edit-role', roles, label=_('Role')) }}
         <label class="flex min-h-6 items-center gap-3 text-sm">
           <input id="edit-active" type="checkbox" class="size-4 shrink-0 accent-brand-dark">
           {{ _('Account active') }}
