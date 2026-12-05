@@ -42,5 +42,4 @@ same building blocks as the rest of the site:
 - The account-deleted page's text is 16 px instead of 14 px.
 
 Texts are unchanged. Under the hood: `tests/test_layout_standards.py` covers
-the account pages, `auth.js` and `dashboard.js`; only the admin cockpit is
-still to move to the design tokens.
+the account pages, `auth.js` and `dashboard.js`.

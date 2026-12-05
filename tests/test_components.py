@@ -177,6 +177,17 @@ def test_card_padded_lg_uses_large_padding(env: Environment) -> None:
     assert {"p-4", "sm:p-card-pad-lg"} <= set(div["class"])
 
 
+def test_card_padded_none_leaves_the_insets_to_the_content(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/card.html" as card %}'
+        "{% call card.card(padded='none') %}body{% endcall %}",
+    )
+    div = soup.find("div", attrs={"data-component": "card"})
+    assert not [c for c in div["class"] if c.startswith(("p-", "sm:p-"))]
+    assert {"bg-surface-raised", "border-hairline", "rounded-card"} <= set(div["class"])
+
+
 def test_card_default_has_shadow_token(env: Environment) -> None:
     soup = _render(
         env,
@@ -460,6 +471,63 @@ def test_text_input_value_pre_filled(env: Environment) -> None:
     )
     inp = soup.find("input")
     assert inp["value"] == "alice@example.com"
+
+
+# ── select ─────────────────────────────────────────────────────────────────────
+
+
+def test_select_renders_label_and_options_with_token_classes(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/select.html" as us %}'
+        "{{ us.select('tier', [('', 'Any tier'), ('pro', 'Pro')], label='Tier') }}",
+    )
+    wrapper = soup.find("div", attrs={"data-component": "select"})
+    assert wrapper.find("label")["for"] == "tier"
+    select = wrapper.find("select")
+    assert select["id"] == "tier" and select["name"] == "tier"
+    assert [(o["value"], o.get_text()) for o in select.find_all("option")] == [
+        ("", "Any tier"),
+        ("pro", "Pro"),
+    ]
+    assert {"bg-surface-sunken", "border-hairline", "rounded-control"} <= set(select["class"])
+    # Nothing is chosen unless asked: the browser shows the first option.
+    assert not any(o.has_attr("selected") for o in select.find_all("option"))
+
+
+def test_select_marks_the_given_value_selected(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/select.html" as us %}'
+        "{{ us.select('role', [('user', 'User'), ('admin', 'Admin')], value='admin') }}",
+    )
+    selected = [o["value"] for o in soup.find_all("option") if o.has_attr("selected")]
+    assert selected == ["admin"]
+
+
+def test_select_without_label_is_bare_and_takes_its_own_id(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/select.html" as us %}'
+        "{{ us.select('lang', [('de', 'Deutsch'), ('en', 'English')], id='report-lang') }}",
+    )
+    assert soup.find("label") is None
+    select = soup.find("select")
+    assert select["id"] == "report-lang" and select["name"] == "lang"
+
+
+def test_select_wears_the_text_input_recipe(env: Environment) -> None:
+    """A filter row mixes both (the cockpit's email search beside its
+    dropdowns): a changed input recipe shows up here, not as two heights or
+    two borders in one row."""
+    soup = _render(
+        env,
+        '{% import "_components/text_input.html" as ti %}'
+        '{% import "_components/select.html" as us %}'
+        "{{ ti.text_input('q') }}{{ us.select('tier', [('', 'Any')]) }}",
+    )
+    recipe = {c for c in soup.find("input")["class"] if not c.startswith("placeholder:")}
+    assert recipe <= set(soup.find("select")["class"])
 
 
 # ── tool-card components (UI frame package 2) ──────────────────────────────────

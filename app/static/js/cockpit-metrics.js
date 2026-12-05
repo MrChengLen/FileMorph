@@ -28,14 +28,16 @@
   }
 
   // Build a sparkline path from an array of {date, count}. Width 200, height
-  // 40, 2px stroke. Empty/zero arrays render a flat midline so the card
-  // never looks broken. Each data point also renders an invisible larger
-  // hit-circle with a native <title> tooltip — hovering the line reveals
-  // the date+count without needing a JS popup library.
-  function sparkline(series, color) {
+  // 40, 2px stroke in the colour of the text around it (currentColor), kept
+  // at 2px when the chart stretches to its card (non-scaling-stroke). An
+  // empty array renders a flat midline so the card never looks broken. Each
+  // data point also renders an invisible larger hit-circle with a native
+  // <title> tooltip — hovering the line reveals the date+count without
+  // needing a JS popup library.
+  function sparkline(series) {
     const w = 200, h = 40, pad = 2;
     if (!series || series.length === 0) {
-      return `<svg viewBox="0 0 ${w} ${h}" class="w-full h-10" aria-hidden="true"><line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="#374151" stroke-width="1"/></svg>`;
+      return `<svg viewBox="0 0 ${w} ${h}" class="h-10 w-full text-hairline-strong" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
     }
     const values = series.map((p) => p.count);
     const maxV = Math.max(...values, 1);
@@ -55,16 +57,18 @@
           `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="transparent" stroke="none"><title>${escapeHtml(p.date)}: ${p.count.toLocaleString()}</title></circle>`,
       )
       .join('');
-    return `<svg viewBox="0 0 ${w} ${h}" class="w-full h-10" preserveAspectRatio="none" role="img" aria-label="Sparkline chart"><polyline points="${points}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${dots}</svg>`;
+    return `<svg viewBox="0 0 ${w} ${h}" class="h-10 w-full" preserveAspectRatio="none" role="img" aria-label="Sparkline chart"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${dots}</svg>`;
   }
 
-  function card(label, value, series, color) {
+  // One tile, the same as the overview's in cockpit.js. The line takes the
+  // number's colour unless it gets its own.
+  function card(label, value, series, color, lineColor) {
     return `
-      <div class="bg-gray-950 border border-gray-800 rounded-xl p-4">
-        <p class="text-xs text-ink-faint uppercase tracking-wider">${escapeHtml(label)}</p>
-        <p class="text-3xl font-bold mt-1 ${color}">${value.toLocaleString()}</p>
-        <div class="mt-3">${sparkline(series, color === 'text-brand' ? '#6366f1' : color === 'text-emerald-400' ? '#34d399' : '#9ca3af')}</div>
-        <p class="text-[10px] text-ink-faint mt-1">last ${state.days} d</p>
+      <div class="min-w-0 rounded-control border border-hairline bg-surface-sunken p-4">
+        <p class="text-eyebrow uppercase text-ink-faint">${escapeHtml(label)}</p>
+        <p class="mt-1 text-2xl font-bold tabular-nums sm:text-3xl ${color}">${value.toLocaleString()}</p>
+        <div class="mt-3 ${lineColor || color}">${sparkline(series)}</div>
+        <p class="mt-1 text-xs text-ink-faint">last ${state.days} d</p>
       </div>`;
   }
 
@@ -80,13 +84,22 @@
     $('metrics-pairs').innerHTML = pairs
       .map(
         (p, i) => `
-        <li class="flex items-center justify-between">
-          <span class="text-gray-400">${i + 1}.</span>
-          <span class="font-mono text-xs flex-1 mx-2">${escapeHtml(p.pair)}</span>
-          <span class="text-gray-300 font-semibold">${p.count.toLocaleString()}</span>
+        <li class="flex items-center justify-between gap-2">
+          <span class="tabular-nums text-ink-muted">${i + 1}.</span>
+          <span class="min-w-0 flex-1 break-all font-mono text-xs">${escapeHtml(p.pair)}</span>
+          <span class="font-semibold tabular-nums text-ink-soft">${p.count.toLocaleString()}</span>
         </li>`,
       )
       .join('');
+  }
+
+  // The rate's colour says how it stands; the other classes stay as the
+  // template set them.
+  const RATE_COLORS = ['text-ink-faint', 'text-tone-ok', 'text-tone-warn', 'text-tone-err'];
+
+  function setRateColor(el, color) {
+    el.classList.remove(...RATE_COLORS);
+    el.classList.add(color);
   }
 
   function renderFailureRate(rate, sampleSize) {
@@ -94,7 +107,7 @@
     const hint = $('metrics-failure-hint');
     if (rate === null || rate === undefined) {
       el.textContent = '—';
-      el.className = 'text-3xl font-bold mt-1 text-ink-faint';
+      setRateColor(el, 'text-ink-faint');
       // Distinguish "no traffic" from "too little traffic to be meaningful".
       // The endpoint returns null + a sample_size for both, so we read the
       // count to pick the right user-facing copy.
@@ -107,16 +120,18 @@
     }
     const pct = (rate * 100).toFixed(1);
     el.textContent = pct + ' %';
-    if (rate < 0.01) el.className = 'text-3xl font-bold mt-1 text-emerald-400';
-    else if (rate < 0.05) el.className = 'text-3xl font-bold mt-1 text-yellow-400';
-    else el.className = 'text-3xl font-bold mt-1 text-red-400';
+    if (rate < 0.01) setRateColor(el, 'text-tone-ok');
+    else if (rate < 0.05) setRateColor(el, 'text-tone-warn');
+    else setRateColor(el, 'text-tone-err');
     hint.textContent = sampleSize ? `n=${sampleSize} today` : '';
   }
 
+  // The grid is hidden rather than emptied: an empty grid would keep its gaps
+  // in the section's column and leave a blank strip under the message.
   function showError() {
     $('metrics-error').classList.remove('hidden');
     $('metrics-grid').setAttribute('aria-busy', 'false');
-    $('metrics-grid').innerHTML = '';
+    $('metrics-grid').classList.add('hidden');
   }
 
   function hideError() {
@@ -156,17 +171,18 @@
 
     if (data.metrics_enabled === false) {
       $('metrics-disabled').classList.remove('hidden');
-      $('metrics-grid').innerHTML = '';
+      $('metrics-grid').classList.add('hidden');
       $('metrics-grid').setAttribute('aria-busy', 'false');
       $('metrics-extras').classList.add('hidden');
       return;
     }
     $('metrics-disabled').classList.add('hidden');
+    $('metrics-grid').classList.remove('hidden');
     $('metrics-extras').classList.remove('hidden');
 
     const t = data.totals || { page_views: 0, conversions: 0, registrations: 0 };
     $('metrics-grid').innerHTML = [
-      card('Page views', t.page_views, data.page_views_series, 'text-white'),
+      card('Page views', t.page_views, data.page_views_series, 'text-ink-strong', 'text-ink-muted'),
       card('Conversions', t.conversions, data.conversions_series, 'text-brand'),
       card('Registrations', t.registrations, data.registrations_series, 'text-emerald-400'),
     ].join('');
@@ -175,14 +191,11 @@
     renderFailureRate(data.failure_rate_today, data.failure_sample_size);
   }
 
+  // The range switch is the segmented component: aria-pressed tells screen
+  // readers which range is on, and the look follows it.
   function highlightActiveRange() {
-    document.querySelectorAll('.ck-mrange').forEach((b) => {
+    document.querySelectorAll('#ck-metrics-range button').forEach((b) => {
       const active = parseInt(b.dataset.days, 10) === state.days;
-      b.classList.toggle('border-brand', active);
-      b.classList.toggle('text-white', active);
-      b.classList.toggle('text-gray-400', !active);
-      // a11y: signal the active state to screen readers in addition to the
-      // visual border-color change.
       b.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
   }
@@ -190,7 +203,7 @@
   function attachRangeButtons() {
     if (state.bound) return;
     state.bound = true;
-    document.querySelectorAll('.ck-mrange').forEach((b) => {
+    document.querySelectorAll('#ck-metrics-range button').forEach((b) => {
       b.addEventListener('click', () => {
         state.days = parseInt(b.dataset.days, 10) || 7;
         highlightActiveRange();
