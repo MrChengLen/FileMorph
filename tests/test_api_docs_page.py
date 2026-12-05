@@ -40,6 +40,16 @@ def test_docs_page_has_no_inline_script(client):
     assert not re.search(r"\son[a-z]+\s*=", html), "no inline event handlers"
 
 
+def test_docs_page_runs_no_script_but_swagger_ui_and_its_start_script(client):
+    # The DOMPurify acceptances in scripts/check_vendor_advisories.py rest on
+    # /docs running no template engine such as Vue or AngularJS.
+    html = client.get("/docs").text
+    assert re.findall(r"<script\b[^>]*>", html, flags=re.IGNORECASE) == [
+        f'<script src="{static_url("vendor/swagger-ui-bundle.js")}">',
+        f'<script src="{static_url("js/api-docs.js")}">',
+    ]
+
+
 def test_docs_page_points_swagger_at_the_openapi_schema(client):
     html = client.get("/docs").text
     assert 'data-openapi-url="/openapi.json"' in html
