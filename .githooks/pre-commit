@@ -4,10 +4,20 @@
 
 set -e
 
-STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
-[ -z "$STAGED_FILES" ] && exit 0
-
 FAIL=0
+
+# Private identifiers: checked by the shared private-identifiers.sh against a
+# local, untracked list.
+. "$(dirname "$0")/private-identifiers.sh"
+if private_identifier_added --cached; then
+  echo "BLOCK: the staged changes add a private identifier from the local list, in content or a file name (value not shown). Redact it." >&2
+  FAIL=1
+fi
+
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
+if [ -z "$STAGED_FILES" ] && [ "$FAIL" = "0" ]; then
+  exit 0
+fi
 
 # Allow legitimate locations (Impressum, privacy, terms, COMMERCIAL-LICENSE, gdpr-design, self-hosting).
 # locale/ catalogs are mechanically extracted from the impressum/privacy/terms templates above —
@@ -15,8 +25,10 @@ FAIL=0
 # with the source templates being public.
 ALLOW_RE='^(app/templates/(impressum|privacy|terms)\.html|COMMERCIAL-LICENSE\.md|docs/gdpr-account-deletion-design\.md|docs/api-usage-guide\.md|docs/self-hosting\.md|docs/dpa-template\.md|docs/dpa-tom-annex\.md|docs/records-of-processing-template\.md|docs/commercial-license-agreement-template\.md|docs/vendor-security-questionnaire\.md|docs/email-setup\.md|docs-internal/.*|\.githooks/.*|\.github/workflows/scope-guard\.yml|\.github/workflows/notify-ops\.yml|CHANGELOG\.md|locale/.*\.(po|pot)|\.env\.example)$'
 
-# Personal/operational identifiers that should never land in public code.
-PATTERNS='lennart\.seidel@icloud\.com|lennart@filemorph\.io|Reetwerder|21029 Hamburg'
+# Public personal identifiers (the Impressum contact and address): allowed only
+# in the ALLOW_RE files above. Private ones come from the local list, see
+# private-identifiers.sh.
+PATTERNS='lennart@filemorph\.io|Reetwerder|21029 Hamburg'
 
 # Operations-strings that belong in the ops-repo, not in the public app-repo.
 OPS_PATTERNS='/opt/filemorph(/|$|[[:space:]])|/var/log/filemorph|/home/deploy([[:space:]]|/)|Hetzner CX|HETZNER_HOST|HETZNER_SSH_USER|HETZNER_SSH_KEY|OPS_REPO_DISPATCH_PAT|GHCR_PAT|appleboy/ssh-action'
@@ -31,7 +43,7 @@ for f in $STAGED_FILES; do
   echo "$f" | grep -Eq "$ALLOW_RE" && continue
   ADDITIONS=$(git diff --cached -- "$f" | grep -E "^\+" | grep -Ev "^\+\+\+" || true)
   if echo "$ADDITIONS" | grep -Eq "$PATTERNS"; then
-    echo "BLOCK: $f contains private identifier (personal email / home address). Move to docs-internal/ or redact." >&2
+    echo "BLOCK: $f contains a personal identifier (Impressum e-mail / address). Move to docs-internal/ or redact." >&2
     FAIL=1
   fi
   if echo "$ADDITIONS" | grep -Eq "$OPS_PATTERNS"; then

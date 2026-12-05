@@ -126,7 +126,12 @@ jobs:
             ':!.github/workflows/scope-guard.yml' \
             ':!.github/workflows/notify-ops.yml' \
             | grep -E "^\+" | grep -Ev "^\+\+\+" || true)
-          PATTERN='/opt/filemorph(/|$|[[:space:]])|/var/log/filemorph|/home/deploy([[:space:]]|/)|Hetzner CX|HETZNER_HOST|HETZNER_SSH_USER|HETZNER_SSH_KEY|OPS_REPO_DISPATCH_PAT|GHCR_PAT|appleboy/ssh-action|lennart\.seidel@icloud\.com|lennart@filemorph\.io'
+          # Private identifiers (a personal e-mail address, say) are not in
+          # PATTERN: naming them in this public file would publish them, and
+          # a pull-request job holds no secret (test_supply_chain_hygiene.py).
+          # The local hooks check them (.githooks/private-identifiers.sh).
+          echo "Notice: private identifiers are checked by the local hooks only; this job cannot see their list."
+          PATTERN='/opt/filemorph(/|$|[[:space:]])|/var/log/filemorph|/home/deploy([[:space:]]|/)|Hetzner CX|HETZNER_HOST|HETZNER_SSH_USER|HETZNER_SSH_KEY|OPS_REPO_DISPATCH_PAT|GHCR_PAT|appleboy/ssh-action|lennart@filemorph\.io'
           MATCHES=$(echo "$ADDED" | grep -E "$PATTERN" || true)
           if [ -n "$MATCHES" ]; then
             echo "::error::Forbidden ops-content in additions (move to MrChengLen/filemorph-ops):"
