@@ -6,40 +6,43 @@
 {% call up.page(max_w='prose-narrow') %}
 <div class="space-y-section-sm text-base leading-relaxed text-ink-soft">
 
-  {% call uh.page_header(_('Terms of Use'), localized_url('/', current_prefix), _('← Back')) %}{{ _('Last updated: 2026-10-21 · Community + Cloud Edition') }}{% endcall %}
+  {% call uh.page_header(_('Terms of Use'), localized_url('/', current_prefix), _('← Back')) %}{{ _('Last updated: 2026-12-05 · Community + Cloud Edition') }}{% endcall %}
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('1. Acceptance') }}</h2>
-    <p>{{ _('By using FileMorph (the "Service"), you agree to these Terms of Use. If you do not agree, do not use the Service.') }}</p>
+    <p>{{ _('By using FileMorph (the "Service"), you agree to these Terms of Use. If you do not agree, do not use the Service.') }} {{ _('These Terms apply to filemorph.io; if you run FileMorph yourself, you need terms of your own.') }}</p>
   </section>
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('2. Description of Service') }}</h2>
-    <p>{{ _('FileMorph is a file conversion and compression service. The Community Edition is provided free of charge, without warranty, and without SLA commitments.') }}</p>
+    <p>{{ _('FileMorph is a file conversion and compression service. The Community Edition is provided free of charge and without SLA commitments.') }}</p>
   </section>
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('3. Acceptable Use') }}</h2>
+    <p>{{ _('You are responsible for the files you upload. Only upload files you are allowed to use. If they contain data of other people, you must be entitled to upload it. You keep all rights to your files. We process them only to carry out your request and delete them afterwards.') }}</p>
     <p>{{ _('You may not use the Service to:') }}</p>
     <ul class="list-disc list-outside ml-5 space-y-2 text-ink-muted">
       <li>{{ _('Upload files that contain malware, exploits, or illegal content') }}</li>
       <li>{{ _('Attempt to circumvent rate limits or security controls') }}</li>
       <li>{{ _('Use the Service for automated large-scale processing without prior agreement') }}</li>
-      <li>{{ _('Infringe third-party intellectual property rights through the files you process') }}</li>
+      <li>{{ _('Infringe the intellectual property, personality or data protection rights of others through the files you process') }}</li>
       {% if ai_operations_enabled %}<li>{{ _('Upload special-category personal data (Art. 9 GDPR — e.g. health, biometric, or data revealing racial/ethnic origin, political opinions or religious beliefs) or criminal-offence data (Art. 10 GDPR) without an appropriate legal basis and the consent or authority required of you as controller. The redaction feature does not relieve you of this obligation.') }}</li>{% endif %}
     </ul>
+    <p>{{ _('If someone makes a claim against us because you breached these Terms or infringed the rights of others with your files, you indemnify us against that claim, including the necessary costs of our legal defence at statutory fee rates. This does not apply if the breach is not your fault.') }}</p>
+    <p>{{ _('If you break these rules, we may refuse your requests and block your account. In the case of serious or repeated breaches, we may terminate it.') }}</p>
   </section>
 
   <section class="space-y-4">
-    <h2 class="text-lg font-semibold text-ink">{{ _('4. Disclaimer of Warranties') }}</h2>
-    <p>{{ _('The Service is provided "as is" without warranty of any kind, express or implied. We do not guarantee uptime, accuracy of conversion results, or fitness for a particular purpose.') }}</p>
+    <h2 class="text-lg font-semibold text-ink">{{ _('4. Availability and Results') }}</h2>
+    <p>{{ _('We strive for uninterrupted operation but do not promise constant availability. Check the result before you use it, and keep your originals. We do not store your files.') }}</p>
     {% if ai_operations_enabled %}<p>{{ _('Redaction — scope and no guarantee of anonymization. The redaction feature assists with removing certain structured personal data — currently email addresses, IBANs, phone numbers, IP addresses, and payment-card numbers — detected by deterministic pattern-and-checksum matching. It does not detect or remove free-text personal data such as names, addresses, dates of birth, or other identifiers, and it does not detect every possible format of the supported types. A redacted file is therefore not guaranteed to be fully anonymous or to satisfy any specific legal anonymization or pseudonymization standard. You remain the controller of your documents and are solely responsible for reviewing every redacted file before sharing or publishing it. PDF input is intentionally not supported for redaction.') }}</p>{% endif %}
   </section>
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('5. Limitation of Liability') }}</h2>
-    <p>{{ _('To the extent permitted by applicable law, the operator of FileMorph shall not be liable for any direct, indirect, incidental, or consequential damages arising from your use of the Service.') }}</p>
-    {% if ai_operations_enabled %}<p>{{ _('In particular, FileMorph is a processing tool, not legal or compliance advice; you are responsible for verifying that any output (including redacted files) meets your own legal obligations before relying on or disclosing it.') }}</p>{% endif %}
+    <p>{{ _('We are liable without limitation for intent and gross negligence, including that of our legal representatives and vicarious agents, for damage resulting from injury to life, body or health, and under the German Product Liability Act. In cases of slight negligence, we are liable only if we breach an obligation without which the Service cannot work and on which you may rely, and then only for the typical, foreseeable damage. Otherwise, our liability is excluded.') }}</p>
+    {% if ai_operations_enabled %}<p>{{ _('FileMorph is a processing tool, not legal or compliance advice; you are responsible for verifying that any output (including redacted files) meets your own legal obligations before relying on or disclosing it.') }}</p>{% endif %}
   </section>
 
   <section class="space-y-4">
@@ -49,7 +52,7 @@
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('7. Governing Law') }}</h2>
-    <p>{{ _('These Terms are governed by the laws of the Federal Republic of Germany. Place of jurisdiction is Hamburg, Germany.') }}</p>
+    <p>{{ _('German law applies. If you are a consumer, you also keep the protection of the mandatory provisions of the law of the country where you usually live. If you are a merchant or a legal entity under public law, the place of jurisdiction is Hamburg, Germany.') }}</p>
   </section>
 
   <section class="space-y-4">
