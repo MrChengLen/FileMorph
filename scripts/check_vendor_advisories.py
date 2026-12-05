@@ -45,9 +45,27 @@ ACCEPTED: list[dict[str, str]] = [
             "compiling the sanitized DOM. Swagger UI's only sanitize() call leaves that "
             "option off and inserts the result via React's dangerouslySetInnerHTML; /docs "
             "runs no template engine. No swagger-ui-dist release bundles DOMPurify 3.4.18 "
-            "or later yet (5.36.0 ships 3.4.17). Maintainer decision 2026-12-03."
+            "or later yet (5.36.0 ships 3.4.17). Maintainer decision 2026-12-03; review "
+            "date moved to 2027-02-26 on 2026-12-05 (Swagger UI winter pause)."
         ),
-        "review_by": "2026-12-31",
+        "review_by": "2027-02-26",
+    },
+    {
+        "id": "GHSA-hrxw-jjj6-2g2j",
+        "package": "dompurify",
+        "version": "3.4.17",
+        "reason": (
+            "High; a SAFE_FOR_TEMPLATES bypass through a nested <form>, the variant of "
+            "GHSA-qm7q-q8h9-jg8q that still works on DOMPurify 3.4.18; fixed from 3.5.0 "
+            "on. Needs that option plus a template engine (Vue, AngularJS) compiling the "
+            "sanitized DOM. Swagger UI's only sanitize() call leaves the option off and "
+            "forbids <form>, inserting the result via React's dangerouslySetInnerHTML; "
+            "/docs runs no template engine. No swagger-ui-dist release bundles DOMPurify "
+            "3.5.0 or later yet (5.36.0 ships 3.4.17). Longer than the policy's 30 days "
+            "for High: those apply to confirmed issues, and none is reachable here. "
+            "Maintainer decision 2026-12-05."
+        ),
+        "review_by": "2027-02-26",
     },
 ]
 
