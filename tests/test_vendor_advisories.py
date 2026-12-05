@@ -225,22 +225,40 @@ def test_every_acceptance_is_complete():
 
 
 def test_the_security_overview_lists_every_acceptance():
-    # Its "Accepted advisories" section gives each exception a row with the reason.
-    text = (ROOT / "docs" / "security-overview.md").read_text(encoding="utf-8")
+    # Its "Accepted advisories" section gives each exception one row with the
+    # reason and the review date, so a new date has to reach the docs too.
+    lines = (ROOT / "docs" / "security-overview.md").read_text(encoding="utf-8").splitlines()
     for acceptance in check.ACCEPTED:
-        assert f"| {acceptance['id']} |" in text, acceptance["id"]
+        rows = [line for line in lines if line.startswith(f"| {acceptance['id']} |")]
+        assert len(rows) == 1, f"{acceptance['id']}: {len(rows)} rows"
+        assert acceptance["review_by"] in rows[0], (
+            f"{acceptance['id']}: row lacks {acceptance['review_by']}"
+        )
 
 
 def test_swagger_ui_never_turns_on_safe_for_templates():
-    # GHSA-qm7q-q8h9-jg8q is accepted only because Swagger UI's one DOMPurify
-    # call leaves SAFE_FOR_TEMPLATES off: a bundle that changes the call has to
-    # decide that acceptance again. Goes together with that ACCEPTED entry.
+    # Both DOMPurify acceptances rest on Swagger UI's one DOMPurify call leaving
+    # SAFE_FOR_TEMPLATES off (and on /docs running no template engine,
+    # tests/test_api_docs_page.py); GHSA-hrxw-jjj6-2g2j also on that call
+    # forbidding <form>. A bundle that changes the call has to decide both again.
+    # Goes together with those ACCEPTED entries.
+    redecide = "re-decide GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j"
     bundle = (ROOT / "app" / "static" / "vendor" / "swagger-ui-bundle.js").read_text(
         encoding="utf-8"
     )
     calls = re.findall(r"\.sanitize\(\w+,(\{[^}]*\})\)", bundle)
     assert len(calls) == 1 and "SAFE_FOR_TEMPLATES" not in calls[0], calls
-    assert ".setConfig(" not in bundle
+    assert re.search(r'FORBID_TAGS:\[[^\]]*"form"', calls[0]), f"{redecide}: {calls[0]}"
+    # A spread ({...x}) could carry SAFE_FOR_TEMPLATES in from a Swagger UI option.
+    assert "..." not in calls[0], f"{redecide}: {calls[0]}"
+    # The sanitize() pattern above misses calls of other shapes, such as
+    # (0,x.sanitize)(…) or a config held in a variable, and setConfig calls such
+    # as x["setConfig"](…). Minifiers keep property names, so code that sets the
+    # option or calls setConfig adds a mention: today each name appears once,
+    # where DOMPurify reads its options and where it defines setConfig.
+    assert bundle.count("SAFE_FOR_TEMPLATES") == 1, redecide
+    # \b: Swagger UI's own store method setConfigs must not count.
+    assert len(re.findall(r"\bsetConfig\b", bundle)) == 1, redecide
 
 
 def test_the_manifest_names_the_dompurify_version_the_swagger_bundle_ships():
