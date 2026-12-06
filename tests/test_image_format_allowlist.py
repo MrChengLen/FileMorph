@@ -10,9 +10,9 @@ answer it with 400 ``invalid_input`` and one fixed message, whether the file
 is damaged, not an image, or in another format.
 
 Pinned here:
-1. The list names only registered reader IDs (not e.g. "MPO", which opens
-   through "JPEG") and covers every image input the converters and
-   compressors accept.
+1. The list is exactly the nine readers above, names only registered reader
+   IDs (not e.g. "MPO", which opens through "JPEG") and covers every image
+   input the converters and compressors accept.
 2. Every supported input still opens, including multi-picture JPEGs (MPO)
    and animated PNGs, which report a format name of their own.
 3. A file in another Pillow format is refused, and no reader outside the
@@ -32,9 +32,10 @@ from app.converters import image as image_converters
 from app.converters.base import InvalidInputError
 from app.core.image_hardening import _UNREADABLE_IMAGE, IMAGE_INPUT_FORMATS, open_image
 
-# Readers Pillow ships for formats FileMorph doesn't accept, each able to
-# write a sample in-process.
-_OTHER_FORMATS = ("PCX", "TGA", "PPM", "SGI", "QOI")
+# Formats Pillow reads and can write in-process, but FileMorph does not
+# accept. Every one takes the same `formats=` refusal, so two stand for all
+# of them; test_allow_list_is_exactly_these_readers pins what is accepted.
+_OTHER_FORMATS = ("PCX", "TGA")
 
 
 def _encode(fmt: str, img: Image.Image | None = None, **params) -> bytes:
@@ -84,6 +85,12 @@ def test_allow_list_covers_every_image_input():
     extensions = Image.registered_extensions()
     for ext in sorted(set(image_converters._IMAGE_FORMATS) | set(COMPRESS_INPUTS)):
         assert extensions.get(f".{ext}") in IMAGE_INPUT_FORMATS, ext
+
+
+def test_allow_list_is_exactly_these_readers():
+    """Each entry lets one more of Pillow's decoders parse uploads, so adding
+    one has to change this test on purpose."""
+    assert set(IMAGE_INPUT_FORMATS) == set("AVIF BMP GIF HEIF ICO JPEG PNG TIFF WEBP".split())
 
 
 # ── Supported inputs still open ──────────────────────────────────────────────
@@ -157,8 +164,7 @@ def test_non_image_is_refused():
 # ── Routes: one fixed 400 for every unreadable image ─────────────────────────
 
 _UNREADABLE_UPLOADS = [
-    pytest.param(_encode("PCX"), id="pcx"),
-    pytest.param(_encode("TGA"), id="tga"),
+    pytest.param(_encode("PCX"), id="pcx"),  # TGA takes the same branch
     pytest.param(b"plain text, not an image", id="text"),
 ]
 

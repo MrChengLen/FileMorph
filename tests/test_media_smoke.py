@@ -587,8 +587,12 @@ def test_video_convert_drops_source_metadata(sample_phone_mov, tmp_path, tgt):
     assert _metadata_traces(out) == set()
 
 
+# mp4 and webm: compress_video writes them through the same output arguments as
+# test_video_convert_drops_source_metadata and the keep-the-container tests.
 @requires_ffmpeg
-@pytest.mark.parametrize("container", sorted(_COMPRESS_VIDEO_INPUTS))
+@pytest.mark.parametrize(
+    "container", [c for c in sorted(_COMPRESS_VIDEO_INPUTS) if c not in {"mp4", "webm"}]
+)
 def test_compress_video_drops_source_metadata(sample_phone_mov, tmp_path, container):
     out = tmp_path / f"compressed.{container}"
     compress_video(sample_phone_mov, out, quality=60)

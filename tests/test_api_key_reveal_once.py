@@ -106,29 +106,14 @@ def test_list_keys_never_returns_plaintext(client) -> None:
             f"Plaintext API key leaked in /keys list response: prefix {plaintext[:8]}…"
         )
 
-    # And explicitly: no item has a "key" field
+    # And explicitly: no item has a "key" field — the item shape is fixed, so
+    # adding ``key`` (or anything containing it) to the response model fails here.
     items = res.json()
     assert len(items) == 3
+    expected_fields = {"id", "label", "created_at", "last_used_at", "is_active"}
     for item in items:
         assert "key" not in item, f"List item should never carry plaintext `key` field: {item}"
-
-
-def test_key_response_schema_is_metadata_only(client) -> None:
-    """Defensive schema pin: the list-response item shape is fixed.
-    Adding ``key`` (or anything containing it) to the response model
-    fails this test before a single user is affected."""
-    asyncio.run(_insert_user("carol@example.com"))
-    token = _login_token(client, "carol@example.com")
-    headers = {"Authorization": f"Bearer {token}"}
-    client.post("/api/v1/keys", json={"label": "the-key"}, headers=headers)
-
-    res = client.get("/api/v1/keys", headers=headers)
-    assert res.status_code == 200
-    items = res.json()
-    assert len(items) == 1
-    item = items[0]
-    expected_fields = {"id", "label", "created_at", "last_used_at", "is_active"}
-    assert set(item.keys()) == expected_fields, (
-        f"Unexpected fields in /keys response: extra={set(item.keys()) - expected_fields}, "
-        f"missing={expected_fields - set(item.keys())}"
-    )
+        assert set(item.keys()) == expected_fields, (
+            f"Unexpected fields in /keys response: extra={set(item.keys()) - expected_fields}, "
+            f"missing={expected_fields - set(item.keys())}"
+        )

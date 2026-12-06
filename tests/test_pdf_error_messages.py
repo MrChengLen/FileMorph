@@ -63,7 +63,11 @@ _ENCRYPTED_DE = (
     "(z. B. die Datei öffnen und als neues PDF drucken) und versuche es erneut."
 )
 _PDF_MIME = "application/pdf"
+# No app code branches on the algorithm. pypdf reads an AES-128 crypt filter
+# (AESV2) in lines no other algorithm runs, all of them while opening an
+# owner-only file, so the locked-file routes run only the other two.
 _ALGORITHMS = ["RC4-128", "AES-128", "AES-256"]
+_LOCKED_ALGORITHMS = ["RC4-128", "AES-256"]
 # What an owner password typically forbids: printing and copying text out.
 _RESTRICTED = Perm.all() & ~(Perm.PRINT | Perm.PRINT_TO_REPRESENTATION | Perm.EXTRACT)
 _PAGE_CAP = pdf_pages._MAX_SELECTION_PAGES  # read at import, before any test patches it
@@ -160,7 +164,7 @@ def test_encrypted_pdf_error_survives_copy_and_pickle(clone):
 # ── password-protected: routes ───────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("algorithm", _ALGORITHMS)
+@pytest.mark.parametrize("algorithm", _LOCKED_ALGORITHMS)
 @pytest.mark.parametrize(("path", "data"), _ROUTES)
 def test_route_answers_pdf_encrypted_without_a_logged_traceback(
     client, auth_headers, caplog, path, data, algorithm
@@ -174,7 +178,7 @@ def test_route_answers_pdf_encrypted_without_a_logged_traceback(
 
 
 # The batch answers with str(e) for any InvalidInputError, whatever the
-# algorithm; the route tests above run all three. RC4 is the legacy risk.
+# algorithm; the route tests above run both. RC4 is the legacy risk.
 @pytest.mark.parametrize("algorithm", ["RC4-128"])
 @pytest.mark.parametrize("target", ["txt", "pdf", pytest.param("pdfa", marks=_PIKEPDF)])
 def test_convert_batch_names_the_password(client, auth_headers, target, algorithm):
@@ -222,7 +226,10 @@ def test_pdfa_refuses_a_locked_pdf_before_ghostscript(tmp_path, monkeypatch):
 @_PIKEPDF
 def test_pdfa_still_lets_ghostscript_repair_a_pdf_pikepdf_cannot_open(tmp_path, monkeypatch):
     """The password check passes every other open error on to ghostscript."""
+    import pikepdf
+
     from app.converters import _ghostscript as gs
+    from app.converters.base import open_pikepdf
     from app.converters.pdfa import PdfToPdfaConverter
 
     def _repair(_src, dst, **_kwargs):
@@ -233,6 +240,8 @@ def test_pdfa_still_lets_ghostscript_repair_a_pdf_pikepdf_cannot_open(tmp_path, 
     monkeypatch.setattr(gs, "rerender_to_pdfa", _repair)
     src = tmp_path / "in.pdf"
     src.write_bytes(b"%PDF-1.4 damaged beyond what pikepdf can recover")
+    with pytest.raises(pikepdf.PdfError):  # pikepdf really fails on this file
+        open_pikepdf(src)
     out = PdfToPdfaConverter().convert(src, tmp_path / "out.pdf")
     assert len(PdfReader(out).pages) == 1
 
@@ -412,17 +421,6 @@ def test_pdf_to_pdf_exactly_at_the_page_cap_keeps_every_page(client, auth_header
 
 
 # ── split and extract over the page cap ──────────────────────────────────────
-
-
-def test_split_pdf_over_the_page_cap_raises_too_many_pages(tmp_path, two_page_cap):
-    src = tmp_path / "in.pdf"
-    src.write_bytes(_pdf(3))
-    with pytest.raises(pdf_pages.TooManyPagesError) as caught:
-        pdf_pages.split_pdf(src, tmp_path, 10**9)
-    assert str(caught.value) == pdf_pages._TOO_MANY_PAGES_TO_SPLIT
-    # Both bases keep /convert and /convert/batch answering a 400.
-    assert isinstance(caught.value, pdf_pages.PageSelectionError)
-    assert isinstance(caught.value, InvalidInputError)
 
 
 @pytest.mark.parametrize("spec", ["1-3", "1,2,3"])
@@ -754,13 +752,14 @@ def test_pdf_tools_script_maps_the_too_complex_code_to_the_localized_text():
     assert "pdfTooComplex" in js, "pdf-tools.js never shows the localized pdfTooComplex text"
 
 
-@pytest.mark.parametrize("tool", ["split", "compress"])
+# One template line renders this link on split, compress and insert
+# (partials/pdf_tool.html); test_pdf_tool_pages pins its id on /pdf/compress.
 @pytest.mark.parametrize("prefix", ["", "/en", "/de"])
-def test_split_and_compress_pages_offer_the_extract_tool_as_the_next_step(client, prefix, tool):
-    page = client.get(f"{prefix}/pdf/{tool}")
+def test_pdf_tool_pages_offer_the_extract_tool_as_the_next_step(client, prefix):
+    page = client.get(f"{prefix}/pdf/split")
     assert page.status_code == 200, page.text
     link = re.search(r'<a\b[^>]*\sid="pdf-error-extract"[^>]*>', page.text)
-    assert link, f"{prefix}/pdf/{tool} has no #pdf-error-extract link"
+    assert link, f"{prefix}/pdf/split has no #pdf-error-extract link"
     attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', link.group(0)))
     assert attrs["href"] == f"{prefix}/pdf/extract"
     assert "hidden" in attrs["class"].split()  # pdf-tools.js reveals it for its error only

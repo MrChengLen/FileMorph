@@ -162,8 +162,8 @@ jobs:
           fi
           # The app compiles locale/*/LC_MESSAGES/messages.po at start-up;
           # without the catalogue every German page falls back to English.
-          # tests/test_convert_pair_pages.py::test_footer_links_localized pins
-          # the same footer string, so a rewording updates both.
+          # tests/test_footer_nav_structure.py::test_footer_group_headings_render_de
+          # pins the same footer string, so a rewording updates both.
           if ! curl -fsS --max-time 5 http://localhost:8000/de/ | grep -q 'Beliebte Konvertierungen'; then
             echo "::error::/de/ shows no German footer: the translation catalogue did not load"
             status=1

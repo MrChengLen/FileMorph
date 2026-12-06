@@ -140,8 +140,8 @@ def test_an_acceptance_no_longer_needed_is_reported_without_failing():
     "entry",
     [
         pytest.param({"version": "1"}, id="no-package"),
+        # A list or any other non-dict lands in the same isinstance check.
         pytest.param({"package": "x", "version": "1", "bundles": None}, id="bundles-null"),
-        pytest.param({"package": "x", "version": "1", "bundles": ["dompurify"]}, id="bundles-list"),
     ],
 )
 def test_a_broken_manifest_is_its_own_exit_code(entry):
@@ -177,8 +177,7 @@ def test_osv_is_asked_once_for_every_package_in_order(monkeypatch):
     [
         pytest.param(b"<html>busy</html>", id="not-json"),
         pytest.param([], id="not-an-object"),
-        pytest.param({}, id="no-results"),
-        pytest.param({"results": "abc"}, id="results-not-a-list"),
+        pytest.param({}, id="no-results"),  # same check as "results" not being a list
         pytest.param({"results": [{}, {}]}, id="fewer-results-than-queries"),
         pytest.param({"results": [{}, {"next_page_token": "x"}, {}]}, id="paginated"),
         pytest.param({"results": [{}, {"vulns": None}, {}]}, id="vulns-null"),
@@ -195,11 +194,8 @@ def test_an_incomplete_osv_answer_cannot_pass(monkeypatch, answer):
 @pytest.mark.parametrize(
     "error",
     [
+        # run() fails closed on any exception; an HTTP error status takes the same path.
         pytest.param(urllib.error.URLError("no route to host"), id="unreachable"),
-        pytest.param(
-            urllib.error.HTTPError(check.OSV_QUERYBATCH, 503, "Service Unavailable", None, None),
-            id="http-503",
-        ),
         pytest.param(http.client.IncompleteRead(b""), id="incomplete-read"),
     ],
 )

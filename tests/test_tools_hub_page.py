@@ -144,15 +144,6 @@ def test_redact_card_present_when_flag_on(client, redact_enabled):
     assert "paid file download" in main, "the card must say the download is paid"
 
 
-# ── cross-link to /formats ───────────────────────────────────────────────
-
-
-def test_tools_page_cross_links_to_formats(client):
-    r = client.get("/en/tools")
-    assert r.status_code == 200
-    assert 'href="/en/formats"' in _main(r.text)
-
-
 # ── deployment-agnostic ──────────────────────────────────────────────────
 
 

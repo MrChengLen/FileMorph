@@ -78,12 +78,15 @@ def _make_xlsx(*, sheet_title=None, creator="", title="", cells=()):
 
 def test_docx_metadata_pii_does_not_survive():
     """The auditor's primary finding: IBAN/email in core properties survived."""
+    from docx import Document
+
     data = _make_docx(author=IBAN, title=EMAIL, comments=CARD, paragraphs=["clean body"])
     res = redact_docx(data, None, "replace")
     assert res.verification_passed
     assert res.data
     for secret in SECRETS:
         assert not _parts_contain(res.data, secret), f"{secret} survived in a package part"
+    Document(io.BytesIO(res.data))  # the redacted file still opens
 
 
 def test_docx_body_and_table_pii_redacted():
@@ -97,21 +100,16 @@ def test_docx_body_and_table_pii_redacted():
     assert not _parts_contain(res.data, IBAN)
 
 
-def test_redacted_docx_reopens_as_valid_document():
-    from docx import Document
-
-    data = _make_docx(author=IBAN, paragraphs=[f"Mail {EMAIL}"])
-    res = redact_docx(data, None, "replace")
-    Document(io.BytesIO(res.data))  # must not raise
-
-
 def test_xlsx_sheet_name_and_property_pii_does_not_survive():
+    import openpyxl
+
     data = _make_xlsx(sheet_title="Kunde leak@x.de", creator=EMAIL, title=IBAN, cells=["clean"])
     res = redact_xlsx(data, None, "replace")
     assert res.verification_passed
     assert res.data
     for secret in (EMAIL, IBAN, "leak@x.de"):
         assert not _parts_contain(res.data, secret), f"{secret} survived in a package part"
+    openpyxl.load_workbook(io.BytesIO(res.data))  # the redacted file still opens
 
 
 def test_xlsx_cell_pii_redacted_clean_cell_untouched():
@@ -121,14 +119,6 @@ def test_xlsx_cell_pii_redacted_clean_cell_untouched():
     assert not _parts_contain(res.data, IBAN)
     assert not _parts_contain(res.data, CARD)
     assert _parts_contain(res.data, "kein PII")  # clean content preserved
-
-
-def test_redacted_xlsx_reopens_as_valid_workbook():
-    import openpyxl
-
-    data = _make_xlsx(creator=EMAIL, cells=[f"pay {IBAN}"])
-    res = redact_xlsx(data, None, "replace")
-    openpyxl.load_workbook(io.BytesIO(res.data))  # must not raise
 
 
 # ── Honesty of the fail-closed gate ─────────────────────────────────────────
