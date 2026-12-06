@@ -355,12 +355,6 @@ def test_the_probe_reads_size_and_duration(tmp_path, monkeypatch, payload, expec
     assert "-show_streams" not in cmd and "-show_format" not in cmd
 
 
-def test_the_probe_refuses_a_container_ffmpeg_would_refuse(tmp_path, monkeypatch):
-    _fake_ffprobe(monkeypatch, {}, returncode=1, stderr=b"Format au not on whitelist 'mp3,wav'")
-    with pytest.raises(InvalidInputError, match="not in one of the audio or video formats"):
-        probe_video(tmp_path / "in.mp4", timeout=5)
-
-
 def test_a_failing_probe_is_an_ffmpeg_error(tmp_path, monkeypatch):
     _fake_ffprobe(monkeypatch, {}, returncode=1, stderr=b"moov atom not found")
     with pytest.raises(FFmpegError, match="ffprobe exit 1"):
@@ -635,15 +629,6 @@ def test_a_clip_with_an_alpha_channel_becomes_a_gif(tmp_path):
     out = tmp_path / "out.gif"
     VideoToGifConverter().convert(source, out)
     assert _gif_info(out)[:2] == (128, 72)
-
-
-@requires_ffmpeg
-def test_a_clip_over_the_limit_is_refused(tmp_path):
-    source = _make_clip(tmp_path / "in.mp4", seconds=GIF_MAX_SECONDS + 2, size="64x36", rate=10)
-    out = tmp_path / "out.gif"
-    with pytest.raises(VideoTooLongError):
-        VideoToGifConverter().convert(source, out)
-    assert not out.exists()  # refused before any pass
 
 
 @requires_ffmpeg

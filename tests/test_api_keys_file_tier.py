@@ -95,6 +95,7 @@ def test_file_store_key_gets_the_anonymous_file_size_cap(client, auth_headers, m
     assert res.status_code == 413
     limit_mb = _ANONYMOUS.max_file_size_bytes // _MB
     assert f"({limit_mb} MB max for anonymous)" in res.json()["detail"]
+    assert res.headers.get("X-FileMorph-Error-Code") == "input_too_large"
 
 
 def test_file_store_key_gets_the_anonymous_batch_cap(client, auth_headers, sample_jpg):

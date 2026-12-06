@@ -76,7 +76,7 @@ def test_en_body_is_english() -> None:
     assert "Welcome to FileMorph" in html
 
 
-@pytest.mark.parametrize("bad_locale", ["zz", "fr", "", None])
+@pytest.mark.parametrize("bad_locale", ["fr", None])  # every bad value: one fallback branch
 def test_unknown_locale_falls_back_to_default(bad_locale) -> None:
     # LANG_DEFAULT is unset in the test env → the effective default is "de".
     subject, html, _ = render_email("verify_email", locale=bad_locale, **_CTX)

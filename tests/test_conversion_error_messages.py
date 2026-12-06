@@ -64,10 +64,11 @@ _NON_UTF8_CASES = [
     pytest.param("notes.md", _NON_UTF8_MD, "pdf", id="md-pdf", marks=_skip_no_weasyprint),
     pytest.param("excel.csv", _NON_UTF8_CSV, "json", id="csv-json"),
     pytest.param("excel.csv", _NON_UTF8_CSV, "xlsx", id="csv-xlsx"),
-    pytest.param("excel.csv", _LATE_NON_UTF8_CSV, "json", id="csv-json-late"),
-    pytest.param("excel.csv", _LATE_NON_UTF8_CSV, "xlsx", id="csv-xlsx-late"),
     pytest.param("data.json", _NON_UTF8_JSON, "csv", id="json-csv"),
 ]
+# The batch turns every InvalidInputError into its message the same way: one
+# case per reader (read_utf8_text, open_utf8_text) is enough.
+_NON_UTF8_BATCH_CASES = [p for p in _NON_UTF8_CASES if p.id in ("md-html", "csv-json")]
 _UTF8_HINT = "not UTF-8 text"
 _DECODER_INTERNALS = ("codec", "can't decode", "byte 0x", "position", "continuation")
 _EXECUTABLE = b"MZ\x90\x00" + b"\x00" * 20
@@ -115,7 +116,7 @@ def _assert_no_decoder_internals(text: str) -> None:
 # ── Non-UTF-8 text uploads ───────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(("name", "payload", "target"), _NON_UTF8_CASES)
+@pytest.mark.parametrize(("name", "payload", "target"), _NON_UTF8_BATCH_CASES)
 def test_convert_batch_non_utf8_text_hides_decoder_details(
     client, auth_headers, override_free_user, name, payload, target
 ):

@@ -91,9 +91,10 @@ def test_chips_name_the_conversion_for_screen_readers(client):
 # ── the converter pages ───────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("path", ["/en/", "/en/convert/jpg-to-pdf", "/en/convert/video-to-gif"])
-def test_converter_pages_carry_the_preset_notice(client, path):
-    html = client.get(path).text
+def test_converter_pages_carry_the_preset_notice(client):
+    # The notice is one unconditional line of partials/convert_tool.html, which
+    # the homepage and every pair page include.
+    html = client.get("/en/").text
     # The hidden attribute, not the class: space-y-5 skips it (no extra gap).
     assert '<p id="preset-notice" role="status" hidden' in html
     assert 'id="preset-clear" href="/en/"' in html

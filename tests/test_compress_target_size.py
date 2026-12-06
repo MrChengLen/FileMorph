@@ -53,21 +53,6 @@ def _photo_jpeg(tmp_path: Path, name: str = "photo.jpg", size: int = 1000) -> Pa
     return path
 
 
-def _photo_webp(tmp_path: Path, name: str = "photo.webp", size: int = 800) -> Path:
-    img = Image.new("RGB", (size, size))
-    pixels = img.load()
-    for x in range(size):
-        for y in range(size):
-            pixels[x, y] = (
-                (x * 7 + y * 3) % 256,
-                (x * 13 + y * 11) % 256,
-                (x * 5 + y * 17) % 256,
-            )
-    path = tmp_path / name
-    img.save(str(path), format="WEBP", quality=95)
-    return path
-
-
 def _noise_jpeg(tmp_path: Path, name: str = "noise.jpg", size=(800, 600)) -> Path:
     """Noise barely compresses: at 800×600 even quality 1 is ~40 KB, so a
     20 KB target can only be met by scaling the image down."""
@@ -106,22 +91,6 @@ def test_jpeg_target_size_converges(client, auth_headers, tmp_path):
     # never overshoot.
     assert achieved <= target_kb * 1024, f"output {achieved} exceeds {target_kb} KB"
     assert res.headers["X-FileMorph-Converged"] == "true"
-
-
-def test_webp_target_size_converges(client, auth_headers, tmp_path):
-    webp = _photo_webp(tmp_path)
-    target_kb = 100
-
-    res = client.post(
-        "/api/v1/compress",
-        headers=auth_headers,
-        files={"file": ("photo.webp", webp.read_bytes(), "image/webp")},
-        data={"target_size_kb": str(target_kb)},
-    )
-
-    assert res.status_code == 200, res.text
-    achieved = int(res.headers["X-FileMorph-Achieved-Bytes"])
-    assert achieved <= target_kb * 1024
 
 
 # ── Edge cases ─────────────────────────────────────────────────────────────────

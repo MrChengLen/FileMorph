@@ -118,6 +118,7 @@ def test_each_page_loads_its_scripts(client, every_page_on, name):
     else:
         r = client.get(path)
         assert r.status_code == (404 if name == "404.html" else 200)
+        assert "text/html" in r.headers.get("content-type", "")
         html = r.text
     if name in _STRICT:
         expected = _versioned(_SHARED) + own

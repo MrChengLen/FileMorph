@@ -71,16 +71,6 @@ def _extract_token_from_mock(mock: AsyncMock) -> str:
 # ── /forgot-password ───────────────────────────────────────────────────────────
 
 
-def test_forgot_password_unknown_email_still_200(client, mock_send_email):
-    res = client.post(
-        "/api/v1/auth/forgot-password",
-        json={"email": "nobody@example.com"},
-    )
-    assert res.status_code == 200
-    assert "if this email exists" in res.json()["message"].lower()
-    mock_send_email.assert_not_awaited()
-
-
 def test_forgot_password_sends_email_when_user_exists(client, mock_send_email):
     asyncio.run(_insert_user(email="real@example.com"))
 

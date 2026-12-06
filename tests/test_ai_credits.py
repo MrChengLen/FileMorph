@@ -5,8 +5,9 @@ Pins the contract:
 
 * ``monthly_credits_used`` sums credits for the current calendar month only.
 * ``enforce_ai_credit_quota`` raises 402 when charging ``cost`` would exceed
-  the tier's monthly allotment; no-op below, for anonymous, and for unlimited
-  (enterprise) tiers.
+  the tier's monthly allotment; no-op below and for unlimited (enterprise)
+  tiers. For anonymous callers enforcing and charging are no-ops; the
+  anonymous apply in test_ai_route runs both.
 * ``ai_credits_remaining`` reports allotment − used (clamped ≥ 0); None for
   anonymous / unlimited.
 * ``record_ai_usage`` writes one row per charged op; no-op for anonymous.
@@ -94,10 +95,6 @@ def test_credits_used_sums_current_month_only():
 
 
 # ── enforce_ai_credit_quota ───────────────────────────────────────────────
-
-
-def test_enforce_anonymous_is_noop():
-    asyncio.run(enforce_ai_credit_quota(None, 1))  # must not raise
 
 
 def test_enforce_enterprise_unlimited_is_noop():
@@ -188,10 +185,6 @@ def test_charge_inserts_and_counts():
             return await monthly_credits_used(s, user.id)
 
     assert asyncio.run(_do()) == 3
-
-
-def test_charge_anonymous_is_noop():
-    asyncio.run(charge_ai_credits(None, 1, operation="redact"))  # must not raise
 
 
 def test_charge_unlimited_records_without_limit():

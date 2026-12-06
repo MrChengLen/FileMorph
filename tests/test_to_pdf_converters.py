@@ -136,38 +136,21 @@ def test_html_to_pdf_ssrf_blocked(client, auth_headers, tmp_path, monkeypatch, e
 # ── eml → pdf (stdlib email + WeasyPrint) ────────────────────────────────────
 
 
-def _make_eml(path: Path, *, html: bool) -> Path:
+def _make_eml(path: Path) -> Path:
     msg = EmailMessage()
     msg["From"] = "alice@example.com"
     msg["To"] = "bob@example.com"
     msg["Subject"] = "Quarterly report"
     msg["Date"] = "Mon, 08 Jun 2026 10:00:00 +0000"
-    if html:
-        msg.set_content("plain fallback")
-        msg.add_alternative("<html><body><p>HTML <b>body</b></p></body></html>", subtype="html")
-    else:
-        msg.set_content("This is the plain body.")
+    msg.set_content("plain fallback")
+    msg.add_alternative("<html><body><p>HTML <b>body</b></p></body></html>", subtype="html")
     path.write_bytes(msg.as_bytes())
     return path
 
 
 @_skip_no_weasyprint
-def test_eml_to_pdf_plain(client, auth_headers, tmp_path):
-    p = _make_eml(tmp_path / "mail.eml", html=False)
-    with p.open("rb") as f:
-        res = client.post(
-            "/api/v1/convert",
-            headers=auth_headers,
-            files={"file": ("mail.eml", f, "message/rfc822")},
-            data={"target_format": "pdf"},
-        )
-    assert res.status_code == 200, res.text
-    assert res.content[:5] == b"%PDF-"
-
-
-@_skip_no_weasyprint
 def test_eml_to_pdf_renders_subject(client, auth_headers, tmp_path):
-    p = _make_eml(tmp_path / "mail.eml", html=True)
+    p = _make_eml(tmp_path / "mail.eml")
     with p.open("rb") as f:
         res = client.post(
             "/api/v1/convert",

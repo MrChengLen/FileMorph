@@ -69,6 +69,7 @@ def test_footer_group_headings_render_de(client):
     # the literal word "Tools", which wouldn't catch a missing catalog).
     assert 'aria-label="Produkt"' in footer
     assert 'aria-label="Rechtliches"' in footer
+    assert "Beliebte Konvertierungen" in footer
 
 
 def test_footer_tools_group_links(client):

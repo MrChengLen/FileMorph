@@ -207,16 +207,6 @@ async def _file_job_user_id(job_id):
 # ── Free path: happy path ─────────────────────────────────────────────────────
 
 
-def test_delete_account_happy_path_returns_204_and_removes_row(client, mock_send_email):
-    asyncio.run(_insert_user(email="alice@example.com"))
-    token = _login(client, "alice@example.com")
-
-    res = _delete(client, "alice@example.com", token)
-    assert res.status_code == 204, res.text
-    assert res.content == b""
-    assert asyncio.run(_user_exists("alice@example.com")) is False
-
-
 def test_delete_account_checks_the_password_in_a_worker_thread(
     client, mock_send_email, monkeypatch
 ):
@@ -372,6 +362,7 @@ def test_delete_account_smtp_failure_does_not_roll_back(client, monkeypatch):
 
     res = _delete(client, "alice@example.com", token)
     assert res.status_code == 204
+    assert res.content == b""
     assert asyncio.run(_user_exists("alice@example.com")) is False
 
 
