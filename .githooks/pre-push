@@ -13,15 +13,21 @@
 set -e
 
 ZERO=0000000000000000000000000000000000000000
+# git passes the remote's name (its URL when no named remote is used).
+REMOTE=$1
 
 # Same patterns as pre-commit — keep in sync.
 ALLOW_RE='^(app/templates/(impressum|privacy|terms)\.html|COMMERCIAL-LICENSE\.md|docs/gdpr-account-deletion-design\.md|docs/api-usage-guide\.md|docs/self-hosting\.md|docs/dpa-template\.md|docs/dpa-tom-annex\.md|docs/records-of-processing-template\.md|docs/commercial-license-agreement-template\.md|docs/vendor-security-questionnaire\.md|docs/email-setup\.md|docs-internal/.*|\.githooks/.*|\.github/workflows/scope-guard\.yml|\.github/workflows/notify-ops\.yml|CHANGELOG\.md|locale/.*\.(po|pot)|\.env\.example)$'
-PATTERNS='lennart\.seidel@icloud\.com|lennart@filemorph\.io|Reetwerder|21029 Hamburg'
+PATTERNS='lennart@filemorph\.io|Reetwerder|21029 Hamburg'
 OPS_PATTERNS='/opt/filemorph(/|$|[[:space:]])|/var/log/filemorph|/home/deploy([[:space:]]|/)|Hetzner CX|HETZNER_HOST|HETZNER_SSH_USER|HETZNER_SSH_KEY|OPS_REPO_DISPATCH_PAT|GHCR_PAT|appleboy/ssh-action'
 SECRET_ASSIGN='(JWT_SECRET|SMTP_PASSWORD|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|DATABASE_URL|API_KEY|POSTGRES_PASSWORD|GHCR_PAT|OPS_REPO_DISPATCH_PAT|HETZNER_SSH_KEY)[[:space:]]*=[[:space:]]*[^[:space:]$]'
 SECRET_VALUES='sk_live_[a-zA-Z0-9]{8}|rk_live_[a-zA-Z0-9]{8}|ghp_[a-zA-Z0-9]{16}|gho_[a-zA-Z0-9]{16}|github_pat_[a-zA-Z0-9_]{16}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
 INTERNAL_PATHS='^docs/(admin-cockpit|open-tasks|filemorph-io-runbook|marketing-plan|seo-strategy|business-case|claims-audit|launch-gate-snapshot|launch-readiness-tracker|seo-audit|user-acquisition-strategy|requirements-v2|sprint-5-multi-file-plan|.*-strategy|.*-plan|.*-roadmap|.*-internal|.*-runbook|marketing-.*|persona-.*|competitive-.*|engineering-pm-.*|business-case-.*|sprint-.*|launch-.*-tracker|launch-.*-snapshot|launch-.*-readiness)\.md$'
 FORBIDDEN_PATHS='^(compose\.prod\.yml|deploy\.sh|\.env\.production(\..*)?|CLAUDE\.md)$|^runbooks/|^docs-internal/'
+
+# Private identifiers: checked by the shared private-identifiers.sh against a
+# local, untracked list.
+. "$(dirname "$0")/private-identifiers.sh"
 
 FAIL=0
 
@@ -37,7 +43,27 @@ while read local_ref local_sha remote_ref remote_sha; do
     base="$remote_sha"
   fi
 
-  CHANGED=$(git diff --name-only "$base".."$local_sha" --diff-filter=ACM)
+  # Before the file list below: it skips renamed files and can be empty. Every
+  # commit not yet on this remote counts, back to the first commit of a history
+  # unrelated to origin's. Skipped: what this remote had when last fetched (its
+  # remote-tracking refs), its old tip if the clone has that commit (git log
+  # fails on an unknown SHA), and what origin, the public repository, has,
+  # also when the push goes to a URL. The private check never shows the value,
+  # so its messages name no ref.
+  known=
+  if [ "$remote_sha" != "$ZERO" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    known=$remote_sha
+  fi
+  if private_identifier_in_ref "$remote_ref" "$local_sha"; then
+    echo "BLOCK [pre-push]: the ref pushed as $local_sha holds a private identifier from the local list, in its remote name or in a tag's tagger or message (value not shown)." >&2
+    FAIL=1
+  fi
+  if private_identifier_pushed "$local_sha" --not --remotes="$REMOTE" --remotes=origin ${known:+"$known"}; then
+    echo "BLOCK [pre-push]: a commit up to $local_sha adds a private identifier from the local list, in its content, file names, author or message (value not shown)." >&2
+    FAIL=1
+  fi
+
+  CHANGED=$(git diff --name-only --diff-filter=ACM "$base".."$local_sha" --)
   if [ -z "$CHANGED" ]; then
     continue
   fi
@@ -58,7 +84,7 @@ while read local_ref local_sha remote_ref remote_sha; do
     fi
     ADDITIONS=$(git diff "$base".."$local_sha" -- "$f" | grep -E "^\+" | grep -Ev "^\+\+\+" || true)
     if echo "$ADDITIONS" | grep -Eq "$PATTERNS"; then
-      echo "BLOCK [pre-push]: $f contains private identifier (personal email / home address)." >&2
+      echo "BLOCK [pre-push]: $f contains a personal identifier (Impressum e-mail / address)." >&2
       FAIL=1
     fi
     if echo "$ADDITIONS" | grep -Eq "$OPS_PATTERNS"; then
