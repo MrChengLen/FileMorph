@@ -1,0 +1,26 @@
+{# select(name, options, label=None, id=None, value=None)
+
+   Dropdown, the sibling of text_input and textarea with the same recipe
+   (bg-surface-sunken border border-hairline rounded-control px-3 py-2.5 …).
+   With `label`, renders a <label> + select pair; without, a bare select
+   that the caller names another way (a label elsewhere on the page).
+
+   options — list of (value, text) pairs. The texts come in translated:
+             _components/ is not scanned for strings.
+   value   — the option selected at first (default: the first one).
+#}
+{% macro select(name, options, label=None, id=None, value=None) %}
+{%- set select_id = id or name -%}
+<div class="space-y-1" data-component="select">
+  {% if label %}
+  <label for="{{ select_id }}" class="block text-sm font-medium text-ink-muted">{{ label }}</label>
+  {% endif %}
+  <select id="{{ select_id }}"
+          name="{{ name }}"
+          class="block w-full bg-surface-sunken border border-hairline rounded-control px-3 py-2.5 text-base sm:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors">
+    {%- for option_value, text in options %}
+    <option value="{{ option_value }}"{% if value is not none and option_value == value %} selected{% endif %}>{{ text }}</option>
+    {%- endfor %}
+  </select>
+</div>
+{% endmacro %}
