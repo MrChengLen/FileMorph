@@ -1160,9 +1160,9 @@ when the Cloud Edition is on (Postgres + SMTP configured):
 
 | Endpoint | Purpose | Notes |
 |---|---|---|
-| `POST /api/v1/auth/register` | Sign up | Fires a verification email best-effort; SMTP failure does not block registration. |
+| `POST /api/v1/auth/register` | Sign up | Fires a verification email best-effort; SMTP failure does not block registration. `429` once the address has had its 10 account emails for the day (verification and password reset together). |
 | `POST /api/v1/auth/verify-email` | Mark `users.email_verified_at` | Token bound to email-at-issuance (`eat` claim, 7-day TTL). Email rotation silently invalidates stale links. |
-| `POST /api/v1/auth/resend-verification` | New verify link | Auth-required and limited per account (3 a minute, 5 a day). 200 no-op when already verified (`email_verified: true`). 503 when the mail did not go out (no SMTP, delivery failed). The dashboard offers it only when `SMTP_HOST` is set. |
+| `POST /api/v1/auth/resend-verification` | New verify link | Auth-required and limited per account (3 a minute, 5 a day) and per address (10 account emails a day, shared with sign-up and password reset). 200 no-op when already verified (`email_verified: true`). 503 when the mail did not go out (no SMTP, delivery failed). The dashboard offers it only when `SMTP_HOST` is set. |
 | `DELETE /api/v1/auth/account` | Self-service delete | Three-field re-confirmation; last-active-admin guard returns 409. Free / never-paid accounts hard-delete; accounts that have touched Stripe cancel any active subscription first, then keep a restricted record (email, Stripe customer id, tier, created-at only) for the HGB §257 / AO §147 ten-year tax-retention window. Confirmation email sent post-commit. |
 
 All four endpoints write `auth.*` events to the audit-log hash

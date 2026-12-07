@@ -176,7 +176,11 @@ regression guard in
   signed-in account, so they stay per user either way. Rejected
   `X-API-Key` attempts have their own budget: past 30 per minute
   per IP they get `429` instead of `401`, while a valid key is
-  never refused. The per-endpoint limits are listed in
+  never refused. Emails with an account link (registration, a new
+  verification email, a password reset) are capped at 10 per
+  address a day across the three routes, whatever the IP or
+  account; the count is kept under a keyed hash of the address.
+  The per-endpoint limits are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
 
 ### What is not provided
@@ -893,8 +897,12 @@ the address the caller registered with. The link carries a JWT
 bound to the email at issuance (`eat` claim, 7-day TTL) — a later
 email change silently invalidates the link without a per-token DB
 row. `POST /auth/verify-email` and `POST /auth/resend-verification`
-land the result. Verification is **not** currently a gate on
-log-in; verified state is recorded on `users.email_verified_at`
+land the result. Because registering mails whatever address is typed
+in, registration, `resend-verification` and `forgot-password` together
+send at most 10 emails to one address in 24 hours
+(`app/core/mail_budget.py`); a new IP address, or deleting the account
+and registering again, starts no new count. Verification is **not**
+currently a gate on log-in; verified state is recorded on `users.email_verified_at`
 and is available to features that need it (e.g. billing flows).
 Operators who want a hard log-in gate add the check in
 `get_current_user` before this lands as a default.
@@ -1073,6 +1081,7 @@ For readers who want to jump directly to the code:
 | API-key hashing and verification | `app/core/security.py` |
 | Password hashing and JWT issuance | `app/core/auth.py` |
 | Rate limiter | `app/core/rate_limit.py` |
+| Account emails per address | `app/core/mail_budget.py` |
 | Magic-byte deny-list | `app/core/processing.py` (`BLOCKED_MAGIC`); enforced in `app/api/routes/convert.py`, `compress.py`, `pdf_pages.py` + `ai.py` |
 | Image-format allow-list | `app/core/image_hardening.py` (`IMAGE_INPUT_FORMATS`, `open_image`) |
 | Audio/video demuxer and decoder allow-lists, frame size limit | `app/converters/_ffmpeg.py` (`INPUT_DEMUXERS`, `INPUT_DECODERS`, `MAX_PIXELS`, `media_input`) |

@@ -518,6 +518,10 @@ Regression guards in `tests/test_security_headers.py` and
   signed-in account instead. Every limit, and the four endpoints
   exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
+  Emails with an account link (registration, a new verification
+  email, a password reset) are capped at 10 per address a day,
+  counted under a keyed hash of the address
+  (`app/core/mail_budget.py`).
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.
 - **Failed API keys** — rejected `X-API-Key` attempts have their own

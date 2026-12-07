@@ -15,6 +15,7 @@ from app.core.account_deletion import deletion_mode_for, perform_account_deletio
 from app.core.audit import record_event as audit_record
 from app.core.auth import DUMMY_PASSWORD_HASH, hash_password, verify_password
 from app.core.i18n import SUPPORTED_LOCALES, get_locale
+from app.core.mail_budget import require_mail_budget, spend_mail_budget
 from app.core.tokens import (
     create_access_token,
     create_email_verify_token,
@@ -324,6 +325,9 @@ async def register(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered."
         )
+    # Before the account exists: an address that has had its emails for the
+    # day gets no new account either (app/core/mail_budget.py).
+    require_mail_budget(body.email)
     # PR-i18n-3: seed the user's transactional-email language from the
     # locale they signed up in (URL prefix / Accept-Language / operator
     # default — see app/core/i18n.py). They can change it from the
@@ -601,6 +605,9 @@ async def forgot_password(
         )
         logger.info("forgot_password: %s (domain=%s, no email sent)", reason, email_domain)
         return _ENUMERATION_SAFE_RESPONSE
+    if not spend_mail_budget(user.email):
+        # The address has had its emails for the day: the same answer, no mail.
+        return _ENUMERATION_SAFE_RESPONSE
 
     phv = password_hash_version(user.password_hash)
     token = create_password_reset_token(str(user.id), phv)
@@ -722,11 +729,12 @@ async def verify_email(
 # no new budget, and colleagues behind one IP don't share one. Each request
 # mails the account's address, which registering never proved to be the
 # user's own, so the day cap bounds how many one account can have sent there.
-# It does not bound the address: deleting the account and registering again
-# starts a new count (both limited per IP). One mail is enough (its link works
-# for 7 days, and so do the older ones); five a day still cover a lost mail and
-# retries after a 503, which count as well. The minute comes first: a click it
-# refuses spends none of the day.
+# The address has a day budget of its own, shared with registering and
+# forgot-password (app/core/mail_budget.py), so a new account for it is no new
+# budget. One mail is enough (its link works for 7 days, and so do the older
+# ones); five a day still cover a lost mail and retries after a 503, which
+# count as well. The minute comes first: a click it refuses spends none of
+# the day.
 @router.post(
     "/resend-verification",
     status_code=status.HTTP_200_OK,
@@ -745,6 +753,7 @@ async def resend_verification(request: Request, user: User = Depends(get_current
     a 200."""
     if user.email_verified_at is not None:
         return ResendVerificationResponse(message="Email already verified.", email_verified=True)
+    require_mail_budget(user.email)
     sent = await _send_verify_email_safe(user, user.preferred_lang or await get_locale(request))
     await audit_record(
         "auth.email_verification.requested",
