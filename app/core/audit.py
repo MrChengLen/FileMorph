@@ -212,8 +212,10 @@ async def record_event(
     actor_user_id: uuid.UUID | None = None,
     payload: Mapping[str, Any] | None = None,
     db: AsyncSession | None = None,
-) -> None:
+) -> str | None:
     """Append one entry to the audit log; chain it to the previous row.
+    Return the new entry's ``record_hash``, by which a later entry can name
+    it, or ``None`` when nothing was written.
 
     No client IP address is recorded — there is deliberately no
     parameter for one (decided 2026-09-28; guarded by
@@ -243,14 +245,13 @@ async def record_event(
         logger.warning("audit: rejected invalid event_type=%s", safe_repr)
         if settings.audit_fail_closed:
             raise AuditWriteError(f"invalid event_type: {safe_repr}")
-        return
+        return None
 
     canonical = _canonical_payload(payload)
 
     if db is not None:
         # Test path: caller owns the session.
-        await _do_record(db, event_type, actor_user_id, canonical)
-        return
+        return await _do_record(db, event_type, actor_user_id, canonical)
 
     if AsyncSessionLocal is None:
         # Community Edition with no DATABASE_URL — nothing to record to.
@@ -259,17 +260,18 @@ async def record_event(
         # AUDIT_FAIL_CLOSED is on without a DB.
         if settings.audit_fail_closed:
             raise AuditWriteError("audit_fail_closed=true requires DATABASE_URL; cannot append")
-        return
+        return None
 
     try:
         async with AsyncSessionLocal() as session:
-            await _do_record(session, event_type, actor_user_id, canonical)
+            return await _do_record(session, event_type, actor_user_id, canonical)
     except AuditWriteError:
         raise
     except Exception:
         logger.warning("audit: session-open failed for event_type=%s", event_type, exc_info=True)
         if settings.audit_fail_closed:
             raise AuditWriteError(f"audit write failed for event_type={event_type}")
+        return None
 
 
 async def _do_record(
@@ -277,9 +279,10 @@ async def _do_record(
     event_type: str,
     actor_user_id: uuid.UUID | None,
     canonical: str,
-) -> bool:
-    """Read the chain head, compute the new hash, INSERT; return whether
-    the row was committed. A failure rolls back the whole transaction.
+) -> str | None:
+    """Read the chain head, compute the new hash, INSERT; return the new
+    row's ``record_hash`` once committed, ``None`` if it was not. A failure
+    rolls back the whole transaction.
 
     Held under ``_chain_lock`` so two concurrent recorders inside the
     same process never see the same prev_hash. Cross-process safety is
@@ -317,8 +320,8 @@ async def _do_record(
                 pass
             if settings.audit_fail_closed:
                 raise AuditWriteError(f"audit insert failed for event_type={event_type}")
-            return False
-    return True
+            return None
+    return record_hash
 
 
 async def delete_expired_events(db: AsyncSession | None = None) -> int:
@@ -372,7 +375,7 @@ async def _delete_expired(db: AsyncSession) -> int:
     if not deleted:
         return 0  # nothing before it, or a run in another process was first
     payload = {"deleted": deleted, RETENTION_LINK_KEY: newest_expired.prev_hash}
-    if not await _do_record(db, RETENTION_EVENT, None, _canonical_payload(payload)):
+    if await _do_record(db, RETENTION_EVENT, None, _canonical_payload(payload)) is None:
         # Rolled back, the deletion with it. Logged as an error: a run that
         # keeps failing leaves entries past the period in the privacy notice.
         logger.error("audit: retention run rolled back; its record could not be written")

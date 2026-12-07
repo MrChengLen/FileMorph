@@ -7,6 +7,7 @@ These checks keep it from drifting back to hand-made markup:
   address wraps instead of widening a phone's page;
 - every field is the text_input or select component, every button the button
   component or part of a segmented switch;
+- the search field takes no more characters than the user list's search;
 - both range switches are the segmented component in a box that sets its
   width (a switch sized to its labels wrapped "30 d"); the scripts switch
   them by aria-pressed alone;
@@ -33,6 +34,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup, Tag
 from fastapi.testclient import TestClient
 
+from app.api.routes.cockpit import _MAX_SEARCH_LENGTH
 from app.core.templates import templates
 from app.db.models import RoleEnum, TierEnum
 
@@ -81,6 +83,13 @@ def test_every_field_and_button_comes_from_a_component(client, accounts_on):
     for button in main.find_all("button"):
         in_switch = button.find_parent(attrs={"data-component": "segmented"})
         assert button.get("data-component") == "button" or in_switch, button.get_text(strip=True)
+
+
+def test_the_search_field_takes_no_more_than_the_list_searches(client, accounts_on):
+    """A longer search would only be refused (422) and leave the list's
+    error box up."""
+    field = _main(client).find(id="users-q")
+    assert field["maxlength"] == str(_MAX_SEARCH_LENGTH)
 
 
 def test_range_switches_are_segmented_in_a_box_that_sets_their_width(client, accounts_on):

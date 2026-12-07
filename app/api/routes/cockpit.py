@@ -20,6 +20,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_admin
+from app.core.audit import record_event as audit_record
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.db.base import get_db
@@ -36,6 +37,21 @@ _FAILURE_KEYS = ("failures.convert", "failures.compress")
 # out of its user list, search and counts: the account is gone, and nothing
 # on it is left for an admin to manage.
 _LIVE_ACCOUNT = User.deleted_at.is_(None)
+
+# Bounds of the user list: no email address is longer than 254 characters
+# (RFC 5321), so a longer search matches nothing; the page bound keeps the
+# offset a sane number.
+_MAX_SEARCH_LENGTH = 254
+_MAX_PAGE = 100_000
+
+# The audit entry naming the account an admin change concerns; see
+# _record_change.
+_TARGET_EVENT = "cockpit.user.target"
+# What an admin change may set, and so all its audit entry can record: a
+# payload is hashed and can never be erased, so never the address or the id.
+_AUDITED_FIELDS = ("tier", "role", "is_active")
+# Each changed field, ``from`` its old value ``to`` the new one.
+_Changes = dict[str, dict[str, str | bool | None]]
 
 logger = logging.getLogger(__name__)
 
@@ -80,14 +96,18 @@ async def _changeable_user(db: AsyncSession, user_id: str, admin: User) -> User:
 
     # Locked until the change commits (Postgres; SQLite has no row locks): an
     # account deletion running at the same moment cannot set deleted_at
-    # between this check and the write. Read afresh: the sign-in put the
-    # admin's own row in this session, and a plain select would hand back
-    # that copy, blind to a deletion committed since.
+    # between this check and the write. FOR NO KEY UPDATE, which still keeps
+    # out every other change and the deletion: the audit entries are written
+    # before the commit, from a session of their own (_record_change), and
+    # the one naming this account checks the row with FOR KEY SHARE, which
+    # FOR UPDATE would make wait for this very commit. Read afresh: the
+    # sign-in put the admin's own row in this session, and a plain select
+    # would hand back that copy, blind to a deletion committed since.
     user = (
         await db.execute(
             select(User)
             .where(User.id == uid)
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
@@ -101,6 +121,41 @@ async def _changeable_user(db: AsyncSession, user_id: str, admin: User) -> User:
             "it cannot be changed.",
         )
     return user
+
+
+def _changes(user: User, wanted: dict[str, str | bool]) -> _Changes:
+    """The fields of ``_AUDITED_FIELDS`` that ``wanted`` changes on ``user``,
+    each ``from`` its value ``to`` the new one, spelt as in the user list
+    (``_serialize_user``)."""
+    current = _serialize_user(user)
+    return {
+        field: {"from": current[field], "to": value}
+        for field, value in wanted.items()
+        if field in _AUDITED_FIELDS and current[field] != value
+    }
+
+
+async def _record_change(event_type: str, admin: User, user: User, changes: _Changes) -> None:
+    """Write the audit entries for an admin change, before it commits.
+
+    Two entries, because a payload is hashed and can never be erased: the
+    first names the changed account, the second the admin, each only by
+    ``actor_user_id``, which is outside the hash and cleared when that
+    account is hard-deleted; an account kept for the tax records stays
+    named (app/core/audit.py). The second holds the change and names the
+    first by its hash. Under AUDIT_FAIL_CLOSED a failed write raises here,
+    a 500, and the change is never committed.
+
+    A first entry that no second one names means the second write failed:
+    the change was made only without AUDIT_FAIL_CLOSED. A commit that fails
+    after both leaves them standing for a change that was not made.
+    """
+    target_entry = await audit_record(_TARGET_EVENT, actor_user_id=user.id)
+    await audit_record(
+        event_type,
+        actor_user_id=admin.id,
+        payload={"changes": changes, "target_entry": target_entry},
+    )
 
 
 def _bucket_expr(db: AsyncSession, col, bucket: str):
@@ -206,11 +261,13 @@ async def cockpit_stats(
 @limiter.limit("30/minute")
 async def cockpit_users(
     request: Request,
-    q: str | None = Query(None, description="Case-insensitive email substring."),
+    q: str | None = Query(
+        None, max_length=_MAX_SEARCH_LENGTH, description="Case-insensitive email substring."
+    ),
     tier: TierEnum | None = Query(None),
     role: RoleEnum | None = Query(None),
     is_active: bool | None = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=_MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["created_at", "email", "tier"] = Query("created_at"),
     _admin: User = Depends(require_admin),
@@ -274,6 +331,9 @@ async def cockpit_patch_user(
                 detail="Cannot deactivate your own account from the cockpit.",
             )
 
+    changes = _changes(user, body.model_dump(mode="json", exclude_none=True))
+    if changes:
+        await _record_change("cockpit.user.updated", admin, user, changes)
     if body.tier is not None:
         user.tier = body.tier
     if body.is_active is not None:
@@ -283,12 +343,7 @@ async def cockpit_patch_user(
 
     await db.commit()
     await db.refresh(user)
-    logger.info(
-        "cockpit.patch_user admin=%s target=%s changes=%s",
-        admin.id,
-        user.id,
-        body.model_dump(exclude_none=True),
-    )
+    logger.info("cockpit.patch_user admin=%s target=%s changes=%s", admin.id, user.id, changes)
     return _serialize_user(user)
 
 
@@ -308,6 +363,9 @@ async def cockpit_soft_delete_user(
             detail="Cannot soft-delete your own account.",
         )
 
+    changes = _changes(user, {"is_active": False})
+    if changes:
+        await _record_change("cockpit.user.deactivated", admin, user, changes)
     user.is_active = False
     await db.commit()
     logger.info("cockpit.soft_delete admin=%s target=%s", admin.id, user.id)

@@ -132,7 +132,7 @@
         <h2 id="ck-users-title" tabindex="-1" class="text-h-card text-ink focus:outline-none">{{ _('Users') }} <span id="user-count" class="font-normal text-ink-faint"></span></h2>
         <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
           <div class="col-span-2">
-            {{ ut.text_input('users-q', type='search', label=_('Email'), placeholder=_('Search email…')) }}
+            {{ ut.text_input('users-q', type='search', label=_('Email'), placeholder=_('Search email…'), maxlength=254) }}
           </div>
           {{ us.select('users-tier', [('', _('Any tier'))] + tiers, label=_('Tier')) }}
           {{ us.select('users-role', [('', _('Any role'))] + roles, label=_('Role')) }}

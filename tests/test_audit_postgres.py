@@ -20,6 +20,10 @@ TRUNCATE; a run of ``delete_expired_events`` deletes those but the newest,
 both chain checks pass afterwards, and a deletion without its record or
 with a forged one fails them; both checks agree on malformed records.
 
+An admin change in the cockpit writes its audit entries while it holds the
+changed account's row lock; the lock must let the entries' foreign-key
+checks through and still keep out a deletion and another change.
+
 These tests run ``alembic upgrade head`` against the database in
 ``FILEMORPH_TEST_POSTGRES_URL`` (an asyncpg URL) and skip without it. Every
 test empties the tables, so the database name must contain ``test``. CI's
@@ -50,6 +54,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.api.routes import convert as convert_route
+from app.api.routes.auth import get_current_user
+from app.api.routes.cockpit import _changeable_user
 from app.core import audit as audit_module
 from app.core import email as email_mod
 from app.core.audit import (
@@ -62,7 +68,7 @@ from app.core.audit import (
 )
 from app.core.auth import hash_password
 from app.db.base import get_db
-from app.db.models import AuditEvent, User
+from app.db.models import AuditEvent, RoleEnum, User
 from app.main import app
 from tests.support.audit_records import RECORD_CASES, record_payload
 
@@ -174,6 +180,100 @@ def test_deleting_a_free_account_nulls_its_audit_actor(client, pg, monkeypatch):
     }
     assert [e.actor_user_id for e in events] == [None] * len(events)
     assert broken_at is None
+
+
+@needs_postgres
+def test_a_cockpit_change_records_its_entries_while_holding_the_row(client, pg, monkeypatch):
+    """The cockpit writes its entries from a session of its own while the
+    request holds the account's row lock. The first entry names the account,
+    so its insert checks that the row exists (FOR KEY SHARE); behind FOR
+    UPDATE that check would wait for a commit that waits for the entry.
+    lock_timeout makes such a wait a failed entry instead of a hang."""
+    engine = create_async_engine(
+        _URL, poolclass=NullPool, connect_args={"server_settings": {"lock_timeout": "5s"}}
+    )
+    monkeypatch.setattr(
+        audit_module,
+        "AsyncSessionLocal",
+        async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession),
+    )
+
+    async def _accounts() -> tuple[User, User]:
+        async with pg() as s:
+            admin = User(
+                email="admin@example.com",
+                password_hash=hash_password(_PASSWORD),
+                role=RoleEnum.admin,
+            )
+            target = User(email="target@example.com", password_hash=hash_password(_PASSWORD))
+            s.add_all([admin, target])
+            await s.commit()
+            return admin, target
+
+    admin, target = asyncio.run(_accounts())
+
+    async def _signed_in_admin() -> User:
+        return admin
+
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, _signed_in_admin)
+    res = client.patch(f"/api/v1/cockpit/users/{target.id}", json={"tier": "pro"})
+    assert res.status_code == 200, res.text
+
+    async def _state():
+        async with pg() as s:
+            events = (await s.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
+            return events, await verify_chain(s)
+
+    events, broken_at = asyncio.run(_state())
+    assert [(e.event_type, e.actor_user_id) for e in events] == [
+        ("cockpit.user.target", target.id),
+        ("cockpit.user.updated", admin.id),
+    ]
+    assert json.loads(events[1].payload_json)["target_entry"] == events[0].record_hash
+    assert broken_at is None
+
+
+@needs_postgres
+def test_the_cockpit_row_lock_keeps_out_a_deletion_and_another_change(pg):
+    """FOR NO KEY UPDATE lets the entries' foreign-key checks through (the
+    test above), but until the change commits it must still keep out an
+    account deletion (the DELETE, or the UPDATE that keeps a paid account
+    for the tax records) and a second change of the same account."""
+    waiting = async_sessionmaker(
+        create_async_engine(
+            _URL, poolclass=NullPool, connect_args={"server_settings": {"lock_timeout": "1s"}}
+        ),
+        class_=AsyncSession,
+    )
+
+    async def _refusal(attempt) -> str:
+        async with waiting() as s:
+            with pytest.raises(DBAPIError) as refused:
+                await attempt(s)
+            return str(refused.value)
+
+    async def _while_held() -> list[str]:
+        async with pg() as s:
+            target = User(email="target@example.com", password_hash="unused")
+            s.add(target)
+            await s.commit()
+        row = {"id": target.id}
+        async with pg() as holder:
+            await _changeable_user(holder, str(target.id), target)
+            refusals = [
+                await _refusal(lambda s: s.execute(text("DELETE FROM users WHERE id = :id"), row)),
+                await _refusal(
+                    lambda s: s.execute(
+                        text("UPDATE users SET deleted_at = now() WHERE id = :id"), row
+                    )
+                ),
+                await _refusal(lambda s: _changeable_user(s, str(target.id), target)),
+            ]
+            await holder.rollback()
+        return refusals
+
+    for refusal in asyncio.run(_while_held()):
+        assert "lock timeout" in refusal
 
 
 @needs_postgres
