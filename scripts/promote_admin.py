@@ -10,9 +10,9 @@ Designed to be run inside the production container::
 
     docker compose exec <app-service> python scripts/promote_admin.py <email>
 
-Phase 1 has no cockpit UI for promoting a new admin. The only recovery path
-after accidentally demoting the last admin is re-running this CLI on the
-server. Keep that in mind when editing the user table.
+Once an admin exists, the cockpit can promote others. The first admin, and
+the way back after the last admin was demoted, need this CLI on the server.
+Keep that in mind when editing the user table.
 """
 
 from __future__ import annotations
@@ -36,7 +36,12 @@ async def _promote(email: str) -> int:
         return 2
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(select(User).where(User.email == email))
+        # ``deleted_at IS NULL``: a deleted account kept for the tax records
+        # is no account to promote, and it may share its address with one
+        # signed up since.
+        result = await session.execute(
+            select(User).where(User.email == email, User.deleted_at.is_(None))
+        )
         user = result.scalar_one_or_none()
         if user is None:
             print(f"No user with email {email!r} found.", file=sys.stderr)

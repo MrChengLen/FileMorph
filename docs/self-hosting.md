@@ -1200,10 +1200,12 @@ docker compose exec filemorph python scripts/promote_admin.py you@example.com
 ```
 
 It looks the user up by email and sets `role=admin`; running it again
-on an already-promoted address is a no-op. This is also the recovery
-path if the last admin was demoted — there is no other way back into
-the cockpit. It only sets the role: it does not reactivate a
-deactivated account. Requires `DATABASE_URL` (Cloud Edition).
+on an already-promoted address is a no-op. A deleted account kept for
+the tax records is never promoted; if the address was registered
+again, the new account is. This is also the recovery path if the last
+admin was demoted — there is no other way back into the cockpit. It
+only sets the role: it does not reactivate a deactivated account.
+Requires `DATABASE_URL` (Cloud Edition).
 
 ### Updating
 

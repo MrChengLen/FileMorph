@@ -5,17 +5,17 @@ Two paths, per ``docs/gdpr-account-deletion-design.md`` §§ 4 + 5.B:
 
 * **free** — full hard-delete of the ``users`` row; PostgreSQL clears the
   related rows via the ``ON DELETE`` clauses (``api_keys`` CASCADE,
-  ``file_jobs`` / ``usage`` SET NULL).
+  ``file_jobs`` / ``usage`` / ``ai_usage`` SET NULL).
 * **tax_retained** — the account has touched Stripe (``stripe_customer_id``
   set); German tax law (HGB §257, AO §147) obliges a 10-year retention of
   the invoice → customer link, permitted by DSGVO Art. 17(3)(b). The
   ``users`` row is *kept* in a restricted state — only ``email``,
   ``stripe_customer_id``, ``tier``, ``created_at`` survive; everything else
   is nulled / sentinelled and ``deleted_at`` is stamped. ``api_keys`` are
-  still hard-deleted, ``file_jobs`` / ``usage`` still anonymised — but
-  because the ``users`` row stays, the FK cascades don't fire, so we do
-  that work explicitly with bulk Core statements (which also side-step the
-  ORM unit-of-work, avoiding the lazy-load-on-async-session
+  still hard-deleted, ``file_jobs`` / ``usage`` / ``ai_usage`` still
+  anonymised — but because the ``users`` row stays, the FK cascades don't
+  fire, so we do that work explicitly with bulk Core statements (which also
+  side-step the ORM unit-of-work, avoiding the lazy-load-on-async-session
   ``MissingGreenlet`` the free path has to dodge with ``selectinload``).
 
 This module imports only the ORM models, ``app.core.auth`` and
@@ -34,7 +34,7 @@ from sqlalchemy.sql import func
 
 from app.core.auth import deleted_password_sentinel
 from app.core.billing import cancel_active_subscriptions
-from app.db.models import ApiKey, FileJob, RoleEnum, UsageRecord, User
+from app.db.models import AiUsageRecord, ApiKey, FileJob, RoleEnum, UsageRecord, User
 
 # Conservative trigger (see ``docs/gdpr-account-deletion-design.md`` § 5.B
 # and the PR-D plan's Out-of-Scope #5): a Stripe customer id is enough to
@@ -83,16 +83,29 @@ async def perform_account_deletion(db: AsyncSession, user: User, mode: str) -> s
         await db.execute(
             update(UsageRecord).where(UsageRecord.user_id == user.id).values(user_id=None)
         )
+        await db.execute(
+            update(AiUsageRecord).where(AiUsageRecord.user_id == user.id).values(user_id=None)
+        )
 
         # Restricted state: keep only what HGB §257 / AO §147 require to
-        # reconcile an invoice to a person during a tax audit.
-        user.password_hash = deleted_password_sentinel()
-        user.is_active = False
-        user.role = RoleEnum.user
-        user.deleted_at = func.now()
-        user.email_verified_at = None
-        user.preferred_lang = None
-        user.subscription_status = None
+        # reconcile an invoice to a person during a tax audit. One UPDATE
+        # that names every column, not attributes set on ``user``: the ORM
+        # leaves out of its UPDATE each column whose new value equals the one
+        # the sign-in loaded, so a change committed since (an admin role, a
+        # confirmed address) would stay on the deleted account.
+        await db.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(
+                password_hash=deleted_password_sentinel(),
+                is_active=False,
+                role=RoleEnum.user,
+                deleted_at=func.now(),
+                email_verified_at=None,
+                preferred_lang=None,
+                subscription_status=None,
+            )
+        )
         await db.commit()
         return deleted_at_iso
 

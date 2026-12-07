@@ -10,7 +10,8 @@ database too::
 
 The result must be bound to a module-level name — pytest finds the fixture
 there; a bare ``cloud_db(...)`` call registers nothing. The module then
-reaches the database through ``TestSession``. Before each test the fixture
+reaches the database through ``TestSession``; ``insert_deleted_user`` adds a
+deleted account kept for the tax records. Before each test the fixture
 (autouse, so the module needs nothing else) creates the schema once, empties
 every table, points ``get_db`` (unless ``override_get_db=False``: for a module
 that calls the code directly and wants the routes left as they are) and the
@@ -32,6 +33,7 @@ test_daily_metrics.py needs a file database for concurrent writers.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from types import ModuleType
 
 import bcrypt
@@ -39,7 +41,9 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from app.core.auth import deleted_password_sentinel
 from app.db.base import Base, get_db
+from app.db.models import RoleEnum, User
 from app.main import app
 
 engine = create_async_engine(
@@ -86,3 +90,26 @@ def cloud_db(*session_owners: ModuleType, override_get_db: bool = True):
         yield
 
     return _cloud_db
+
+
+async def insert_deleted_user(
+    email: str, *, role: RoleEnum = RoleEnum.user, is_active: bool = False
+) -> User:
+    """Insert a paid account as its deletion leaves it: the row stays for the
+    tax records (app/core/account_deletion.py), with the sentinel password,
+    its Stripe customer id and ``deleted_at`` set. ``is_active=True`` or the
+    admin role stand for a row someone changed after the deletion: ``deleted_at``
+    alone must keep such a row from counting as a live account."""
+    async with TestSession() as s:
+        user = User(
+            email=email,
+            password_hash=deleted_password_sentinel(),
+            role=role,
+            is_active=is_active,
+            stripe_customer_id="cus_deleted_test",
+            deleted_at=datetime.now(timezone.utc),
+        )
+        s.add(user)
+        await s.commit()
+        await s.refresh(user)
+        return user
