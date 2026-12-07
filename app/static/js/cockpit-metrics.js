@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// S10-lite: Anonymous Analytics widget on the admin cockpit.
+// Anonymous Analytics widget on the admin cockpit.
 //
 // Renders three counter cards (page views, conversions, registrations) with
 // SVG sparklines, plus the top-format-pairs list and the today failure-rate
-// indicator. Data source: `/api/v1/cockpit/usage-summary?days=N`. Uses
-// vanilla SVG instead of Chart.js for the sparklines — they're tiny enough
-// (40px tall) that the 70 KB bundle would dwarf the value. The Chart.js
-// instance for the signups line-chart on this page is unaffected.
+// indicator. Data source: `/api/v1/cockpit/usage-summary?days=N`, loaded
+// and retried through cockpit.js's getJson and wireRetry (window.FMCockpit)
+// like the cockpit's other parts. Uses vanilla SVG instead of Chart.js for
+// the sparklines — they're tiny enough (40px tall) that the 70 KB bundle
+// would dwarf the value. The Chart.js instance for the signups line-chart
+// on this page is unaffected.
 //
 // Boot order (matters for non-admin users):
 //   1. cockpit.js verifies the JWT and either reveals #ck-dashboard (admin)
 //      or shows #ck-forbidden (non-admin) — we attach a MutationObserver to
 //      catch the moment the dashboard becomes visible.
-//   2. Range buttons + first fetch are bound only AFTER the dashboard
-//      appears. A non-admin therefore never wires up the listeners and the
-//      forbidden /cockpit/usage-summary call (which would 403) is skipped.
+//   2. Range buttons, "Try again" + first fetch are bound only AFTER the
+//      dashboard appears. A non-admin therefore never wires up the listeners
+//      and the forbidden /cockpit/usage-summary call (which would 403) is
+//      skipped.
 (function () {
   'use strict';
 
@@ -127,43 +130,29 @@
   }
 
   // The grid is hidden rather than emptied: an empty grid would keep its gaps
-  // in the section's column and leave a blank strip under the message.
+  // in the section's column and leave a blank strip under the message. The
+  // pairs and the failure rate go too: those of an earlier range would pass
+  // for the one selected now.
   function showError() {
     $('metrics-error').classList.remove('hidden');
     $('metrics-grid').setAttribute('aria-busy', 'false');
     $('metrics-grid').classList.add('hidden');
+    $('metrics-extras').classList.add('hidden');
   }
 
   function hideError() {
     $('metrics-error').classList.add('hidden');
   }
 
+  // getJson sends a lapsed sign-in to the login page and a lost admin role to
+  // the forbidden card, and drops the answer of a range switched away from.
   async function loadMetrics() {
-    if (!window.FM || !window.FM.authFetch) return;
-    let res;
-    try {
-      res = await window.FM.authFetch(`/api/v1/cockpit/usage-summary?days=${state.days}`);
-    } catch (e) {
-      // Network-layer failure — surface so admin knows the call never reached
-      // the server (firewall, offline, DNS).
-      showError();
-      return;
-    }
-    if (res.status === 401 || res.status === 403) {
-      // Auth went stale or admin was demoted between page load and now.
-      // Don't render — cockpit.js will redirect the user shortly.
-      return;
-    }
-    if (!res.ok) {
-      // 5xx or unexpected status — admin needs to know the metrics pipeline
-      // is broken instead of seeing silently empty cards.
-      showError();
-      return;
-    }
-    let data;
-    try {
-      data = await res.json();
-    } catch (e) {
+    const { getJson, DROP } = window.FMCockpit;
+    const data = await getJson('metrics', `/api/v1/cockpit/usage-summary?days=${state.days}`);
+    if (data === DROP) return;
+    if (data === null) {
+      // No network or a server error: the admin needs to know the metrics
+      // pipeline is broken instead of seeing silently empty cards.
       showError();
       return;
     }
@@ -214,11 +203,11 @@
   }
 
   // Wait for the dashboard to actually become visible (cockpit.js gates it
-  // behind the role=admin check). Polling beats refactoring cockpit.js for
-  // an event hook this small. The observer is one-shot — once the dashboard
-  // appears we wire up the buttons + first fetch, then disconnect. A
-  // non-admin user never reaches the cb so range buttons stay inert and we
-  // never make a /usage-summary call we know would 403.
+  // behind the role=admin check). Watching its class beats refactoring
+  // cockpit.js for an event hook this small. The observer is one-shot — once
+  // the dashboard appears we wire up the buttons + first fetch, then
+  // disconnect. A non-admin user never reaches the cb so range buttons stay
+  // inert and we never make a /usage-summary call we know would 403.
   function whenDashboardReady(cb) {
     const dash = document.getElementById('ck-dashboard');
     if (!dash) return;
@@ -238,6 +227,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     whenDashboardReady(() => {
       attachRangeButtons();
+      window.FMCockpit.wireRetry('metrics', loadMetrics);
       loadMetrics();
     });
   });

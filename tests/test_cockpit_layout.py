@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The admin cockpit is built from the shared components (UI frame, package 4b).
+"""The admin cockpit is built from the shared components.
 
 These checks keep it from drifting back to hand-made markup:
 
@@ -16,7 +16,13 @@ These checks keep it from drifting back to hand-made markup:
 - the edit dialog is a native <dialog> named by its heading;
 - the tier and role choices are the ones of the account model;
 - every part a script shows or hides sits in a flex column with gap;
-- the row buttons cockpit.js builds wear the template's small buttons.
+- the row buttons cockpit.js builds wear the template's small buttons; when
+  a reload replaces them, the focus goes back to the user's row;
+- a part that fails to load (overview, signups chart, analytics, user list)
+  says so in its error box with "Try again", which stays off while the part
+  loads and then leaves the focus close;
+- every API call, the analytics card's too, goes through the one helper
+  that sends a lapsed sign-in to the login page.
 """
 
 from __future__ import annotations
@@ -33,6 +39,8 @@ from app.db.models import RoleEnum, TierEnum
 JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
 SCRIPTS = ("cockpit.js", "cockpit-metrics.js")
 CARD_INSETS = {"px-4", "sm:px-card-pad-md"}
+# The parts the scripts load, each with an error box and a "Try again".
+LOAD_PARTS = ("stats", "chart", "metrics", "users")
 
 
 def _main(client: TestClient) -> Tag:
@@ -144,7 +152,12 @@ def test_edit_dialog_is_a_native_dialog_named_by_its_heading(client, accounts_on
     assert "dialog.showModal()" in js and "$('edit-modal').close()" in js
     # The close event comes a task late; reopened for the next user by then,
     # the dialog must keep that user's id.
-    assert "if (!dialog.open) delete dialog.dataset.uid" in js
+    close = re.search(r"addEventListener\('close', \(\) => \{(.*?)\n    \}\);", js, re.S)
+    assert close, "the dialog's close handler is gone"
+    keep, forget = (
+        close.group(1).find(s) for s in ("if (dialog.open) return;", "delete dialog.dataset.uid;")
+    )
+    assert -1 < keep < forget
 
 
 def test_tier_and_role_choices_match_the_account_model(client, accounts_on):
@@ -166,10 +179,17 @@ def test_parts_a_script_toggles_sit_in_a_flex_column(client, accounts_on):
         part_id
         for name in SCRIPTS
         for part_id in re.findall(
-            r"\$\('([\w-]+)'\)\.classList\.(?:add|remove)\('hidden'\)", _script(name)
+            r"\$\('([\w-]+)'\)\.classList\.(?:add|remove|toggle)\('hidden'", _script(name)
         )
     }
-    assert {"ck-dashboard", "edit-error", "metrics-extras"} <= toggled
+    assert {
+        "ck-dashboard",
+        "edit-error",
+        "metrics-extras",
+        *(f"{part}-error" for part in LOAD_PARTS),
+        "stats-grid",
+        "signups-box",
+    } <= toggled
     for part_id in sorted(toggled):
         parent = set(main.find(id=part_id).parent.get("class", []))
         assert {"flex", "flex-col"} <= parent, part_id
@@ -188,3 +208,104 @@ def test_row_buttons_wear_the_small_buttons():
         tag = re.search(rf'<button[^>]*class="{hook} [^"]*"[^>]*>', js)
         assert tag, f"the {hook} button is no longer built in cockpit.js"
         assert _classes(tag.group(0)) - {hook} == set(rendered.button["class"]), hook
+
+
+def test_each_part_shows_its_load_error_with_try_again(client, accounts_on):
+    """The overview, the signups chart, the analytics card and the user list
+    each have an error box, hidden until their load fails, with a "Try again"
+    button that loads the part again; the analytics card had no such button,
+    the others were a blank card. Once the part has loaded, the box and its
+    button are gone: the focus goes to the section's heading."""
+    main = _main(client)
+    scripts = "\n".join(_script(name) for name in SCRIPTS)
+    for part in LOAD_PARTS:
+        box = main.find(id=f"{part}-error")
+        assert "hidden" in box["class"], part
+        notice = box.find(attrs={"data-component": "notice"})
+        assert notice["data-tone"] == "err" and notice["role"] == "alert", part
+        # Under the message box, not in it: the button's outline would
+        # vanish on the box's tint.
+        retry = box.find("button", id=f"{part}-retry")
+        assert retry and retry["data-component"] == "button", part
+        assert not retry.find_parent(attrs={"data-component": "notice"}), part
+        assert f"wireRetry('{part}', " in scripts, part
+        # The load shows the box when it fails and hides it once it works.
+        ops = re.findall(
+            rf"\$\('{part}-error'\)\.classList\.(toggle|add|remove)\('hidden'", scripts
+        )
+        assert "toggle" in ops or {"add", "remove"} <= set(ops), part
+        heading = box.find_parent("section").find("h2")
+        assert heading.get("tabindex") == "-1", part
+        assert "focus:outline-none" in heading["class"], part
+
+
+def test_try_again_stays_off_while_the_part_loads():
+    """A second click starts no second load. Afterwards the focus goes to the
+    section's heading if the box went, or back to the button if it is still
+    up, instead of dropping to the page."""
+    body = re.search(r"function wireRetry\(part, load\) \{(.*?)\n  \}", _script("cockpit.js"), re.S)
+    assert body, "wireRetry is gone"
+    steps = [
+        "button.disabled = true;",
+        "await load();",
+        "} finally {",
+        "button.disabled = false;",
+        "querySelector('h2').focus()",
+        "button.focus()",
+    ]
+    positions = [body.group(1).find(step) for step in steps]
+    assert -1 not in positions and positions == sorted(positions), dict(zip(steps, positions))
+
+
+def test_a_reload_hands_the_focus_back_to_the_users_row(client, accounts_on):
+    """Saving or deactivating loads the list again, which replaces the row's
+    buttons; so does a refused save behind its open dialog. The focus then
+    goes to the user's new Edit button, or to the list's heading once the
+    user is no longer listed, instead of dropping to the page."""
+    js = _script("cockpit.js")
+    helper = re.search(r"function refocusUser\(uid\) \{(.*?)\n  \}", js, re.S)
+    assert helper, "refocusUser is gone"
+    assert "document.body" in helper.group(1)
+    assert "(edit || $('ck-users-title')).focus();" in helper.group(1)
+    heading = _main(client).find(id="ck-users-title")
+    assert heading.name == "h2" and heading.get("tabindex") == "-1"
+    for name in ("deactivateUser", "saveEdit"):
+        body = re.search(rf"async function {name}\(\w*\) \{{(.*?)\n  \}}", js, re.S)
+        assert body, f"{name} is gone"
+        reload = body.group(1).find("await Promise.all([loadUsers(), loadStats()]);")
+        assert -1 < reload < body.group(1).find("refocusUser(uid)"), name
+    close = re.search(r"addEventListener\('close', \(\) => \{(.*?)\n    \}\);", js, re.S)
+    assert close and "refocusUser(dialog.dataset.uid);" in close.group(1)
+
+
+def test_analytics_card_loads_through_the_helper():
+    """The analytics card loads through cockpit.js's getJson like the other
+    parts, so a lapsed sign-in leads to the login page and the answer for a
+    range switched away from is dropped. A failed load hides the pairs and
+    the failure rate along with the tiles: those of an earlier range would
+    pass for the one selected now."""
+    js = _script("cockpit.js")
+    assert "window.FMCockpit = { getJson, DROP, wireRetry };" in js
+    assert re.search(r"calls: \{[^}]*\bmetrics: 0", js)
+    metrics = _script("cockpit-metrics.js")
+    assert "getJson('metrics', " in metrics
+    error = re.search(r"function showError\(\) \{(.*?)\n  \}", metrics, re.S)
+    assert error and "$('metrics-extras').classList.add('hidden')" in error.group(1)
+
+
+def test_every_api_call_goes_through_one_helper():
+    """Each call reads its answer: a lapsed sign-in goes to the login page, a
+    lost admin role to the forbidden card, a failure to the part's error box.
+    A call that bypassed the helper, or a load that returned on a failed
+    answer, would leave a blank card again."""
+    js = _script("cockpit.js")
+    assert js.count("window.FM.authFetch(") == 1
+    assert "window.FM.authFetch(" not in _script("cockpit-metrics.js")
+    helper = re.search(r"async function cockpitFetch\(url, opts\) \{(.*?)\n  \}", js, re.S)
+    assert helper and "window.FM.authFetch(" in helper.group(1)
+    assert "res.status === 401" in helper.group(1) and "LOGIN_URL" in helper.group(1)
+    assert "res.status === 403" in helper.group(1) and "showForbidden()" in helper.group(1)
+    # Only a part's latest load counts (getJson).
+    assert "return call === state.calls[part] ? data : DROP;" in js
+    for name in SCRIPTS:
+        assert not re.search(r"if \(!res\.ok\)\s*\{?\s*return\b", _script(name)), name

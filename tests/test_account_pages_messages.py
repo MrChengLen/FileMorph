@@ -132,6 +132,16 @@ def test_an_address_confirmed_meanwhile_ends_the_question(client, accounts_on, e
     assert "getElementById('resend-verify-row').classList.add('hidden')" in body
 
 
+@pytest.mark.parametrize("path", ["/en/dashboard", "/de/dashboard"])
+def test_too_many_verification_emails_promise_no_minute(client, accounts_on, email_on, path):
+    """The route also caps the day, so its 429 cannot say "in a minute": it
+    points to the mails already sent, then to later."""
+    status = _main(client, path).find(id="resend-verify-status")
+    refusal = status["data-err-429"].lower()
+    assert "minute" not in refusal
+    assert "spam" in refusal
+
+
 def test_a_refused_revoke_says_so(client, accounts_on):
     """revokeKey() ignored the DELETE response: a refused revocation left the
     key in the list without a word."""
