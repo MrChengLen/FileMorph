@@ -205,10 +205,11 @@ physical assets of its own.
   WeasyPrint, Pillow, pypdf) runs in a worker thread, never on the event
   loop.
 - Rate limiting: explicit slowapi limits per API endpoint, from 1 to
-  120 requests per minute (the contact form: 5 per hour), counted per
-  client IP — per signed-in account on the account endpoints (API keys,
-  billing, email language); every limit, and the four endpoints exempt
-  on purpose, are listed in
+  120 requests per minute (the contact form: 5 per hour; a new
+  verification email: also 5 per day), counted per client IP — per
+  signed-in account on the account endpoints (API keys, billing, email
+  language, a new verification email); every limit, and the four
+  endpoints exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](api-reference.md#rate-limiting).
   Rejected `X-API-Key` attempts have their own budget of 30 per minute
   per IP, then get `429`; a valid key is never refused. The limiter's

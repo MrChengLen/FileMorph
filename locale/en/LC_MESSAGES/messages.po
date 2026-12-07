@@ -1721,6 +1721,9 @@ msgstr ""
 msgid "Last updated: 2026-12-05 · Community + Cloud Edition"
 msgstr "Last updated: 2026-12-05 · Community + Cloud Edition"
 
+msgid "Last updated: 2026-12-07 · Community + Cloud Edition"
+msgstr "Last updated: 2026-12-07 · Community + Cloud Edition"
+
 msgid "Last used"
 msgstr ""
 
@@ -3218,6 +3221,13 @@ msgstr "Too large? Download the file, then make it smaller under Compress."
 msgid "Too many attempts from your network right now. Please try again later."
 msgstr ""
 
+msgid ""
+"Too many attempts. Please check your inbox and spam folder, or try again "
+"later."
+msgstr ""
+"Too many attempts. Please check your inbox and spam folder, or try again "
+"later."
+
 msgid "Too many attempts. Please try again in a minute."
 msgstr ""
 
@@ -3345,7 +3355,7 @@ msgstr ""
 
 msgid ""
 "We apply in-memory rate limits to protect the service from abuse — set "
-"per route, from 5 contact-form messages per hour up to 120 requests per "
+"per route, from 5 new verification emails per day up to 120 requests per "
 "minute. Several account routes count the limit per signed-in account "
 "rather than per IP address, and failed API-key attempts get a separate "
 "per-IP budget. IP addresses and account identifiers used by the rate "
