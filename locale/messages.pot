@@ -788,9 +788,21 @@ msgstr ""
 msgid "Could not create the key. Please try again in a minute."
 msgstr ""
 
+msgid "Could not deactivate — please try again."
+msgstr ""
+
 msgid ""
 "Could not load analytics — check server logs. The metrics pipeline may be"
 " misconfigured."
+msgstr ""
+
+msgid "Could not load the overview."
+msgstr ""
+
+msgid "Could not load the signups chart."
+msgstr ""
+
+msgid "Could not load the user list."
 msgstr ""
 
 msgid "Could not open the billing portal. Please try again."
@@ -866,9 +878,6 @@ msgid "Deactivated"
 msgstr ""
 
 msgid "Delete account"
-msgstr ""
-
-msgid "Delete failed."
 msgstr ""
 
 msgid "Design Partner Programme"
@@ -2348,9 +2357,6 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-msgid "Save failed."
-msgstr ""
-
 msgid "Saved"
 msgstr ""
 
@@ -3098,6 +3104,9 @@ msgid "Trial"
 msgstr ""
 
 msgid "Trust basis before contract"
+msgstr ""
+
+msgid "Try again"
 msgstr ""
 
 msgid "Try the compressor →"
