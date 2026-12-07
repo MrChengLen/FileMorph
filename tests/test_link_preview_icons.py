@@ -22,7 +22,9 @@ def _meta(html: str, attr: str, key: str) -> str | None:
     return m.group(1) if m else None
 
 
-@pytest.mark.parametrize("path", ["/", "/de/pdf/insert", "/en/pdf/insert", "/de/contact"])
+# "/" has the one title with an "&" to escape, /de/contact the " — FileMorph"
+# suffix, /de/pdf/insert a tool-layout title (its /en twin renders the same way).
+@pytest.mark.parametrize("path", ["/", "/de/pdf/insert", "/de/contact"])
 def test_link_preview_carries_the_page_title_and_description(client, path):
     html = client.get(path).text
     title = re.search(r"<title>(.*?)</title>", html).group(1)

@@ -23,31 +23,30 @@ import pytest
 from app.converters.registry import get_supported_conversions
 
 
+# jpeg and tif are spellings of jpg and tiff: the same Pillow format and branch.
+# These pairs only repeat their twin; jpeg-png, png-jpeg, tif-png and tiff-tif
+# keep each spelling checked through the route.
+_ALIAS_TWINS = frozenset(
+    {
+        *(f"jpeg-{t}" for t in ("webp", "bmp", "tiff", "tif", "gif", "ico", "avif", "pdf")),
+        *(f"tif-{t}" for t in ("jpg", "jpeg", "webp", "bmp", "tiff", "gif", "ico", "avif", "pdf")),
+        *(f"{s}-jpeg" for s in ("jpg", "webp", "bmp", "tiff", "gif", "ico")),
+        *(f"{s}-tif" for s in ("jpg", "png", "webp", "bmp", "gif", "ico")),
+    }
+)
+
+
 def _image_pairs() -> list[tuple[str, str]]:
     """Return all (src, tgt) pairs whose source is a PIL-buildable image."""
     pil_buildable = {"jpg", "jpeg", "png", "webp", "bmp", "tiff", "tif", "gif", "ico"}
     supported = get_supported_conversions()
-    return [(s, t) for s, ts in supported.items() if s in pil_buildable for t in ts]
-
-
-@pytest.fixture(scope="module")
-def smoke_sample_path(tmp_path_factory):
-    """Reusable ~100 KB high-entropy JPEG. Module-scoped so we build once."""
-    from PIL import Image
-
-    tmp = tmp_path_factory.mktemp("bench_smoke")
-    img = Image.new("RGB", (700, 700))
-    pixels = img.load()
-    for x in range(700):
-        for y in range(700):
-            pixels[x, y] = (
-                (x * 7 + y * 3) % 256,
-                (x * 13 + y * 11) % 256,
-                (x * 5 + y * 17) % 256,
-            )
-    path = tmp / "sample.jpg"
-    img.save(str(path), format="JPEG", quality=85)
-    return path
+    return [
+        (s, t)
+        for s, ts in supported.items()
+        if s in pil_buildable
+        for t in ts
+        if f"{s}-{t}" not in _ALIAS_TWINS
+    ]
 
 
 def _build_sample_for_format(src_fmt: str, tmp_path):

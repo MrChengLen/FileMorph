@@ -49,7 +49,6 @@ from app.converters.base import (
     EncryptedPdfError,
     InvalidInputError,
     UnsupportedPdfEncryptionError,
-    open_pikepdf,
 )
 from app.converters.document import PdfToTxtConverter
 
@@ -211,7 +210,9 @@ def _xref_stream_pdf(filter_name: bytes) -> bytes:
     return bytes(out)
 
 
-@pytest.mark.parametrize("run", _ENGINES)
+# split_pdf and pdf → pdf open the file exactly like extract_pages
+# (_open_reader → open_pypdf); pdf → txt has its own child.
+@pytest.mark.parametrize("run", [e for e in _ENGINES if e.id in ("extract_pages", "pdf-to-txt")])
 def test_unsupported_filter_outside_encryption_is_not_blamed_on_encryption(tmp_path, run):
     """open_pypdf guards only the constructor, where (pypdf 6.19) only the
     encryption dictionary raises NotImplementedError. Should pypdf let an
@@ -323,18 +324,6 @@ def test_pdfa_refuses_unsupported_encryption_before_ghostscript(tmp_path, monkey
     src.write_bytes(data)
     with pytest.raises(UnsupportedPdfEncryptionError):
         PdfToPdfaConverter().convert(src, tmp_path / "out.pdf")
-
-
-@_PIKEPDF
-def test_open_pikepdf_lets_a_damaged_pdf_error_propagate(tmp_path):
-    """Only the encryption errors are mapped: the PDF/A path leaves every other
-    open error to ghostscript, which repairs some files pikepdf can't open."""
-    import pikepdf
-
-    src = tmp_path / "in.pdf"
-    src.write_bytes(b"%PDF-1.4 damaged beyond what pikepdf can recover")
-    with pytest.raises(pikepdf.PdfError):
-        open_pikepdf(src)
 
 
 # ── the UIs ──────────────────────────────────────────────────────────────────

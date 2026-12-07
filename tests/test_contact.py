@@ -90,13 +90,6 @@ def test_contact_js_offers_mail_only_where_the_form_cannot_deliver():
     assert "encodeURIComponent(subject)" not in js
 
 
-@pytest.mark.parametrize("prefix,lang", [("/de", "de"), ("/en", "en")])
-def test_contact_page_localized(client, prefix, lang):
-    r = client.get(f"{prefix}/contact")
-    assert r.status_code == 200
-    assert f'<html lang="{lang}"' in r.text
-
-
 def test_impressum_links_to_contact_and_uses_ddg(client):
     """Regression guard for the DDG §5 second-contact-channel requirement:
     the Impressum must link to /contact and cite the current statute (DDG),

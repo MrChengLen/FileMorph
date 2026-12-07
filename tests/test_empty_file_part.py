@@ -27,32 +27,14 @@ def _file(name: str) -> str:
 
 @pytest.mark.parametrize(
     ("path", "field", "extra"),
+    # FastAPI refuses the request before any route code runs, so one route per
+    # kind of file parameter is enough: a bare UploadFile, a list, a second field.
     [
         ("/api/v1/convert", "file", _field("target_format", "jpg")),
-        ("/api/v1/compress", "file", ""),
         ("/api/v1/convert/batch", "files", _field("target_formats", "jpg")),
-        ("/api/v1/compress/batch", "files", ""),
-        ("/api/v1/pdf/extract", "file", _field("pages", "1")),
-        ("/api/v1/pdf/split", "file", ""),
-        ("/api/v1/pdf/compress", "file", _field("target_kb", "100")),
-        ("/api/v1/pdf/insert", "file", _file("insert_file")),
         ("/api/v1/pdf/insert", "insert_file", _file("file")),
-        ("/api/v1/ai/redact/detect", "file", ""),
-        ("/api/v1/ai/redact/apply", "file", ""),
     ],
-    ids=[
-        "convert",
-        "compress",
-        "convert-batch",
-        "compress-batch",
-        "pdf-extract",
-        "pdf-split",
-        "pdf-compress",
-        "pdf-insert",
-        "pdf-insert-second-file",
-        "ai-redact-detect",
-        "ai-redact-apply",
-    ],
+    ids=["convert", "convert-batch", "pdf-insert-second-file"],
 )
 def test_empty_browser_file_part_counts_as_missing(client, auth_headers, path, field, extra):
     body = _EMPTY_FILE_PART.format(field=field) + extra + "--b--\r\n"

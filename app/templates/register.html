@@ -39,6 +39,13 @@
       {{ ub.button(_('Create Account'), id='reg-btn', full_width=True) }}
 
       <p class="text-center text-sm text-ink-faint">
+        {{ _('By creating an account, you accept our') }}
+        <a href="{{ localized_url('/terms', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Terms of Use') }}</a>.
+        {{ _('How we process your data is explained in our') }}
+        <a href="{{ localized_url('/privacy', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Privacy Policy') }}</a>.
+      </p>
+
+      <p class="text-center text-sm text-ink-faint">
         {{ _('Already have an account?') }}
         <a href="{{ localized_url('/login', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Sign in') }}</a>
       </p>

@@ -557,7 +557,7 @@ def test_engine_keeps_the_decode_array_of_a_lossless_image(tmp_path):
 # ── Engine: input validation ─────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("bad", [0, -1, -1000])
+@pytest.mark.parametrize("bad", [0])  # the boundary of the one `<= 0` guard
 def test_engine_rejects_non_positive_target(tmp_path, bad):
     from app.compressors.pdf import compress_pdf_to_target
 
@@ -641,7 +641,7 @@ def test_route_compress_says_when_it_scaled_the_images(client, auth_headers):
 # ── Route: validation + hardening ────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("bad", ["0", "-1", "abc", ""])
+@pytest.mark.parametrize("bad", ["0", "abc", ""])  # "-1" fails the same gt=0 check as "0"
 def test_route_compress_bad_target_is_4xx_no_stacktrace(client, auth_headers, bad):
     res = client.post(
         "/api/v1/pdf/compress",

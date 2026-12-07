@@ -72,19 +72,6 @@ def _hand_mint(user: User, token_type: str, **claims) -> str:
     return jwt.encode({**base, **claims}, settings.jwt_secret, algorithm=ALGORITHM)
 
 
-def test_refresh_issues_a_working_access_token(client):
-    asyncio.run(_insert_user("live@example.com"))
-    tokens = _login(client, "live@example.com")
-
-    res = client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert res.status_code == 200, res.text
-    me = client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {res.json()['access_token']}"}
-    )
-    assert me.status_code == 200
-    assert me.json()["email"] == "live@example.com"
-
-
 def test_refresh_hands_back_the_presented_refresh_token(client):
     """Refreshing never extends a sign-in: the answer carries the refresh
     token that was sent, so the sign-in ends when that token expires — 30

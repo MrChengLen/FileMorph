@@ -367,13 +367,15 @@ def test_the_sound_becomes_each_audio_format(clip_with_sound, tmp_path, tgt):
     assert _streams(out) == [("audio", codec)]  # the sound only: no picture
 
 
+# avi, mkv, mov and mp4 give their sound in other tests here (each audio format,
+# no metadata, surround, first track, unreadable picture codec).
 @requires_ffmpeg
-@pytest.mark.parametrize("fmt", _VIDEO_FORMATS)
+@pytest.mark.parametrize(
+    "fmt", [f for f in _VIDEO_FORMATS if f not in {"avi", "mkv", "mov", "mp4"}]
+)
 def test_every_video_format_gives_its_sound(clip_with_sound, tmp_path, fmt):
-    source = clip_with_sound
-    if fmt != "mp4":
-        source = tmp_path / f"in.{fmt}"
-        get_converter("mp4", fmt).convert(clip_with_sound, source, quality=70)
+    source = tmp_path / f"in.{fmt}"
+    get_converter("mp4", fmt).convert(clip_with_sound, source, quality=70)
     out = tmp_path / "out.mp3"
     get_converter(fmt, "mp3").convert(source, out, quality=85)
     assert _streams(out) == [("audio", "mp3")]

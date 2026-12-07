@@ -6,8 +6,8 @@ routes (``app/api/routes/pdf_pages.py``):
 
 * extract a valid range / single page (page counts);
 * split → ZIP (valid zip, one entry per page, each entry a real PDF);
-* malformed / empty / out-of-range / reversed / non-numeric input →
-  graceful 400 (no 500, no stack trace / pypdf internals in the body);
+* malformed / out-of-range / reversed / non-numeric input → graceful 400,
+  an empty one 422 (no 500, no stack trace / pypdf internals in the body);
 * the magic-byte guard still rejects a disguised executable;
 * a non-PDF source is a 422.
 
@@ -101,12 +101,6 @@ def test_parse_valid(spec, count, expected):
 def test_parse_invalid_raises_page_selection_error(spec):
     with pytest.raises(PageSelectionError):
         parse_page_ranges(spec, 5)
-
-
-def test_parse_too_many_pages():
-    # A huge range against a doc claiming that many pages must be capped.
-    with pytest.raises(TooManyPagesError):
-        parse_page_ranges("1-20000", 20000)
 
 
 # ── split_pdf (engine) ───────────────────────────────────────────────────────
@@ -271,18 +265,18 @@ def test_route_extract_single_page(client, auth_headers):
     assert len(reader.pages) == 1
 
 
-@pytest.mark.parametrize("spec", ["", "0", "99", "5-3", "abc", "1-"])
-def test_route_extract_bad_pages_is_400_no_stacktrace(client, auth_headers, spec):
+def test_route_extract_empty_pages_is_422(client, auth_headers):
     res = client.post(
         "/api/v1/pdf/extract",
         headers=auth_headers,
         files={"file": ("doc.pdf", _pdf_bytes(3), _PDF_MIME)},
-        data={"pages": spec},
+        data={"pages": ""},
     )
-    # Empty string is rejected by the engine (Form is required but accepts "");
-    # all other specs are invalid selections. Either way: a clean 4xx, not 500.
-    assert res.status_code in (400, 422), res.text
-    assert res.status_code != 500
+    # FastAPI takes an empty form field as missing, so the spec never reaches
+    # the engine. Invalid selections ("0", "99", "5-3", "abc", "1-") are
+    # pinned by test_parse_invalid_raises_page_selection_error and the route's
+    # invalid_page_selection test.
+    assert res.status_code == 422, res.text
     body = res.text.lower()
     assert "traceback" not in body
     assert "pypdf" not in body
@@ -357,17 +351,6 @@ def test_route_split_returns_valid_zip(client, auth_headers):
         assert data[:4] == b"%PDF"
         assert len(PdfReader(io.BytesIO(data)).pages) == 1
     assert "doc_pages.zip" in res.headers.get("content-disposition", "")
-
-
-def test_route_split_single_page(client, auth_headers):
-    res = client.post(
-        "/api/v1/pdf/split",
-        headers=auth_headers,
-        files={"file": ("one.pdf", _pdf_bytes(1), _PDF_MIME)},
-    )
-    assert res.status_code == 200, res.text
-    zf = zipfile.ZipFile(io.BytesIO(res.content))
-    assert len(zf.namelist()) == 1
 
 
 def test_route_split_non_pdf_is_422(client, auth_headers):

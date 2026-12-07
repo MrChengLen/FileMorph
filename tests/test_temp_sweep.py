@@ -42,6 +42,7 @@ def _make_dir(parent, name: str, *, age_seconds: int) -> str:
 def test_sweep_removes_old_fm_dirs(tmp_path, monkeypatch):
     """An old ``fm_*`` dir is removed; a fresh one is kept."""
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    assert _sweep_stale_temp_dirs(max_age_seconds=600) == 0  # nothing to sweep yet
     old = _make_dir(tmp_path, "fm_old123", age_seconds=3600)
     fresh = _make_dir(tmp_path, "fm_fresh456", age_seconds=10)
 
@@ -64,12 +65,6 @@ def test_sweep_ignores_non_fm_dirs(tmp_path, monkeypatch):
 
     assert os.path.exists(other)
     assert not os.path.exists(fm)
-
-
-def test_sweep_handles_empty_tempdir(tmp_path, monkeypatch):
-    """No ``fm_*`` dirs to sweep → returns 0, raises nothing."""
-    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
-    assert _sweep_stale_temp_dirs(max_age_seconds=600) == 0
 
 
 async def test_periodic_sweep_runs_and_stops_cleanly(tmp_path, monkeypatch):

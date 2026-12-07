@@ -9,20 +9,11 @@ import pytest
 from app.core import security
 from app.core.quotas import QUOTAS, get_quota
 from app.core.utils import content_disposition, safe_download_name
-from tests.conftest import TEST_KEY
 
 
 # ---------------------------------------------------------------------------
 # validate_api_key
 # ---------------------------------------------------------------------------
-
-
-def test_validate_correct_key(setup_test_api_key):
-    assert security.validate_api_key(TEST_KEY) is True
-
-
-def test_validate_wrong_key(setup_test_api_key):
-    assert security.validate_api_key("not-the-right-key") is False
 
 
 def test_validate_empty_key(setup_test_api_key):

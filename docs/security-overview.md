@@ -1035,16 +1035,18 @@ its reasoning next to the `pip-audit` step and a row here naming the
 reason and a re-evaluation trigger.
 
 The vendored browser code is checked against OSV by
-`scripts/check_vendor_advisories.py`. Its `ACCEPTED` list holds this
-advisory, for one version and only until its review date:
+`scripts/check_vendor_advisories.py`. Its `ACCEPTED` list holds these
+advisories, each for one version and only until its review date:
 
 | Advisory | Affected component | Reason | Re-evaluate |
 |---|---|---|---|
-| GHSA-qm7q-q8h9-jg8q | DOMPurify 3.4.17, bundled in Swagger UI 5.34.1 (`/docs`) | Moderate; needs DOMPurify's `SAFE_FOR_TEMPLATES` option and a template engine that compiles the sanitized DOM. Swagger UI's only `sanitize()` call leaves the option off and inserts the result via React's `dangerouslySetInnerHTML`; `/docs` runs no template engine | 2026-12-31, or earlier with the first Swagger UI release that bundles DOMPurify 3.4.18 or later; none does yet (5.36.0 still ships 3.4.17) |
+| GHSA-qm7q-q8h9-jg8q | DOMPurify 3.4.17, bundled in Swagger UI 5.34.1 (`/docs`) | Moderate; needs DOMPurify's `SAFE_FOR_TEMPLATES` option and a template engine that compiles the sanitized DOM. Swagger UI's only `sanitize()` call leaves the option off and inserts the result via React's `dangerouslySetInnerHTML`; `/docs` runs no template engine | 2027-02-26, or earlier with the first Swagger UI release that bundles DOMPurify 3.4.18 or later; none does yet (5.36.0 still ships 3.4.17). The date allows for a winter pause like the last one, when Swagger UI released nothing from 2025-12-11 to 2026-02-16 |
+| GHSA-hrxw-jjj6-2g2j | DOMPurify 3.4.17, bundled in Swagger UI 5.34.1 (`/docs`) | High; a `SAFE_FOR_TEMPLATES` bypass through a nested `<form>`, the variant of GHSA-qm7q-q8h9-jg8q that still works on DOMPurify 3.4.18, which fixed that advisory; 3.5.0 and later fix it. Like the row above it needs that option and a template engine that compiles the sanitized DOM; Swagger UI's only `sanitize()` call leaves the option off and also forbids `<form>`, and `/docs` runs no template engine. The 30 days `docs/patch-policy.md` sets for High apply to confirmed issues; review found none reachable here, and no Swagger UI release ships the fix yet | 2027-02-26, or earlier with the first Swagger UI release that bundles DOMPurify 3.5.0 or later; none does yet (5.36.0 still ships 3.4.17). One such release clears both rows |
 
 The explorer at `/docs` renders only this server's own `/openapi.json`;
 `tests/test_api_docs_page.py` keeps the options that could change that out
-of `api-docs.js`.
+of `api-docs.js` and lets the page load no script besides the Swagger UI
+bundle and `api-docs.js`.
 
 ### Update cadence
 
@@ -1090,7 +1092,7 @@ For readers who want to jump directly to the code:
 
 ---
 
-*Last revised 2026-12-03. The findings synthesised here are
+*Last revised 2026-12-05. The findings synthesised here are
 sourced from the static code review dated 2026-04-19 and the
 current state of the repository. The 2026-09-28 revision corrects
 drift against the code: the account-deletion section now reflects
@@ -1114,4 +1116,6 @@ gate ask OSV as well and cover the lockfiles of CI's own tools; the
 2026-11-04 revision drops the five DOMPurify advisories with Swagger UI
 5.34.1 (DOMPurify 3.4.17), which leaves none accepted; the 2026-12-03
 revision accepts GHSA-qm7q-q8h9-jg8q, which no Swagger UI release fixes
-yet, against that DOMPurify 3.4.17.*
+yet, against that DOMPurify 3.4.17 until 2026-12-31; the 2026-12-05
+revision moves that date to 2027-02-26 and accepts GHSA-hrxw-jjj6-2g2j
+(High), which no Swagger UI release fixes either, until the same date.*

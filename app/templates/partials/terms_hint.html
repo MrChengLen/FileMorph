@@ -1,0 +1,9 @@
+{# Points to the terms where they are agreed to: an upload is the moment
+   someone uses the service, and German law (§ 305(2) BGB) wants the terms
+   named then, a footer link alone is not enough. Sits under the location
+   hint below each tool's start button. Lives in partials/ (not
+   _components/) so babel extracts its strings. #}
+<p class="text-center text-xs leading-5 text-ink-muted" data-component="terms-hint">
+  {{ _('By uploading, you accept our') }}
+  <a href="{{ localized_url('/terms', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Terms of Use') }}</a>.
+</p>

@@ -73,10 +73,8 @@ def test_each_vocabulary_value_passes_through(value):
 @pytest.mark.parametrize(
     "raw, expected",
     [
-        ("PUBLIC", "public"),
-        ("Internal", "internal"),
+        # One strip().lower() lookup for every value; this one needs both.
         ("  Confidential  ", "confidential"),
-        ("RESTRICTED", "restricted"),
     ],
 )
 def test_normalization_is_case_and_whitespace_insensitive(raw, expected):
@@ -90,11 +88,8 @@ def test_normalization_is_case_and_whitespace_insensitive(raw, expected):
 @pytest.mark.parametrize(
     "raw",
     [
+        # Every value outside the vocabulary takes the same "not in" branch.
         "secret",  # not in vocab; common typo
-        "TOP_SECRET",  # plausible but rejected
-        "vertraulich",  # German — out of scope, English vocab
-        "1",  # numeric noise
-        "x" * 200,  # length spam
     ],
 )
 def test_invalid_values_fall_back_silently_to_default(raw):

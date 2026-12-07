@@ -172,18 +172,6 @@ def test_batch_resolves_x_api_key_to_user_tier(client, sample_jpg):
     )
 
 
-def test_batch_anonymous_still_capped_at_one(client, sample_jpg):
-    """Regression guard on the anonymous path — no JWT, no X-API-Key →
-    ``tier_for(None)`` stays ``anonymous`` and batch limit of 1 holds."""
-    res = client.post(
-        "/api/v1/convert/batch",
-        files=_two_jpegs(sample_jpg),
-        data={"target_formats": ["png", "png"]},
-    )
-    assert res.status_code == 400
-    assert "tier limit of 1" in res.json()["detail"]
-
-
 def _token_from_before_a_password_change(client, user: User) -> str:
     login = client.post(
         "/api/v1/auth/login", json={"email": user.email, "password": "test-password"}

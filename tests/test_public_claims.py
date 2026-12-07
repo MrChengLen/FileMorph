@@ -181,21 +181,29 @@ def test_no_template_or_catalog_entry_promises_a_dpa():
     assert not hits, hits
 
 
+_NO_DPA = [
+    ("/enterprise", "en", "we process no data on your behalf, so no DPA is needed"),
+    (
+        "/enterprise",
+        "en",
+        "so there is no processing on your behalf under Art. 28 GDPR and no DPA is needed.",
+    ),
+    ("/enterprise", "de", "keine Auftragsverarbeitung, kein AVV nötig"),
+    ("/pricing", "en", "Self-hosted: no data processing on your behalf, no DPA needed"),
+    ("/pricing", "de", "Selbst gehostet: keine Auftragsverarbeitung, kein AVV nötig"),
+]
+
+
+# /enterprise has no Stripe branch, so only /pricing runs in both variants.
 @pytest.mark.parametrize(
-    "path,locale,sentence",
+    "variant,path,locale,sentence",
     [
-        ("/enterprise", "en", "we process no data on your behalf, so no DPA is needed"),
-        (
-            "/enterprise",
-            "en",
-            "so there is no processing on your behalf under Art. 28 GDPR and no DPA is needed.",
-        ),
-        ("/enterprise", "de", "keine Auftragsverarbeitung, kein AVV nötig"),
-        ("/pricing", "en", "Self-hosted: no data processing on your behalf, no DPA needed"),
-        ("/pricing", "de", "Selbst gehostet: keine Auftragsverarbeitung, kein AVV nötig"),
+        pytest.param(variant, *row, id=f"{name}-{row[0]}-{row[1]}-{row[2]}")
+        for variant, name in (("stripe_off", "free"), ("stripe_on", "plans"))
+        for row in _NO_DPA
+        if variant == "stripe_off" or row[0] == "/pricing"
     ],
 )
-@pytest.mark.parametrize("variant", ["stripe_off", "stripe_on"], ids=["free", "plans"])
 def test_self_hosting_pages_say_no_dpa_is_needed(
     request, client, pricing_on, variant, path, locale, sentence
 ):
