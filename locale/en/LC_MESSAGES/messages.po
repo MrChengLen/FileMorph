@@ -1712,6 +1712,9 @@ msgstr ""
 msgid "Last updated: 2026-12-05 · Community + Cloud Edition"
 msgstr "Last updated: 2026-12-05 · Community + Cloud Edition"
 
+msgid "Last updated: 2026-12-07 · Community + Cloud Edition"
+msgstr "Last updated: 2026-12-07 · Community + Cloud Edition"
+
 msgid "Last used"
 msgstr ""
 
@@ -1979,10 +1982,10 @@ msgid ""
 msgstr ""
 
 msgid ""
-"Our server is operated by Hetzner Online GmbH (Gunzenhausen, Germany) in "
-"a data centre in the EU. It holds everything FileMorph stores: the "
-"database (accounts, usage records, audit log), the logs and — only while "
-"they are being processed — your uploads."
+"Our server is operated by Hetzner Online GmbH (Gunzenhausen) in a data "
+"centre in Germany. It holds everything FileMorph stores: the database "
+"(accounts, usage records, audit log), the logs and — only while they are "
+"being processed — your uploads."
 msgstr ""
 
 msgid ""
@@ -2579,8 +2582,8 @@ msgstr ""
 msgid "Sent. Please check your inbox and your spam folder."
 msgstr "Sent. Please check your inbox and your spam folder."
 
-msgid "Server at Hetzner in the EU, connections via Cloudflare (USA)"
-msgstr "Server at Hetzner in the EU, connections via Cloudflare (USA)"
+msgid "Server at Hetzner in Germany, connections via Cloudflare (USA)"
+msgstr "Server at Hetzner in Germany, connections via Cloudflare (USA)"
 
 msgid ""
 "Server-volume-based, not per user seat. Binding terms follow the personal"
