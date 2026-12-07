@@ -512,10 +512,11 @@ Regression guards in `tests/test_security_headers.py` and
 
 - **Per-endpoint slowapi limits** — `app/core/rate_limit.py`. API
   endpoints have explicit limits, from 1 to 120 requests per minute
-  (the contact form: 5 per hour), counted per client IP; the account
-  endpoints (API keys, billing, email language) count per signed-in
-  account instead. Every limit, and the four endpoints exempt on
-  purpose, are listed in
+  (the contact form: 5 per hour; a new verification email: also 5 per
+  day), counted per client IP; the account endpoints (API keys,
+  billing, email language, a new verification email) count per
+  signed-in account instead. Every limit, and the four endpoints
+  exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.

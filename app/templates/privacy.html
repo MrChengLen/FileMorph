@@ -6,7 +6,7 @@
 {% call up.page(max_w='prose-narrow') %}
 <div class="space-y-section-sm text-base leading-relaxed text-ink-soft">
 
-  {% call uh.page_header(_('Privacy Policy'), localized_url('/', current_prefix), _('← Back')) %}{{ _('Last updated: 2026-12-05 · Community + Cloud Edition') }}{% endcall %}
+  {% call uh.page_header(_('Privacy Policy'), localized_url('/', current_prefix), _('← Back')) %}{{ _('Last updated: 2026-12-07 · Community + Cloud Edition') }}{% endcall %}
 
   <p>{{ _('In short: you can use FileMorph without an account. Files you upload are processed on our server and deleted right afterwards. We set no cookies, run no tracking and no advertising, and sell no data. The details follow.') }} {{ _('This notice applies to filemorph.io; if you run FileMorph yourself, you need a notice of your own.') }}</p>
 
@@ -99,7 +99,7 @@
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('7. Rate limiting & abuse prevention') }}</h2>
-    <p>{{ _('We apply in-memory rate limits to protect the service from abuse — set per route, from 5 contact-form messages per hour up to 120 requests per minute. Several account routes count the limit per signed-in account rather than per IP address, and failed API-key attempts get a separate per-IP budget. IP addresses and account identifiers used by the rate limiter are processed transiently in memory only and are never written to disk or logs. Legal basis: Art. 6(1)(f) GDPR — legitimate interest in service stability and security.') }}</p>
+    <p>{{ _('We apply in-memory rate limits to protect the service from abuse — set per route, from 5 new verification emails per day up to 120 requests per minute. Several account routes count the limit per signed-in account rather than per IP address, and failed API-key attempts get a separate per-IP budget. IP addresses and account identifiers used by the rate limiter are processed transiently in memory only and are never written to disk or logs. Legal basis: Art. 6(1)(f) GDPR — legitimate interest in service stability and security.') }}</p>
   </section>
 
   <section class="space-y-4">
