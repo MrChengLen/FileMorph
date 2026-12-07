@@ -24,15 +24,18 @@ pass), ``alembic/versions/010_account_deletion_paid_path.py``
 ``app/templates/dashboard.html`` + ``app/static/js/dashboard.js`` (the
 "Danger zone" flow), ``app/templates/account_deleted.html`` (the
 landing page). The DPA template has since shipped
-(``docs/dpa-template.md``); the other items called out in §§ 5.B +
-12 — the 10-year purge cron and a cockpit guard that refuses admin
-mutations on a row with ``deleted_at IS NOT NULL`` — stay tracked as
-separate follow-ups.
+(``docs/dpa-template.md``), and so has the cockpit guard: the admin
+cockpit leaves a row with ``deleted_at IS NOT NULL`` out of its user
+list, search and counts, and its change and deactivate calls answer
+``409`` on such a row (``app/api/routes/cockpit.py``:
+``_LIVE_ACCOUNT``, ``_changeable_user``). The 10-year purge cron
+called out in §§ 5.B + 12 stays tracked as a separate follow-up.
 **Audience:** Self-hosters, contributors, and the FileMorph cloud
 operator.
-**Last updated:** 2026-09-28 (status row above; §§ 4, 5, 7, 11 and
-12 corrected where they no longer matched the code; otherwise the
-body is preserved as the design trail).
+**Last updated:** 2026-12-07 (status row: the cockpit guard shipped).
+Before that 2026-09-28 (status row; §§ 4, 5, 7, 11 and 12 corrected
+where they no longer matched the code; otherwise the body is
+preserved as the design trail).
 
 ---
 

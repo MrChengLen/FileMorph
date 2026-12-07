@@ -12,6 +12,16 @@
 {#- The account tiers and roles, once for the filters and the edit dialog. -#}
 {%- set tiers = [('free', 'Free'), ('pro', 'Pro'), ('business', 'Business'), ('enterprise', 'Enterprise')] -%}
 {%- set roles = [('user', 'User'), ('admin', 'Admin')] -%}
+{#- A part's load error: hidden until cockpit.js fails to load the part,
+    with a button that loads it again. The button sits under the message
+    box, not in it: its outline would vanish on the box's tint. Once the
+    part loads, the focus goes to the heading of its section (tabindex -1). -#}
+{%- macro load_error(part, text) -%}
+<div id="{{ part }}-error" class="hidden flex flex-col gap-3">
+  {% call un.notice(tone='err', role='alert') %}{{ text }}{% endcall %}
+  <div>{{ ub.button(_('Try again'), id=part ~ '-retry', variant='secondary', size='sm') }}</div>
+</div>
+{%- endmacro -%}
 {% call up.page(max_w='page') %}
 {#- Every part a script shows or hides sits in a flex column with gap: space-y
     would keep the margin of a part after one hidden by class. -#}
@@ -38,7 +48,8 @@
 
     {% call uc.card() %}
     <section class="flex flex-col gap-4">
-      <h2 class="text-h-card text-ink">{{ _('Overview') }}</h2>
+      <h2 tabindex="-1" class="text-h-card text-ink focus:outline-none">{{ _('Overview') }}</h2>
+      {{ load_error('stats', _('Could not load the overview.')) }}
       <div id="stats-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5"></div>
     </section>
     {% endcall %}
@@ -46,7 +57,7 @@
     {% call uc.card() %}
     <section class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="ck-signups-title" class="text-h-card text-ink">{{ _('Signups over time') }}</h2>
+        <h2 id="ck-signups-title" tabindex="-1" class="text-h-card text-ink focus:outline-none">{{ _('Signups over time') }}</h2>
         {# The switch fills its box: as wide as the card on a phone, 12rem
            beside the heading from 640 px (a box sized to its labels would
            wrap "30 d"). #}
@@ -58,18 +69,19 @@
           ], id='ck-signups-range', label_id='ck-signups-title') }}
         </div>
       </div>
-      <div class="relative h-64">
+      {{ load_error('chart', _('Could not load the signups chart.')) }}
+      <div id="signups-box" class="relative h-64">
         <canvas id="signups-chart" role="img" aria-labelledby="ck-signups-title"></canvas>
       </div>
     </section>
     {% endcall %}
 
-    {# S10-lite: anonymous analytics (cockpit-metrics.js). #}
+    {# Anonymous analytics (cockpit-metrics.js). #}
     {% call uc.card() %}
     <section class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="space-y-1">
-          <h2 class="text-h-card text-ink">{{ _('Anonymous analytics') }}</h2>
+          <h2 tabindex="-1" class="text-h-card text-ink focus:outline-none">{{ _('Anonymous analytics') }}</h2>
           <p class="text-sm text-ink-faint">{{ _('Aggregated counters — no personal data, no cookies.') }}</p>
         </div>
         <div class="w-full sm:w-48">
@@ -83,7 +95,7 @@
       </div>
 
       {% call un.notice(tone='info', id='metrics-disabled', role='status', hidden=True) %}{{ _('Tracking disabled — set') }} <code class="rounded-control bg-surface-sunken px-1.5 py-0.5 text-ink-soft">METRICS_ENABLED=true</code> {{ _('to enable.') }}{% endcall %}
-      {% call un.notice(tone='err', id='metrics-error', role='alert', hidden=True) %}{{ _('Could not load analytics — check server logs. The metrics pipeline may be misconfigured.') }}{% endcall %}
+      {{ load_error('metrics', _('Could not load analytics — check server logs. The metrics pipeline may be misconfigured.')) }}
 
       <div id="metrics-grid" class="grid grid-cols-1 gap-4 md:grid-cols-3" aria-busy="true">
         {# Placeholders as high as the cards cockpit-metrics.js puts in their
@@ -117,7 +129,7 @@
     {% call uc.card(padded='none') %}
     <section>
       <div class="flex flex-col gap-4 border-b border-hairline p-4 sm:p-card-pad-md">
-        <h2 id="ck-users-title" class="text-h-card text-ink">{{ _('Users') }} <span id="user-count" class="font-normal text-ink-faint"></span></h2>
+        <h2 id="ck-users-title" tabindex="-1" class="text-h-card text-ink focus:outline-none">{{ _('Users') }} <span id="user-count" class="font-normal text-ink-faint"></span></h2>
         <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
           <div class="col-span-2">
             {{ ut.text_input('users-q', type='search', label=_('Email'), placeholder=_('Search email…')) }}
@@ -126,6 +138,7 @@
           {{ us.select('users-role', [('', _('Any role'))] + roles, label=_('Role')) }}
           {{ us.select('users-active', [('', _('Any status')), ('true', _('Active')), ('false', _('Deactivated'))], label=_('Active')) }}
         </div>
+        {{ load_error('users', _('Could not load the user list.')) }}
       </div>
       {# A data table keeps its columns and scrolls sideways in its own box on
          a narrow screen (WCAG 1.4.10 allows it for tables). The box takes the

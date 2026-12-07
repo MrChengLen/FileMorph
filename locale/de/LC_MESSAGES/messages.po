@@ -922,12 +922,24 @@ msgstr ""
 "Der Key konnte nicht erstellt werden — bitte versuche es in einer Minute "
 "erneut."
 
+msgid "Could not deactivate — please try again."
+msgstr "Konnte nicht deaktiviert werden — bitte erneut versuchen."
+
 msgid ""
 "Could not load analytics — check server logs. The metrics pipeline may be"
 " misconfigured."
 msgstr ""
 "Analytics konnten nicht geladen werden — Server-Logs prüfen. Die Metrics-"
 "Pipeline ist möglicherweise falsch konfiguriert."
+
+msgid "Could not load the overview."
+msgstr "Die Übersicht konnte nicht geladen werden."
+
+msgid "Could not load the signups chart."
+msgstr "Das Diagramm der Registrierungen konnte nicht geladen werden."
+
+msgid "Could not load the user list."
+msgstr "Die Nutzerliste konnte nicht geladen werden."
 
 msgid "Could not open the billing portal. Please try again."
 msgstr ""
@@ -1016,9 +1028,6 @@ msgstr "Deaktiviert"
 
 msgid "Delete account"
 msgstr "Konto löschen"
-
-msgid "Delete failed."
-msgstr "Löschen fehlgeschlagen."
 
 msgid "Design Partner Programme"
 msgstr "Design-Partner-Programm"
@@ -2873,9 +2882,6 @@ msgstr "Safe-Harbour"
 msgid "Save"
 msgstr "Speichern"
 
-msgid "Save failed."
-msgstr "Speichern fehlgeschlagen."
-
 msgid "Saved"
 msgstr "Gespeichert"
 
@@ -3856,6 +3862,9 @@ msgstr "Testphase"
 
 msgid "Trust basis before contract"
 msgstr "Vertrauensbasis vor dem Vertrag"
+
+msgid "Try again"
+msgstr "Erneut versuchen"
 
 msgid "Try the compressor →"
 msgstr "Kompressor ausprobieren →"
