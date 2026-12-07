@@ -22,6 +22,8 @@ Pins, in German (the authoritative text) and in English:
 7. The processor docs say what § 6 says — the pages load nothing from
    another domain — instead of "no third-party CDN", since every request
    to filemorph.io passes Cloudflare.
+8. § 2a sends whoever uploads other people's data to the terms of use:
+   whether they may upload it is theirs to check.
 """
 
 from __future__ import annotations
@@ -30,20 +32,20 @@ import re
 from pathlib import Path
 
 import pytest
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from jinja2.ext import babel_extract
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 TEMPLATE = Path(__file__).resolve().parents[1] / "app" / "templates" / "privacy.html"
 
 
-def _main(client, locale: str) -> BeautifulSoup:
+def _main(client, locale: str) -> Tag:
     res = client.get(f"/{locale}/privacy")
     assert res.status_code == 200
     return BeautifulSoup(res.text, "html.parser").find("main")
 
 
-def _text(node) -> str:
+def _text(node: Tag) -> str:
     return " ".join(node.get_text(" ", strip=True).split())
 
 
@@ -201,6 +203,22 @@ def test_the_rest_of_article_13_is_covered(client, locale):
     text = _text(_main(client, locale))
     missing = [fact for fact in ARTICLE_13_REST[locale] if fact not in text]
     assert not missing, missing
+
+
+OTHER_PEOPLES_DATA = {
+    "de": "Lädst du Dateien mit Daten anderer Menschen hoch, musst du selbst sicherstellen, "
+    "dass du das darfst",
+    "en": "If you upload files containing data of other people, you must make sure yourself "
+    "that you are allowed to do so",
+}
+
+
+@pytest.mark.parametrize("locale", ["de", "en"])
+def test_uploads_of_other_peoples_data_point_to_the_terms(client, locale):
+    paragraphs = _main(client, locale).find_all("p")
+    uploads = next(p for p in paragraphs if p.strong and _text(p.strong).startswith("2a."))
+    assert OTHER_PEOPLES_DATA[locale] in _text(uploads)
+    assert uploads.find("a", href=f"/{locale}/terms")
 
 
 def test_german_text_says_du_and_has_no_english_fallback(client, redact_enabled):
