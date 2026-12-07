@@ -634,7 +634,10 @@ async def reset_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Reset link is invalid or has expired.",
         )
-    result = await db.execute(select(User).where(User.id == uid))
+    # ``deleted_at IS NULL``: a deleted account kept for the tax records
+    # hears what an unknown one hears; ``is_active`` alone would let it
+    # through once someone switched it back on.
+    result = await db.execute(select(User).where(User.id == uid, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(
@@ -694,7 +697,9 @@ async def verify_email(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Verification link is invalid or has expired.",
         )
-    result = await db.execute(select(User).where(User.id == uid))
+    # ``deleted_at IS NULL``: as in ``reset_password``. A deleted account
+    # keeps its address, so a link sent before the deletion still matches.
+    result = await db.execute(select(User).where(User.id == uid, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(
@@ -827,10 +832,13 @@ async def _is_last_active_admin(db: AsyncSession, user: User) -> bool:
     caller is not an admin the answer is trivially False."""
     if user.role != RoleEnum.admin:
         return False
+    # ``deleted_at IS NULL``: a deleted account kept for the tax records can
+    # never sign in again, so it is no admin, whatever its row says.
     result = await db.execute(
         select(func.count(User.id)).where(
             User.role == RoleEnum.admin,
             User.is_active.is_(True),
+            User.deleted_at.is_(None),
         )
     )
     active_admin_count = int(result.scalar_one())

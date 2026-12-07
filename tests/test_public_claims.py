@@ -20,7 +20,7 @@ surface while another keeps the old sentence fails here.
    even quality 1 is too big), every surface says so, and the homepage
    comparison no longer calls target-size compression "rare".
 5. Hosting: one sentence everywhere (partials/hosting_note.html) — server at
-   Hetzner in the EU, connections via Cloudflare (USA), linked to privacy § 4 —
+   Hetzner in Germany, connections via Cloudflare (USA), linked to privacy § 4 —
    and only where the commercial pages are on, since it describes
    filemorph.io, not a self-hosted instance. Metadata that can't carry the
    link (meta descriptions, JSON-LD, the social-preview image) says nothing
@@ -406,8 +406,8 @@ def test_homepage_comparison_no_longer_calls_target_size_rare(client, locale, la
 # ── 5. Hosting ───────────────────────────────────────────────────────────────
 
 HOSTING = {
-    "en": "Server at Hetzner in the EU, connections via Cloudflare (USA) — ",
-    "de": "Server bei Hetzner in der EU, Verbindungen über Cloudflare (USA) — ",
+    "en": "Server at Hetzner in Germany, connections via Cloudflare (USA) — ",
+    "de": "Server bei Hetzner in Deutschland, Verbindungen über Cloudflare (USA) — ",
 }
 _HOSTING_CLAIM = re.compile(
     r"EU[- ]hosted\b|EU-gehostet|EU[- ]Hosting|EU hosting|hosting is in the EU|Hosting liegt in der EU"

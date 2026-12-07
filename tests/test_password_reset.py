@@ -19,7 +19,7 @@ from app.core.auth import hash_password
 from app.core.tokens import create_password_reset_token, password_hash_version
 from app.db.models import TierEnum, User
 
-from tests.support.db import TestSession, cloud_db
+from tests.support.db import TestSession, cloud_db, insert_deleted_user
 
 _db = cloud_db()
 
@@ -158,6 +158,27 @@ def test_reset_password_expired_token_rejected(client):
         json={"token": token, "new_password": "brand-new-pw-789"},
     )
     assert res.status_code == 400
+
+
+def test_reset_password_refuses_a_deleted_account(client):
+    """A deleted account kept for the tax records gets no new password, even
+    switched back on and with a link for its current hash. It hears what an
+    unknown account hears."""
+    gone = asyncio.run(insert_deleted_user("gone@example.com", is_active=True))
+    token = create_password_reset_token(str(gone.id), password_hash_version(gone.password_hash))
+
+    res = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": token, "new_password": "brand-new-pw-456"},
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Reset link is invalid or has expired."
+
+    async def _stored_hash() -> str:
+        async with TestSession() as s:
+            return (await s.get(User, gone.id)).password_hash
+
+    assert asyncio.run(_stored_hash()) == gone.password_hash
 
 
 def test_reset_password_is_single_use(client, mock_send_email):

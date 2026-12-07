@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """NEU-B.3 (slice b): email-verification flow.
 
-Database: the shared Cloud test database (``cloud_db``, tests/support/db.py), emptied before every test. The ``send_email`` coroutine is replaced with an
+Database: the shared Cloud test database (``cloud_db``, tests/support/db.py),
+emptied before every test. The ``send_email`` coroutine is replaced with an
 ``AsyncMock`` so no real SMTP traffic leaves the process.
 
 Pinned contracts:
 
-1. A garbage, stale or unknown token → HTTP 400 with a generic "invalid or
-   expired" message that doesn't leak the failure cause. The token
-   round-trip and the claim checks live in test_jwt_claims.py and
-   test_token_types.py.
+1. A garbage, stale or unknown token, or one for a deleted account kept for
+   the tax records → HTTP 400 with a generic "invalid or expired" message
+   that doesn't leak the failure cause. The token round-trip and the claim
+   checks live in test_jwt_claims.py and test_token_types.py.
 2. ``/register`` dispatches the verification email and writes an
    ``auth.email_verification.requested`` audit row with
    ``trigger=register``. The user is created with
@@ -33,6 +34,7 @@ Pinned contracts:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -45,7 +47,7 @@ from app.core.config import settings
 from app.core.tokens import create_email_verify_token
 from app.db.models import TierEnum, User
 
-from tests.support.db import TestSession, cloud_db
+from tests.support.db import TestSession, cloud_db, insert_deleted_user
 
 
 _db = cloud_db()
@@ -79,8 +81,6 @@ async def _insert_user(
             is_active=is_active,
         )
         if verified:
-            from datetime import datetime, timezone
-
             user.email_verified_at = datetime.now(timezone.utc)
         s.add(user)
         await s.commit()
@@ -251,6 +251,24 @@ def test_verify_email_rejects_unknown_user_id(client):
     bogus = create_email_verify_token("00000000-0000-0000-0000-000000000000", "ghost@example.com")
     res = client.post("/api/v1/auth/verify-email", json={"token": bogus})
     assert res.status_code == 400
+
+
+def test_verify_email_refuses_a_deleted_account(client):
+    """A deleted account kept for the tax records keeps its address, so a link
+    sent before the deletion still matches it. Even switched back on, the
+    account is not confirmed: it hears what an unknown account hears."""
+    gone = asyncio.run(insert_deleted_user("gone@example.com", is_active=True))
+    token = create_email_verify_token(str(gone.id), "gone@example.com")
+
+    res = client.post("/api/v1/auth/verify-email", json={"token": token})
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Verification link is invalid or has expired."
+
+    async def _verified_at() -> datetime | None:
+        async with TestSession() as s:
+            return (await s.get(User, gone.id)).email_verified_at
+
+    assert asyncio.run(_verified_at()) is None
 
 
 # ── /resend-verification ──────────────────────────────────────────────────────

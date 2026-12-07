@@ -14,7 +14,8 @@ Free path (slice c.1):
 2. Confirmation gate uniformity — wrong password / wrong confirm_email
    both return the same 400; wrong confirm_word is a Pydantic 422.
 3. Auth gate — no Authorization header → 401.
-4. Last-admin guard — sole active admin → 409.
+4. Last-admin guard — sole active admin → 409; a deleted account kept for
+   the tax records is no other admin, even with the admin role.
 5. Confirmation email — fire-and-forget; SMTP failure logged, no rollback.
 6. Login/forgot-password after deletion are enumeration-safe.
 7. Audit / structured-log shape — ``deletion_mode='free'``, ``email_domain``
@@ -27,7 +28,8 @@ Paid path (slice c.2):
     ``stripe_customer_id`` / ``tier`` / ``created_at`` survive; ``is_active``
     False; ``password_hash`` is the ``DELETED:`` sentinel; ``deleted_at``
     stamped; ``email_verified_at`` / ``preferred_lang`` / ``subscription_status``
-    nulled). ApiKey rows are removed; FileJob/UsageRecord ``user_id`` nulled.
+    nulled). ApiKey rows are removed; FileJob/UsageRecord/AiUsageRecord
+    ``user_id`` nulled.
     ``cancel_active_subscriptions`` is called once with the customer id.
 9.  Role reset — a paid admin with a peer admin: row retained with
     ``role='user'``.
@@ -41,24 +43,29 @@ Paid path (slice c.2):
     unchanged and no confirmation email is sent.
 13. ``deletion_mode='tax_retained'`` in the structured log + audit payloads;
     ``deleted_password_sentinel`` is bcrypt-rejected.
+14. The restricted state also overwrites what changed after the sign-in
+    loaded the row (e.g. an admin role given meanwhile).
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
 import stripe
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.routes import auth as auth_route
 from app.core import email as email_mod
+from app.core.account_deletion import TAX_RETAINED, perform_account_deletion
 from app.core.auth import deleted_password_sentinel, hash_password, verify_password
-from app.db.models import ApiKey, FileJob, RoleEnum, TierEnum, User
+from app.db.models import AiUsageRecord, ApiKey, FileJob, RoleEnum, TierEnum, User
 
-from tests.support.db import TestSession, cloud_db
+from tests.support.db import TestSession, cloud_db, insert_deleted_user
 
 
 _db = cloud_db()
@@ -115,7 +122,7 @@ async def _insert_user(
         return user
 
 
-async def _insert_api_key(user_id, key_hash: str = "a" * 64) -> ApiKey:
+async def _insert_api_key(user_id: uuid.UUID, key_hash: str = "a" * 64) -> ApiKey:
     async with TestSession() as s:
         key = ApiKey(user_id=user_id, key_hash=key_hash, label="test")
         s.add(key)
@@ -124,7 +131,7 @@ async def _insert_api_key(user_id, key_hash: str = "a" * 64) -> ApiKey:
         return key
 
 
-async def _insert_file_job(user_id) -> FileJob:
+async def _insert_file_job(user_id: uuid.UUID) -> FileJob:
     async with TestSession() as s:
         job = FileJob(
             user_id=user_id,
@@ -137,6 +144,15 @@ async def _insert_file_job(user_id) -> FileJob:
         await s.commit()
         await s.refresh(job)
         return job
+
+
+async def _insert_ai_usage(user_id: uuid.UUID) -> AiUsageRecord:
+    async with TestSession() as s:
+        row = AiUsageRecord(user_id=user_id, operation="redact", credits_charged=1)
+        s.add(row)
+        await s.commit()
+        await s.refresh(row)
+        return row
 
 
 def _login(client, email: str, password: str = "initial-password") -> str:
@@ -192,16 +208,18 @@ async def _count_users(email: str) -> int:
         return len(r.scalars().all())
 
 
-async def _count_api_keys(user_id) -> int:
+async def _count_api_keys(user_id: uuid.UUID) -> int:
     async with TestSession() as s:
         r = await s.execute(select(ApiKey).where(ApiKey.user_id == user_id))
         return len(r.scalars().all())
 
 
-async def _file_job_user_id(job_id):
+async def _linked_user_id(
+    model: type[FileJob] | type[AiUsageRecord], row_id: uuid.UUID
+) -> uuid.UUID | None:
     async with TestSession() as s:
-        r = await s.execute(select(FileJob).where(FileJob.id == job_id))
-        return r.scalar_one().user_id
+        r = await s.execute(select(model.user_id).where(model.id == row_id))
+        return r.scalar_one()
 
 
 # ── Free path: happy path ─────────────────────────────────────────────────────
@@ -311,6 +329,18 @@ def test_delete_account_last_admin_returns_409(client):
     res = _delete(client, "admin@example.com", token)
     assert res.status_code == 409
     assert "admin" in res.json()["detail"].lower()
+    assert asyncio.run(_user_exists("admin@example.com")) is True
+
+
+def test_a_deleted_account_does_not_count_as_another_admin(client):
+    """Only admins who can still sign in count. A deleted account kept for the
+    tax records is none, even with the admin role and switched back on."""
+    asyncio.run(_insert_user(email="admin@example.com", role=RoleEnum.admin))
+    asyncio.run(insert_deleted_user("gone@example.com", role=RoleEnum.admin, is_active=True))
+    token = _login(client, "admin@example.com")
+
+    res = _delete(client, "admin@example.com", token)
+    assert res.status_code == 409
     assert asyncio.run(_user_exists("admin@example.com")) is True
 
 
@@ -452,6 +482,7 @@ def test_paid_path_retains_restricted_row(client, mock_send_email, mock_cancel_s
     )
     api_key = asyncio.run(_insert_api_key(user.id))
     job = asyncio.run(_insert_file_job(user.id))
+    ai_row = asyncio.run(_insert_ai_usage(user.id))
     token = _login(client, "paid@example.com")
 
     res = _delete(client, "paid@example.com", token)
@@ -477,9 +508,10 @@ def test_paid_path_retains_restricted_row(client, mock_send_email, mock_cancel_s
     assert retained.preferred_lang is None
     assert retained.subscription_status is None
 
-    # ApiKeys removed; FileJob anonymised.
+    # ApiKeys removed; FileJob and AI usage anonymised.
     assert asyncio.run(_count_api_keys(user.id)) == 0
-    assert asyncio.run(_file_job_user_id(job.id)) is None
+    assert asyncio.run(_linked_user_id(FileJob, job.id)) is None
+    assert asyncio.run(_linked_user_id(AiUsageRecord, ai_row.id)) is None
     # ApiKey row itself is gone (CASCADE equivalent done explicitly).
     assert api_key.id is not None  # sanity: it existed before
 
@@ -507,6 +539,45 @@ def test_paid_path_admin_with_peer_resets_role(client, mock_send_email, mock_can
     # The peer admin is untouched.
     keeper = asyncio.run(_fetch_live_user("keeper@example.com"))
     assert keeper is not None and keeper.role == RoleEnum.admin and keeper.is_active is True
+
+
+def test_paid_path_overwrites_what_changed_since_the_sign_in(mock_cancel_subs):
+    """The sign-in put the row in the request's session, and SQLAlchemy leaves
+    out of an UPDATE every column whose new value equals the one it loaded. A
+    change committed since (the admin role, a confirmed address, a language, a
+    subscription status) must still give way to the restricted state."""
+    user = asyncio.run(_insert_user(email="paid@example.com", stripe_customer_id="cus_stale"))
+
+    async def delete_with_the_sign_in_copy() -> None:
+        async with TestSession() as db:
+            signed_in = await db.get(User, user.id)
+            # Core, not ORM: the copy in the session stays as the sign-in saw it.
+            users = User.__table__
+            await db.execute(
+                update(users)
+                .where(users.c.id == user.id)
+                .values(
+                    role=RoleEnum.admin,
+                    email_verified_at=datetime.now(timezone.utc),
+                    preferred_lang="de",
+                    subscription_status="active",
+                )
+            )
+            await perform_account_deletion(db, signed_in, TAX_RETAINED)
+
+    asyncio.run(delete_with_the_sign_in_copy())
+
+    retained = asyncio.run(_fetch_retained_user("paid@example.com"))
+    assert retained is not None
+    assert retained.password_hash.startswith("DELETED:")
+    assert retained.deleted_at is not None
+    assert (
+        retained.is_active,
+        retained.role,
+        retained.email_verified_at,
+        retained.preferred_lang,
+        retained.subscription_status,
+    ) == (False, RoleEnum.user, None, None, None)
 
 
 def test_login_after_paid_path_delete_returns_401(client, mock_send_email, mock_cancel_subs):
