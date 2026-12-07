@@ -778,10 +778,12 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 Every endpoint in a row has its own budget (`/convert` and `/compress`
 allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
-Most limits count per client IP address. The account endpoints for API
-keys, billing, the email language and a new verification email count per
-signed-in account instead, so colleagues behind one office IP don't share a
-budget, and a new IP address is no new budget. Every API
+Most limits count per client IP address, an IPv6 client per /64 network:
+one IPv6 connection usually gets a whole /64 and can switch between its
+addresses at will. The account endpoints for API keys, billing, the email
+language and a new verification email count per signed-in account instead,
+so colleagues behind one office IP don't share a budget, and a new IP
+address is no new budget. Every API
 endpoint is listed, including the four that are deliberately not limited;
 there is no catch-all limit, so the HTML pages and `/static` are not
 rate-limited.
@@ -836,9 +838,10 @@ limits, self-host your own instance and adjust the decorators in
 ### Failed API-key attempts
 
 An `X-API-Key` the server does not accept is answered with `401` for the
-first 30 attempts per minute per IP address, counted across every
-endpoint that takes the header. After that, each further rejected key
-from that address gets `429 Too Many Requests`, with a `Retry-After`
+first 30 attempts per minute per IP address (an IPv6 client per /64
+network), counted across every endpoint that takes the header. After
+that, each further rejected key from that address or /64 gets
+`429 Too Many Requests`, with a `Retry-After`
 header (seconds until the minute is over) and this body:
 
 ```json

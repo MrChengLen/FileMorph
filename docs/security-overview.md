@@ -783,7 +783,14 @@ to be effective. The following list is grouped by importance.
    address from the CDN's header (for Cloudflare,
    `CF-Connecting-IP`), and only for requests from the CDN's
    address ranges — otherwise every visitor keys to a CDN edge
-   address.
+   address. An IPv6 client counts per /64 network (`ip_key` in
+   `app/core/rate_limit.py`), the block one connection usually
+   gets, so switching addresses inside it keeps the same budget;
+   a connection with a larger block (/56, /48) still gets one
+   budget per /64 in it. IPv4 visitors who reach the app through
+   an inbound IPv4-to-IPv6 translator (SIIT-DC, NAT46) arrive from
+   one /64 and share one budget, unless a proxy in front passes on
+   their own address.
 4. **Use a strong `JWT_SECRET` (Cloud Edition).** Minimum 32
    bytes of cryptographic randomness. Rotation invalidates all
    active sessions, which is the desired behaviour after a

@@ -23,11 +23,12 @@ These tests pin the boundary of every one of those budgets, confirm the
 un-throttled rather than merely forgotten, and check that
 docs/api-reference.md's table matches what the app actually enforces.
 
-Most budgets are per client IP (``get_remote_address``). Seven account-scoped
-routes (API keys, billing, the email-language setting, a new verification
-email) use ``key_func=account_or_ip`` instead, so colleagues behind one office
-IP don't share a budget — a couple of tests below pin that two different
-signed-in users on the same ``TestClient`` (same IP) do NOT share one. The new
+Most budgets are per client IP (``client_ip_key``, an IPv6 client per /64
+network — section 9). Seven account-scoped routes (API keys, billing, the
+email-language setting, a new verification email) use
+``key_func=account_or_ip`` instead, so colleagues behind one office IP don't
+share a budget — a couple of tests below pin that two different signed-in
+users on the same ``TestClient`` (same IP) do NOT share one. The new
 verification email also has a daily cap; its test moves the limiter's clock
 instead of waiting a day.
 """
@@ -568,7 +569,7 @@ def test_slowapi_warning_never_logs_the_client_identifier(client, rate_limiter_e
     ``logging.getLogger("slowapi").setLevel(logging.ERROR)``.
 
     Tripped on both an IP-keyed route (``GET /api/v1/health``, plain
-    ``get_remote_address``) and an account-keyed one (``POST /keys``,
+    ``client_ip_key``) and an account-keyed one (``POST /keys``,
     ``account_or_ip``) — checking only the account-keyed route would make
     this vacuous, since its key is ``"user:<uuid>"`` and never contains an
     IP like "testclient" regardless of whether the level filter works.
@@ -847,3 +848,44 @@ def test_docs_rate_limit_table_matches_app():
         assert (method, path) in app_map, (
             f"{method} {path} is documented in docs/api-reference.md but no such route exists"
         )
+
+
+# ══ 9. IPv6: one budget per /64 ═══════════════════════════════════════════════
+
+# An IPv6 connection usually gets a whole /64 and can switch between its
+# addresses at will, so ``client_ip_key`` counts an IPv6 client per /64.
+# RFC 3849 documentation addresses.
+_IPV6_FIRST = "2001:db8:1:2::1"
+_IPV6_SAME_64 = "2001:db8:1:2::ffff"
+_IPV6_OTHER_64 = "2001:db8:1:3::1"
+_WRONG_LOGIN = {"email": "rl-nobody@example.com", "password": "not-the-password-1"}
+
+
+def _client_at(host: str) -> TestClient:
+    """A TestClient whose requests arrive from ``host``."""
+    return TestClient(app, client=(host, 50000))
+
+
+def _logins_from(host: str, n: int) -> list[int]:
+    with _client_at(host) as c:
+        return [c.post("/api/v1/auth/login", json=_WRONG_LOGIN).status_code for _ in range(n)]
+
+
+def _wrong_keys_from(host: str, sample_jpg: Path, n: int) -> list[int]:
+    with _client_at(host) as c:
+        return [_convert_png(c, sample_jpg, _WRONG_KEY_HEADERS).status_code for _ in range(n)]
+
+
+def test_login_budget_is_shared_within_one_ipv6_64(rate_limiter_enabled):
+    """5 logins a minute per client: an address from the same /64 carries
+    on with the count, an address from another /64 starts its own."""
+    assert _logins_from(_IPV6_FIRST, 3) == [401] * 3
+    assert _logins_from(_IPV6_SAME_64, 3) == [401, 401, 429]
+    assert _logins_from(_IPV6_OTHER_64, 1) == [401]
+
+
+def test_failed_api_key_budget_is_shared_within_one_ipv6_64(sample_jpg, rate_limiter_enabled):
+    """30 wrong API keys a minute per client, counted the same way."""
+    assert _wrong_keys_from(_IPV6_FIRST, sample_jpg, 30) == [401] * 30
+    assert _wrong_keys_from(_IPV6_SAME_64, sample_jpg, 1) == [429]
+    assert _wrong_keys_from(_IPV6_OTHER_64, sample_jpg, 1) == [401]
