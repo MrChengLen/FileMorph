@@ -12,8 +12,7 @@ bottom of a short page. These checks keep the pages from drifting back:
    ends up in the middle of a tall screen.
 3. Templates and scripts stay on the design tokens: no raw gray-* colours
    (print: styles excepted, they are for paper), no rounded-sm/md/lg/xl/2xl/3xl,
-   no arbitrary text sizes. Every template and script is checked except the
-   ones in NOT_YET_ON_TOKENS, which empties with the last package.
+   no arbitrary text sizes. Every template and script is checked.
 4. Footer links stay big enough to tap: 44-px rows on a phone, 24 px from
    640 px (WCAG 2.2 SC 2.5.8).
 
@@ -63,18 +62,11 @@ def _pages() -> list[Path]:
     return sorted(p for p in TEMPLATES.rglob("*.html") if "emails" not in p.parts)
 
 
-# Not on the design tokens yet: the admin cockpit, the last package of the UI
-# frame. Empty after it, and then every template and script is checked.
-NOT_YET_ON_TOKENS = {"cockpit.html", "cockpit.js", "cockpit-metrics.js"}
-
 # Every template, and every script for the classes it sets on the markup it
-# builds or restyles (file rows, findings, key rows, the account menu …).
-TOKEN_FILES = [
-    rel
-    for rel in (p.relative_to(TEMPLATES).as_posix() for p in _pages())
-    if rel not in NOT_YET_ON_TOKENS
-]
-TOKEN_SCRIPTS = sorted(p.name for p in SCRIPTS.glob("*.js") if p.name not in NOT_YET_ON_TOKENS)
+# builds or restyles (file rows, findings, key rows, the account menu, the
+# cockpit's tiles and user rows …).
+TOKEN_FILES = [p.relative_to(TEMPLATES).as_posix() for p in _pages()]
+TOKEN_SCRIPTS = sorted(p.name for p in SCRIPTS.glob("*.js"))
 
 # Scripts that say every message on the page itself (a notice box or a status
 # line), never in alert()/confirm(): the tools, the contact form, pricing's
@@ -150,21 +142,6 @@ def test_token_files_use_only_design_tokens(name):
 def test_scripts_set_only_design_tokens(name):
     found = _token_violations(_JS_COMMENTS.sub("", (SCRIPTS / name).read_text(encoding="utf-8")))
     assert not found, f"{name}: {found}"
-
-
-def test_the_exceptions_are_real_files_still_off_the_tokens():
-    """A stale entry (a renamed cockpit file, or one already moved to the
-    tokens) would keep a name on the list that no longer exempts anything, and
-    hide that the list is done."""
-    names = {p.relative_to(TEMPLATES).as_posix() for p in _pages()}
-    names |= {p.name for p in SCRIPTS.glob("*.js")}
-    assert NOT_YET_ON_TOKENS <= names
-    for name in sorted(NOT_YET_ON_TOKENS):
-        if name.endswith(".html"):
-            code = _code(TEMPLATES / name)
-        else:
-            code = _JS_COMMENTS.sub("", (SCRIPTS / name).read_text(encoding="utf-8"))
-        assert _token_violations(code), f"{name} is on the tokens: drop it from NOT_YET_ON_TOKENS"
 
 
 def test_print_greys_are_left_to_paper():

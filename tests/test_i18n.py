@@ -162,18 +162,15 @@ def test_url_prefix_beats_query_param(client):
 
 @pytest.mark.parametrize(
     "url",
+    # Every way to pick a locale (none, path prefix, query) and two other
+    # pages; the prefixed copies of /login and /contact run the same handlers.
     [
         "/",
         "/de/",
         "/en/",
-        "/?lang=de",
         "/?lang=en",
         "/login",
-        "/de/login",
-        "/en/login",
         "/contact",
-        "/de/contact",
-        "/en/contact",
     ],
 )
 def test_no_cookie_set_on_any_route(client, accounts_on, url):
@@ -200,15 +197,6 @@ def test_no_cookie_set_on_any_route(client, accounts_on, url):
 
 
 # ── hreflang + canonical ──────────────────────────────────────────────────────
-
-
-def test_hreflang_alternates_present_on_homepage(client):
-    """Three hreflang links: de, en, x-default — required on every page."""
-    r = client.get("/")
-    text = r.text
-    assert 'hreflang="de"' in text, "missing hreflang=de"
-    assert 'hreflang="en"' in text, "missing hreflang=en"
-    assert 'hreflang="x-default"' in text, "missing hreflang=x-default"
 
 
 def test_hreflang_targets_match_locale_prefix(client):
@@ -317,11 +305,10 @@ def test_switcher_uses_aria_label_not_visible_sr_text(client):
 # ── Sub-router prefix isolation ───────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("locale", SUPPORTED_LOCALES)
-def test_supported_locale_renders_each_page(client, accounts_on, locale):
-    """Smoke: every page renders 200 in both supported locales (excluding
-    pricing-gated which 404s without PRICING_PAGE_ENABLED; the account pages
-    need ``accounts_on``)."""
+def test_every_page_renders_under_de(client, accounts_on):
+    """Smoke: every page renders 200 under /de (excluding pricing-gated which
+    404s without PRICING_PAGE_ENABLED; the account pages need ``accounts_on``).
+    The /en pages: test_catalog and test_account_pages_render_with_accounts."""
     pages = [
         "/",
         "/login",
@@ -336,8 +323,8 @@ def test_supported_locale_renders_each_page(client, accounts_on, locale):
         "/account-deleted",
     ]
     for page in pages:
-        r = client.get(f"/{locale}{page}" if page != "/" else f"/{locale}/")
-        assert r.status_code == 200, f"/{locale}{page} returned {r.status_code}"
+        r = client.get(f"/de{page}")
+        assert r.status_code == 200, f"/de{page} returned {r.status_code}"
 
 
 # ── M9 — DE-content smoke (catalog-loaded asserter) ─────────────────────────

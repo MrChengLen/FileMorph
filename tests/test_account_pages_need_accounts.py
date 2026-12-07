@@ -69,8 +69,12 @@ def _teaser_links(html: str) -> dict[str, Tag]:
 # ── Without accounts (Community Edition) ─────────────────────────────────────
 
 
-@pytest.mark.parametrize("prefix", ["", "/de", "/en"])
-@pytest.mark.parametrize("page", _ACCOUNT_PAGES)
+# One handler serves "", /de and /en (main.py mounts the pages router three
+# times), so every page once without a prefix and /login under both prefixes.
+@pytest.mark.parametrize(
+    ("page", "prefix"),
+    [*((page, "") for page in _ACCOUNT_PAGES), ("/login", "/de"), ("/login", "/en")],
+)
 def test_account_pages_404_without_accounts(client, prefix, page):
     r = client.get(prefix + page)
     assert r.status_code == 404

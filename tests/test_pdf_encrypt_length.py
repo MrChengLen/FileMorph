@@ -48,14 +48,14 @@ def _rc4_pdf(length: bytes) -> bytes:
 
 
 _NO_KEY = _rc4_pdf(b"0")  # 0 bits: a key of no bytes
-_LENGTH_IN_BYTES = _rc4_pdf(b"16")  # 16 meant as bytes: read as a 16-bit key
 # Two pages, only an owner password: opens without one. Built here, while RC4
 # comes from OpenSSL.
 _READABLE_RC4 = _owner_only("RC4-128")
 
+# A /Length cryptography refuses. Other such lengths (e.g. 16 meant as bytes,
+# read as a 16-bit key) fail in the same PdfReader constructor call.
 _KEY_LENGTHS = [
     pytest.param(_NO_KEY, id="no-key"),
-    pytest.param(_LENGTH_IN_BYTES, id="length-in-bytes"),
 ]
 
 
@@ -105,25 +105,6 @@ def test_route_answers_a_key_length_cryptography_refuses_with_400(
     assert r.headers.get("X-FileMorph-Error-Code") == code
     assert r.json()["detail"] == _UNREADABLE
     assert [rec.getMessage() for rec in caplog.records if rec.exc_info] == []
-
-
-@pytest.mark.parametrize("field", ["file", "insert_file"])
-def test_insert_route_names_the_file_whose_key_length_cryptography_refuses(
-    client, auth_headers, field
-):
-    files = {"file": _READABLE_RC4, "insert_file": _READABLE_RC4}
-    files[field] = _NO_KEY
-    r = client.post(
-        "/api/v1/pdf/insert",
-        headers=auth_headers,
-        files={
-            "file": ("report.pdf", files["file"], _PDF_MIME),
-            "insert_file": ("insert.pdf", files["insert_file"], "application/octet-stream"),
-        },
-    )
-    assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_pdf"
-    assert r.headers.get("X-FileMorph-Error-Field") == field
 
 
 # ── OpenSSL without RC4: pypdf's own RC4 ─────────────────────────────────────

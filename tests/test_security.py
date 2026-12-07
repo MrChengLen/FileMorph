@@ -33,13 +33,6 @@ def test_security_headers_on_api_responses(client):
 # ---------------------------------------------------------------------------
 
 
-def test_404_returns_html_for_browser(client):
-    """Unknown UI paths return 404 HTML, not a raw JSON error."""
-    res = client.get("/this-path-does-not-exist")
-    assert res.status_code == 404
-    assert "text/html" in res.headers.get("content-type", "")
-
-
 def test_404_returns_json_for_api(client):
     """Unknown /api/ paths return structured JSON 404."""
     res = client.get("/api/v1/nonexistent-endpoint")

@@ -23,11 +23,7 @@ import pytest
 from pypdf import PdfWriter
 
 from app.converters import _isolated, _pdf_text, document
-from app.converters.base import (
-    EncryptedPdfError,
-    InvalidInputError,
-    UnsupportedPdfEncryptionError,
-)
+from app.converters.base import InvalidInputError
 
 _MIB = 1024 * 1024
 
@@ -157,22 +153,15 @@ def test_the_child_gets_no_secrets_no_stdin_and_no_stderr_pipe(tmp_path, monkeyp
     assert seen["timeout"] == document._TEXT_TIME_LIMIT_SECONDS
 
 
+# The other outcomes come back from the real child: too many pages in
+# test_pdf_over_the_page_cap_gets_400 above; encrypted, unsupported encryption
+# and unreadable in the route tests of test_pdf_error_messages,
+# test_pdf_unsupported_encryption and test_pdf_unreadable.
+# No route test reaches "too_large".
 @pytest.mark.parametrize(
     ("stdout", "error", "detail"),
     [
         ("too_large", InvalidInputError, document._TEXT_TOO_LARGE),
-        ("too_many_pages", InvalidInputError, document._TEXT_TOO_MANY_PAGES),
-        ("encrypted", EncryptedPdfError, EncryptedPdfError.message),
-        (
-            "unsupported_encryption",
-            UnsupportedPdfEncryptionError,
-            UnsupportedPdfEncryptionError.message,
-        ),
-        (
-            "unreadable LimitReachedError",
-            InvalidInputError,
-            "Could not read the PDF. Verify the file is valid.",
-        ),
     ],
 )
 def test_child_outcomes_map_to_the_usual_errors(tmp_path, monkeypatch, stdout, error, detail):

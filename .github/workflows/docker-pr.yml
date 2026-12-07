@@ -162,8 +162,8 @@ jobs:
           fi
           # The app compiles locale/*/LC_MESSAGES/messages.po at start-up;
           # without the catalogue every German page falls back to English.
-          # tests/test_convert_pair_pages.py::test_footer_links_localized pins
-          # the same footer string, so a rewording updates both.
+          # tests/test_footer_nav_structure.py::test_footer_group_headings_render_de
+          # pins the same footer string, so a rewording updates both.
           if ! curl -fsS --max-time 5 http://localhost:8000/de/ | grep -q 'Beliebte Konvertierungen'; then
             echo "::error::/de/ shows no German footer: the translation catalogue did not load"
             status=1
@@ -545,7 +545,11 @@ jobs:
       # kills the whole process group (app/converters/document.py::_run_soffice).
       # Verify in the real image, with a document too long to finish in time,
       # that the worker ran mid-conversion and that after the limit no
-      # soffice.bin is left, in any state.
+      # soffice.bin is left, in any state. The document must outlast the limit
+      # and the wait after it, or a worker left running would end on its own
+      # within the wait. LibreOffice 26.8 converted a tenth of its text within
+      # the limit on fast runners; the log estimates how long the whole
+      # document would take.
       - name: Check a LibreOffice timeout stops all of LibreOffice
         if: matrix.target == 'office'
         run: |
@@ -569,24 +573,42 @@ jobs:
               return found
 
           work = Path(tempfile.mkdtemp())
-          doc = Document()
-          for _ in range(10000):
-              doc.add_paragraph("FileMorph time limit probe. " * 16)
-          doc.save(work / "long.docx")
+          limit, wait, paragraphs = 5, 5, 10000
+
+          def document(name, count):
+              doc = Document()
+              for _ in range(count):
+                  doc.add_paragraph("FileMorph time limit probe. " * 160)
+              doc.save(work / name)
+              return work / name
+
+          def full(count):
+              """Seconds LibreOffice takes for a document of `count` paragraphs, start to end."""
+              path = document(f"full-{count}.docx", count)
+              start = time.monotonic()
+              _convert_via_libreoffice(path, path.with_suffix(".pdf"), timeout_s=60)
+              return time.monotonic() - start
+
+          long = document("long.docx", paragraphs)
           mid = []
           threading.Timer(2, lambda: mid.extend(workers())).start()
+          start = time.monotonic()
           try:
-              _convert_via_libreoffice(work / "long.docx", work / "out.pdf", timeout_s=5)
+              _convert_via_libreoffice(long, work / "out.pdf", timeout_s=limit)
           except subprocess.TimeoutExpired:
-              pass
+              stopped = time.monotonic() - start
           else:
-              raise SystemExit("LibreOffice finished within 5 s; the check needs a longer document")
+              raise SystemExit(f"LibreOffice finished within the {limit} s limit, after {time.monotonic() - start:.1f} s; the check needs a longer document")
           assert mid, "no LibreOffice worker ran mid-conversion; the check proves nothing"
-          deadline = time.monotonic() + 5
+          deadline = time.monotonic() + wait
           while workers() and time.monotonic() < deadline:
               time.sleep(0.1)
           assert not workers(), f"LibreOffice left after its time limit: {workers()}"
-          print(f"ok: worker {mid} (pid, parent pid, group, state) gone after the time limit")
+          # LibreOffice starts once per conversion: the whole document would
+          # take one start plus ten times the work of a tenth.
+          start_up, tenth = full(1), full(paragraphs // 10)
+          whole = start_up + 10 * (tenth - start_up)
+          print(f"ok: worker {mid} (pid, parent pid, group, state) gone after the {limit} s limit stopped LibreOffice at {stopped:.1f} s; the whole document would take about {whole:.0f} s (start {start_up:.1f} s, a tenth {tenth:.1f} s), against {limit + wait} s for the limit and the wait")
           PY
 
       # The local engine ships switched off, and every check above runs with it

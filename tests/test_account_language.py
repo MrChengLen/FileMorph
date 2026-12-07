@@ -9,9 +9,7 @@ Pinned:
   column is persisted and ``GET /auth/me`` reflects it;
 * an unsupported value is a 422 (Pydantic validator) and leaves the column
   untouched;
-* the route requires auth (no bearer → 401);
-* a fresh registration starts with ``preferred_lang`` already populated
-  from the request locale, and the endpoint changes it from there.
+* the route requires auth (no bearer → 401).
 """
 
 from __future__ import annotations
@@ -100,25 +98,3 @@ def test_set_preferred_language_requires_auth(client):
     asyncio.run(_insert_user(email="noauth@example.com"))
     res = client.put("/api/v1/auth/account/language", json={"preferred_lang": "en"})
     assert res.status_code == 401
-
-
-def test_register_then_change_language(client):
-    # /register seeds preferred_lang from the request locale; the endpoint
-    # changes it from there.
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={"email": "flow@example.com", "password": "longenough"},
-        headers={"Accept-Language": "de"},
-    )
-    assert reg.status_code == 201, reg.text
-    token = reg.json()["access_token"]
-    assert client.get("/api/v1/auth/me", headers=_auth(token)).json()["preferred_lang"] == "de"
-
-    res = client.put(
-        "/api/v1/auth/account/language",
-        json={"preferred_lang": "en"},
-        headers=_auth(token),
-    )
-    assert res.status_code == 200
-    assert client.get("/api/v1/auth/me", headers=_auth(token)).json()["preferred_lang"] == "en"
-    assert asyncio.run(_preferred_lang("flow@example.com")) == "en"

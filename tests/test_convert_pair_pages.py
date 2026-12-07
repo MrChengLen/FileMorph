@@ -30,11 +30,12 @@ def _slug(pair):
     return f"{pair[0]}-to-{pair[1]}"
 
 
+# test_catalog renders every pair page under /de and /en too; the preset
+# values come from the slug, not the locale.
 @pytest.mark.parametrize("pair", _PAIRS, ids=_slug)
-@pytest.mark.parametrize("prefix", ["", "/en", "/de"])
-def test_pair_page_renders(client, pair, prefix):
-    r = client.get(f"{prefix}/convert/{_slug(pair)}")
-    assert r.status_code == 200, f"{prefix}/convert/{_slug(pair)} -> {r.status_code}"
+def test_pair_page_renders(client, pair):
+    r = client.get(f"/convert/{_slug(pair)}")
+    assert r.status_code == 200, f"/convert/{_slug(pair)} -> {r.status_code}"
     # embeds the real working tool
     assert 'id="drop-zone"' in r.text and 'id="target-format"' in r.text
     # pre-set to this pair (app.js reads these; not disabled)
@@ -107,22 +108,6 @@ def test_homepage_still_has_working_tool(client):
 
 
 # ── global footer links (every page) ─────────────────────────────────────────
-
-
-def test_footer_lists_all_pair_pages(client):
-    """The footer (rendered on every page via base.html) links every curated
-    pair — internal link graph + discovery."""
-    r = client.get("/en/")
-    assert r.status_code == 200
-    assert "Popular conversions" in r.text
-    for pair in _PAIRS:
-        assert f'href="/en/convert/{_slug(pair)}"' in r.text, f"footer missing {_slug(pair)}"
-
-
-def test_footer_links_localized(client):
-    r = client.get("/de/")
-    assert "Beliebte Konvertierungen" in r.text
-    assert 'href="/de/convert/jpg-to-pdf"' in r.text
 
 
 def test_footer_present_on_pair_pages(client):

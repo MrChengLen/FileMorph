@@ -237,16 +237,18 @@ def test_surrogate_fixture_yields_an_unpaired_surrogate():
 # ── engine ───────────────────────────────────────────────────────────────────
 
 # PDFs the page tools (extract, split, pdf → pdf) can't read, and pdf → txt.
+# One case per error class: the page tools read under one guard at every
+# stage and the txt child in one try block, so the stage changes nothing.
+# _oversized_stream and _huge_font_width_range, the LimitReachedError cases
+# while copying and extracting, run in the batch test instead.
 _FOR_PAGES = [
     _deep_page_tree,
-    _oversized_stream,
     _untyped_page,
     _unknown_filter_object_stream,
     _short_filter_name_object_stream,
 ]
 _FOR_TEXT = [
     _deep_page_tree,
-    _huge_font_width_range,
     _bad_ascii85_content,
     _unknown_filter_object_stream,
     _short_filter_name_content,
@@ -297,10 +299,9 @@ def test_route_answers_400_without_a_logged_traceback(
 @pytest.mark.parametrize(
     ("build", "target"),
     [
+        # The batch maps every InvalidInputError to its message; one per target.
         pytest.param(_huge_font_width_range, "txt", id="txt-limit"),
-        pytest.param(_bad_ascii85_content, "txt", id="txt-valueerror"),
         pytest.param(_oversized_stream, "pdf", id="pdf-limit"),
-        pytest.param(_untyped_page, "pdf", id="pdf-valueerror"),
     ],
 )
 def test_convert_batch_names_the_unreadable_pdf(client, auth_headers, build, target):

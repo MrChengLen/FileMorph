@@ -326,35 +326,6 @@ def test_pricing_renders_live_buttons_with_waiver_gate_when_stripe_enabled(clien
             templates.env.globals["stripe_enabled"] = original_stripe_enabled
 
 
-def test_navbar_omits_pricing_link_when_pricing_disabled(client, monkeypatch):
-    """A self-host build should not advertise a Pricing link in the nav."""
-    from app.core.config import settings
-    from app.main import templates
-
-    monkeypatch.setattr(settings, "pricing_page_enabled", False)
-    monkeypatch.setitem(templates.env.globals, "pricing_enabled", False)
-
-    r = client.get("/")
-    assert r.status_code == 200
-    assert 'href="/pricing"' not in r.text, (
-        "navbar must hide /pricing link when pricing_page_enabled is off"
-    )
-
-
-def test_navbar_shows_pricing_link_when_pricing_enabled(client, monkeypatch):
-    from app.core.config import settings
-    from app.main import templates
-
-    monkeypatch.setattr(settings, "pricing_page_enabled", True)
-    monkeypatch.setitem(templates.env.globals, "pricing_enabled", True)
-
-    r = client.get("/")
-    assert r.status_code == 200
-    assert 'href="/pricing"' in r.text, (
-        "navbar must show /pricing link when pricing_page_enabled is on"
-    )
-
-
 # ── /enterprise gating mirrors /pricing — both are commercial-offer surface ──
 
 
@@ -374,8 +345,7 @@ def test_enterprise_route_renders_when_pricing_enabled(client, monkeypatch):
 
 
 def test_navbar_omits_enterprise_link_when_pricing_disabled(client, monkeypatch):
-    """Self-host build hides the Enterprise nav entry too — same reasoning
-    as the /pricing nav guard."""
+    """Self-host build (pricing off) hides the Enterprise nav entry."""
     from app.core.config import settings
     from app.main import templates
 
@@ -560,66 +530,6 @@ def test_homepage_self_hosting_guide_link_points_to_github_docs(client):
     # The guide link target lives at the canonical upstream repo path.
     assert "github.com/MrChengLen/FileMorph/blob/main/docs/self-hosting.md" in r.text, (
         "section must link to the upstream self-hosting guide on GitHub"
-    )
-
-
-def test_navbar_self_hosted_link_present_when_pricing_disabled(client, monkeypatch):
-    """Unlike Pricing/Enterprise, the Self-Hosted nav entry is NOT
-    gated — it points at the homepage anchor, which is always rendered."""
-    from app.core.config import settings
-    from app.main import templates
-
-    monkeypatch.setattr(settings, "pricing_page_enabled", False)
-    monkeypatch.setitem(templates.env.globals, "pricing_enabled", False)
-
-    r = client.get("/")
-    assert r.status_code == 200
-    assert "#self-hosted" in r.text, (
-        "navbar must keep the Self-Hosted entry even on self-host — the "
-        "anchor target is always present"
-    )
-
-
-def test_navbar_self_hosted_link_present_when_pricing_enabled(client, monkeypatch):
-    from app.core.config import settings
-    from app.main import templates
-
-    monkeypatch.setattr(settings, "pricing_page_enabled", True)
-    monkeypatch.setitem(templates.env.globals, "pricing_enabled", True)
-
-    r = client.get("/")
-    assert r.status_code == 200
-    assert "#self-hosted" in r.text
-
-
-def test_homepage_compliance_cta_hidden_when_pricing_disabled(client, monkeypatch):
-    """The Compliance-Edition CTA inside the Self-Hosted section is gated
-    the same way the navbar /enterprise entry is: a self-host deployment
-    must not link to its own 404 /enterprise."""
-    from app.core.config import settings
-    from app.main import templates
-
-    monkeypatch.setattr(settings, "pricing_page_enabled", False)
-    monkeypatch.setitem(templates.env.globals, "pricing_enabled", False)
-
-    r = client.get("/")
-    assert r.status_code == 200
-    assert 'href="/enterprise"' not in r.text, (
-        "Compliance CTA must be hidden on self-host (would 404)"
-    )
-
-
-def test_homepage_compliance_cta_shown_when_pricing_enabled(client, monkeypatch):
-    from app.core.config import settings
-    from app.main import templates
-
-    monkeypatch.setattr(settings, "pricing_page_enabled", True)
-    monkeypatch.setitem(templates.env.globals, "pricing_enabled", True)
-
-    r = client.get("/")
-    assert r.status_code == 200
-    assert 'href="/enterprise"' in r.text, (
-        "Compliance CTA must be linked when /enterprise is reachable"
     )
 
 

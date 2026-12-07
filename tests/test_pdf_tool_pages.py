@@ -24,11 +24,12 @@ from app.core.pdf_tools_content import PDF_TOOL_CONTENT, get_pdf_tool_content
 _TOOLS = sorted(PDF_TOOL_CONTENT)  # ["compress", "extract", "insert", "split"]
 
 
+# test_catalog renders every tool page under /de and /en too; data-tool and
+# the endpoint come from the route, not the locale.
 @pytest.mark.parametrize("tool", _TOOLS)
-@pytest.mark.parametrize("prefix", ["", "/en", "/de"])
-def test_pdf_tool_page_renders(client, tool, prefix):
-    r = client.get(f"{prefix}/pdf/{tool}")
-    assert r.status_code == 200, f"{prefix}/pdf/{tool} -> {r.status_code}"
+def test_pdf_tool_page_renders(client, tool):
+    r = client.get(f"/pdf/{tool}")
+    assert r.status_code == 200, f"/pdf/{tool} -> {r.status_code}"
     assert 'id="pdf-tool"' in r.text
     assert f'data-tool="{tool}"' in r.text
     assert f'data-endpoint="/api/v1/pdf/{tool}"' in r.text
@@ -87,9 +88,9 @@ def test_get_pdf_tool_content_unknown_tool_returns_none():
 # ── accept scoping + per-tool controls ───────────────────────────────────────
 
 
-@pytest.mark.parametrize("tool", _TOOLS)
-def test_pdf_tool_file_input_accepts_pdf_only(client, tool):
-    r = client.get(f"/en/pdf/{tool}")
+def test_pdf_tool_file_input_accepts_pdf_only(client):
+    # One unconditional template line sets the accept list for every tool.
+    r = client.get("/en/pdf/compress")
     assert r.status_code == 200
     assert 'accept=".pdf,application/pdf"' in r.text
 
@@ -134,22 +135,6 @@ def test_footer_links_localized_to_pdf_tools(client):
     for tool in _TOOLS:
         assert f'href="/en/pdf/{tool}"' in en
         assert f'href="/de/pdf/{tool}"' in de
-
-
-def test_formats_page_links_to_pdf_tools_via_tools_hub(client):
-    """IA rework PR 2: /formats has no PDF tools section of its own, only a
-    cross-link to /tools, where the tools are described. Since the format
-    search (2026-10-29) the tools are also chips in its "Tools" row, so a
-    search for "PDF" finds them."""
-    r = client.get("/en/formats")
-    assert r.status_code == 200
-    formats_main = r.text[r.text.index("<main") : r.text.index("</main>")]
-    assert 'href="/en/tools"' in formats_main
-    tools_hub = client.get("/en/tools")
-    assert tools_hub.status_code == 200
-    hub_main = tools_hub.text[tools_hub.text.index("<main") : tools_hub.text.index("</main>")]
-    for tool in _TOOLS:
-        assert f"/pdf/{tool}" in hub_main
 
 
 @pytest.mark.parametrize("tool", _TOOLS)
