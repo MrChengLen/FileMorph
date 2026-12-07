@@ -62,8 +62,8 @@ the application after the response is returned.
 The product is a single Linux container — Python 3.14 + FastAPI on
 Uvicorn. It runs behind any reverse proxy (the deployment templates use
 Caddy with automatic HTTPS) on any host the customer chooses. The
-public SaaS at filemorph.io runs on a server at Hetzner Online GmbH in the
-EU; connections go through Cloudflare (USA), which terminates TLS — see
+public SaaS at filemorph.io runs on a server at Hetzner Online GmbH in
+Germany; connections go through Cloudflare (USA), which terminates TLS — see
 §2.3. Self-hosted deployments place themselves wherever the
 customer requires — on-premises, sovereign cloud, air-gapped.
 
@@ -102,8 +102,8 @@ segment.
 
 ### 2.1 Where is data hosted?
 
-For the SaaS at filemorph.io: a server at Hetzner Online GmbH in the
-EU; connections go through Cloudflare (USA) — see §2.3. Hetzner's
+For the SaaS at filemorph.io: a server at Hetzner Online GmbH in
+Germany; connections go through Cloudflare (USA) — see §2.3. Hetzner's
 datacentres are ISO 27001-certified. For a
 self-hosted deployment: wherever the customer runs the container —
 their answer governs.
@@ -146,7 +146,7 @@ For the SaaS:
   In rare cases staff of Zoho's Indian group company may access data
   remotely for technical support — a third-country transfer covered by
   the EU SCCs.
-- Server hosting sits on Hetzner Online GmbH, data centre in the EU —
+- Server hosting sits on Hetzner Online GmbH, data centre in Germany —
   no third-country transfer.
 - DNS and the edge proxy are **Cloudflare, Inc.** (United States). The
   edge terminates TLS, so every request — uploaded files included — and
