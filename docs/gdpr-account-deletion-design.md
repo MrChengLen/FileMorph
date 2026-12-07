@@ -32,10 +32,13 @@ list, search and counts, and its change and deactivate calls answer
 called out in §§ 5.B + 12 stays tracked as a separate follow-up.
 **Audience:** Self-hosters, contributors, and the FileMorph cloud
 operator.
-**Last updated:** 2026-12-07 (status row: the cockpit guard shipped).
-Before that 2026-09-28 (status row; §§ 4, 5, 7, 11 and 12 corrected
-where they no longer matched the code; otherwise the body is
-preserved as the design trail).
+**Last updated:** 2026-12-07 (status row: the cockpit guard shipped;
+§§ 4 + 5.B: the paid path anonymises `ai_usage` too, and the field
+table lists every nulled column; § 9: a deleted account counts as no
+admin and opens no reset or confirmation link). Before that
+2026-09-28 (status row; §§ 4, 5, 7, 11 and 12 corrected where they
+no longer matched the code; otherwise the body is preserved as the
+design trail).
 
 ---
 
@@ -180,10 +183,11 @@ cascades. The relevant `ON DELETE` clauses live in
 | Entity | Cascade rule | Effect on FREE-account delete | Effect on PAID-account delete (§ 5.B) | Reason |
 |---|---|---|---|---|
 | `User` | (target row) | Hard delete | **Retained**, fields nulled selectively | Subject of erasure (free) / tax-restricted (paid). |
-| `ApiKey.user_id` | `ON DELETE CASCADE` (line 96) | Auto-deleted | Application-level hard delete (no tax relevance) | API keys are 1:1 with the user and not invoice-relevant. |
-| `FileJob.user_id` | `ON DELETE SET NULL` (line 123) | Anonymized; row retained | Anonymized; row retained | Aggregate analytics value; without `user_id`, the row is not personal data. |
-| `UsageRecord.user_id` | `ON DELETE SET NULL` (line 153) | Anonymized; row retained | Anonymized; row retained | Tier-metric continuity. Billing is a flat subscription fee per plan (prices on `/pricing`) — usage rows do not feed invoice line items, so anonymization is permissible even on paid accounts. |
-| `UsageRecord.api_key_id` | `ON DELETE SET NULL` (line 158) | Anonymized via the `api_keys` cascade | Anonymized via the application-level ApiKey delete | Same reasoning, applied transitively. |
+| `ApiKey.user_id` | `ON DELETE CASCADE` | Auto-deleted | Application-level hard delete (no tax relevance) | API keys are 1:1 with the user and not invoice-relevant. |
+| `FileJob.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Aggregate analytics value; without `user_id`, the row is not personal data. |
+| `UsageRecord.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Tier-metric continuity. Billing is a flat subscription fee per plan (prices on `/pricing`) — usage rows do not feed invoice line items, so anonymization is permissible even on paid accounts. |
+| `UsageRecord.api_key_id` | `ON DELETE SET NULL` | Anonymized via the `api_keys` cascade | Anonymized via the application-level ApiKey delete | Same reasoning, applied transitively. |
+| `AiUsageRecord.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Same reasoning as `UsageRecord`: AI credits are a monthly allotment per plan, not invoice line items. |
 | Stripe customer record | (external) | Subscription cancelled; customer record retained by Stripe | Subscription cancelled; customer record retained by Stripe | Stripe's tax-retention obligation; already disclosed in `privacy.html` § 3a. |
 
 ### Why anonymize and not delete `FileJob` / `UsageRecord`?
@@ -329,11 +333,14 @@ the original hard-delete path from § 4 runs unchanged.
 | `is_active` | set to `false` | Account cannot log in or be authenticated. |
 | `password_hash` | replaced with sentinel `"DELETED:" + uuid4()` | No login is possible; the value is not a valid bcrypt hash and rejects all comparisons. The column is `NOT NULL`, so we cannot blank it. |
 | `deleted_at` (new column) | set to `NOW()` | Marks the start of the 10-year retention clock. |
+| `email_verified_at` | set to `NULL` | Not needed to match an invoice to a person. |
+| `preferred_lang` | set to `NULL` | Not needed to match an invoice to a person. |
+| `subscription_status` | set to `NULL` | The subscription is cancelled first; its history stays with Stripe. |
 
 `ApiKey` rows are still removed at the application level
 (equivalent to the CASCADE the free path triggers — keys are not
-invoice-relevant). `FileJob` and `UsageRecord` are still
-anonymized via `SET NULL` on `user_id`.
+invoice-relevant). `FileJob`, `UsageRecord` and `AiUsageRecord`
+are still anonymized via `SET NULL` on `user_id`.
 
 #### Schema additions (implementation sprint)
 
@@ -381,7 +388,8 @@ here so the purge job has something to act on.
   are removed after each request.
 - `password_hash` — replaced with a sentinel as described.
 - `api_keys` — fully removed.
-- `FileJob.user_id` and `UsageRecord.user_id` — `SET NULL`. The
+- `FileJob.user_id`, `UsageRecord.user_id` and
+  `AiUsageRecord.user_id` — `SET NULL`. The
   rows survive as anonymous aggregate data; without `user_id`
   they no longer relate to an identifiable person under
   Art. 4(1) GDPR.
@@ -575,6 +583,8 @@ the operator can confirm from the audit log (§ 7).
 
 A user with `role == admin` who is the only `is_active=True,
 role=admin` row in the database cannot delete their own account.
+A deleted account kept for the tax records (`deleted_at IS NOT
+NULL`) never counts as another admin, whatever its row says.
 The endpoint returns `409 Conflict` with the message:
 
 > You are the only active admin. Promote another user to admin
@@ -602,11 +612,14 @@ deleted accounts.
 
 ### Pending password-reset token
 
-A reset token issued before deletion becomes invalid the moment
-the user row is gone. The token decoder in `reset_password`
-(`auth.py:332`) looks the user up by ID and rejects the token if
-`is_active` is false or the row is missing. The user gets the
-generic 400 "Reset link is invalid or has expired."
+A reset token issued before deletion stops working with the
+deletion, on both paths: `reset_password`
+(`app/api/routes/auth.py`) looks the user up by ID among live rows
+only (`deleted_at IS NULL`) and rejects the token if there is none
+or the row is inactive. The user gets the generic 400 "Reset link
+is invalid or has expired." A link to confirm the email address
+(`verify_email`) is refused the same way ("Verification link is
+invalid or has expired.").
 
 ### Concurrent deletion (double-click race)
 
@@ -774,8 +787,8 @@ directly.
     are unchanged; `is_active` is `false`; `password_hash`
     starts with the sentinel prefix `"DELETED:"`; `deleted_at`
     is set to a timestamp within the last few seconds; all
-    `api_keys` rows for that user are gone; related `file_jobs`
-    and `usage` rows have `user_id=NULL`.
+    `api_keys` rows for that user are gone; related `file_jobs`,
+    `usage` and `ai_usage` rows have `user_id=NULL`.
 
 14. **Login blocked after paid-path delete.** Posting the
     deleted-but-retained user's credentials to `POST /auth/login`
