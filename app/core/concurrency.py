@@ -23,8 +23,9 @@ layer the route needs:
 
 The "actor" key is the user ID for authenticated callers
 (``user:<id>``, whichever key or token they send) and the IP for
-anonymous ones (``ip:<host>``) — plus the tier for a key-file key that
-``API_KEYS_FILE_TIER`` lifts (``ip:<host>:<tier>``); see
+anonymous ones (``ip:<host>``, an IPv6 host as its /64, see
+``app/core/rate_limit.py::ip_key``) — plus the tier for a key-file key
+that ``API_KEYS_FILE_TIER`` lifts (``ip:<host>:<tier>``); see
 ``app/core/processing.py::actor_id``.
 That gives a stable identity across requests without forcing us
 to hand out keys to anonymous users.

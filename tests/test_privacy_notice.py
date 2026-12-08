@@ -9,8 +9,8 @@ Pins, in German (the authoritative text) and in English:
    the Hamburg commissioner, and links its website.
 3. § 4 (the target of the hosting line on the homepage) says what
    Cloudflare does with a request — a US company that ends the encrypted
-   connection, so files pass through it — and on what basis data goes to
-   the USA.
+   connection, so files pass through it — on what basis data goes to
+   the USA, and that the server's data centre is in Germany.
 4. The other recipients are named the way the contracts read: Zoho with
    the rare support access from India, Stripe through its Irish entity.
 5. The rest of Art. 13: a legal basis for processing uploaded files,
@@ -117,6 +117,7 @@ HOSTING_FACTS = {
         "EU-Standardvertragsklauseln",
         "Art. 6 Abs. 1 lit. f DSGVO",
         "Hetzner Online GmbH",
+        "in einem Rechenzentrum in Deutschland",
     ],
     "en": [
         "Cloudflare, Inc. (San Francisco, USA)",
@@ -127,6 +128,7 @@ HOSTING_FACTS = {
         "EU Standard Contractual Clauses",
         "Art. 6(1)(f) GDPR",
         "Hetzner Online GmbH",
+        "in a data centre in Germany",
     ],
 }
 

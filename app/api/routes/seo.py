@@ -126,7 +126,7 @@ async def llms_txt() -> str:
     # self-hosted instance doesn't claim it. Same wording as
     # partials/hosting_note.html (pinned by tests/test_public_claims.py).
     hosting = (
-        " Server at Hetzner in the EU, connections via Cloudflare (USA) — "
+        " Server at Hetzner in Germany, connections via Cloudflare (USA) — "
         f"[privacy policy § 4]({base}/privacy#hosting)."
         if settings.pricing_page_enabled
         else ""

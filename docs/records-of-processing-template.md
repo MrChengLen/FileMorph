@@ -77,7 +77,7 @@ repository so that:
 | Data subjects | Registered users; administrators |
 | Personal data | Email address; bcrypt password hash; API-key SHA-256 hashes; tier; `stripe_customer_id` (created when the account first starts a Stripe checkout); admin-role flag; usage records (operation type, byte counts, timestamp — no file content) |
 | Recipients | Hosting provider (the server and database run there); an edge proxy in front of the service, if one is used, in transit (see A1). Payment and email: A3, A4 |
-| Third-country transfers | None — the database is hosted in the EU. `[operator: an edge proxy outside the EU — as in A1]` |
+| Third-country transfers | None — the database is hosted in the EU. `[operator: your host's country — for filemorph.io: Germany; an edge proxy outside the EU — as in A1]` |
 | Retention / erasure | Until the user deletes the account (`DELETE /api/v1/auth/account`, Art. 17 — actor identifiers in `file_jobs` / `usage` are nulled, and in audit events on a hard delete (accounts without a Stripe customer id); `api_keys` rows removed), subject to statutory retention of tax-relevant records (HGB §257 / AO §147 — typically 10 years) for accounts that have had a billing relationship |
 | TOMs | See [`dpa-tom-annex.md`](dpa-tom-annex.md) |
 

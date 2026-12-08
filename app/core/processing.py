@@ -27,6 +27,7 @@ from pathlib import Path
 
 from fastapi import Request
 
+from app.core.rate_limit import ip_key
 from app.db.models import User
 
 BLOCKED_MAGIC: list[bytes] = [b"MZ", b"\x7fELF", b"#!/", b"<?ph"]
@@ -55,17 +56,17 @@ def actor_id(request: Request, user: User | None, tier: str) -> str:
     """Stable identity for per-actor caps (concurrency, quotas).
 
     Authenticated callers key on the user UUID — the same person across
-    IPs, the same cap. Everyone else falls back to the remote IP, which
-    is the only stable handle we have without making them register. A
-    key from the key file that ``API_KEYS_FILE_TIER`` lifts above
-    anonymous adds its tier, so an IP's keyed and keyless requests never
-    share one semaphore: ``_per_actor_semaphore`` rebuilds it whenever
-    the tier's cap changes, and alternating tiers would lift the cap. ``tier``
-    has no default so that no route can leave it out: pass the tier the
-    request's slot is taken for. The ``X-API-Key`` value itself is never
-    used as the key (it's a secret; we don't want it in any log extra
-    dict, even hashed)."""
+    IPs, the same cap. Everyone else falls back to the remote IP (an IPv6
+    one by its /64, see ``ip_key``), which is the only stable handle we
+    have without making them register. A key from the key file that
+    ``API_KEYS_FILE_TIER`` lifts above anonymous adds its tier, so an
+    IP's keyed and keyless requests never share one semaphore:
+    ``_per_actor_semaphore`` rebuilds it whenever the tier's cap changes,
+    and alternating tiers would lift the cap. ``tier`` has no default so
+    that no route can leave it out: pass the tier the request's slot is
+    taken for. The ``X-API-Key`` value itself is never used as the key
+    (it's a secret; we don't want it in any log extra dict, even hashed)."""
     if user is not None:
         return f"user:{user.id}"
-    ip = request.client.host if request.client else "unknown"
+    ip = ip_key(request.client.host) if request.client else "unknown"
     return f"ip:{ip}" if tier == "anonymous" else f"ip:{ip}:{tier}"

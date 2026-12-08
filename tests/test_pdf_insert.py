@@ -28,13 +28,16 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
+import pypdf
 import pytest
 from PIL import Image, ImageFile
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DictionaryObject,
+    IndirectObject,
     NameObject,
+    PdfObject,
     RectangleObject,
     TextStringObject,
 )
@@ -47,6 +50,9 @@ from app.converters.pdf_insert import WordNotConvertedError, insert_pages, word_
 from app.core import quotas as quotas_module
 
 _A4 = (595, 842)
+# From 7.2 pypdf's merge() folds a destination tree with /Kids at its root
+# into one /Names array as it adds names.
+_FOLDS_DESTS = tuple(int(part) for part in pypdf.__version__.split(".")[:2]) >= (7, 2)
 
 
 def _writer(widths: list[int], height: int = 200) -> PdfWriter:
@@ -101,6 +107,48 @@ def _uri(url: str) -> DictionaryObject:
     return DictionaryObject(
         {NameObject("/S"): NameObject("/URI"), NameObject("/URI"): TextStringObject(url)}
     )
+
+
+def _link_targets(reader: PdfReader, page_index: int) -> list[str]:
+    """Where the links on a page lead: a destination name or a URL each."""
+    actions = [a.get_object()["/A"] for a in reader.pages[page_index].get("/Annots", [])]
+    return [action.get("/D") or action.get("/URI") for action in actions]
+
+
+def _dest_pages(reader: PdfReader) -> dict[str, int]:
+    """The page each named destination leads to."""
+    return {
+        name: reader.get_destination_page_number(dest)
+        for name, dest in reader.named_destinations.items()
+    }
+
+
+def _kids_dests(writer: PdfWriter, pages: dict[str, int]) -> None:
+    """Root the destination tree in /Kids as pdfTeX does past six names: a
+    middle node over leaves of two names each (pdfTeX's hold six)."""
+    names = sorted(pages)
+    leaves: list[PdfObject] = []
+    for pair in (names[i : i + 2] for i in range(0, len(names), 2)):
+        entries: list[PdfObject] = []
+        for name in pair:
+            page = writer.pages[pages[name]].indirect_reference
+            entries += [TextStringObject(name), ArrayObject([page, NameObject("/Fit")])]
+        leaves.append(_tree_node(writer, "/Names", entries, pair))
+    middle = _tree_node(writer, "/Kids", leaves, names)
+    root = DictionaryObject({NameObject("/Kids"): ArrayObject([middle])})
+    writer.root_object[NameObject("/Names")] = DictionaryObject(
+        {NameObject("/Dests"): writer._add_object(root)}
+    )
+
+
+def _tree_node(
+    writer: PdfWriter, key: str, items: list[PdfObject], names: list[str]
+) -> IndirectObject:
+    """A name tree node holding ``items`` under ``key``, its /Limits the
+    first and last of ``names``, added to ``writer``."""
+    limits = ArrayObject([TextStringObject(names[0]), TextStringObject(names[-1])])
+    node = DictionaryObject({NameObject(key): ArrayObject(items), NameObject("/Limits"): limits})
+    return writer._add_object(node)
 
 
 def _docx() -> bytes:
@@ -176,49 +224,57 @@ def test_a_link_that_would_lead_into_the_pdf_is_dropped(tmp_path):
     _insert(base_path, insert_path, out, 1)
 
     reader = PdfReader(out)
-    kept = []
-    for annot in reader.pages[1].get("/Annots", []):
-        action = annot.get_object()["/A"]
-        kept.append(action.get("/D") or action.get("/URI"))
-    assert sorted(kept) == ["appendix", "https://example.org"]
+    assert sorted(_link_targets(reader, 1)) == ["appendix", "https://example.org"]
     assert reader.get_destination_page_number(reader.named_destinations["results"]) == 4
 
 
 def test_a_destination_tree_with_kids_keeps_its_names(tmp_path):
     """pdfTeX roots the destination tree in /Kids once a document has more
-    than 32 names (most LaTeX theses). merge() would add a /Names array next
-    to them, and viewers then find none of the PDF's names: the root keeps
-    only its /Kids, the PDF's links still lead where they did, and the
-    inserted file's named links go."""
+    than six names (most LaTeX PDFs with links), and such a root must not
+    hold /Names as well. From 7.2 pypdf's merge() folds the tree into one
+    /Names array that takes the inserted file's names; before, the root keeps
+    only its /Kids and the inserted file's named links go. Either way the
+    PDF's names still lead where they did, and an inserted link to a name the
+    PDF uses goes."""
     base = _writer([200, 201, 202])
-    target = ArrayObject([base.pages[2].indirect_reference, NameObject("/Fit")])
-    leaf = DictionaryObject(
-        {
-            NameObject("/Names"): ArrayObject([TextStringObject("results"), target]),
-            NameObject("/Limits"): ArrayObject(
-                [TextStringObject("results"), TextStringObject("results")]
-            ),
-        }
-    )
-    dests = DictionaryObject({NameObject("/Kids"): ArrayObject([base._add_object(leaf)])})
-    base.root_object[NameObject("/Names")] = DictionaryObject(
-        {NameObject("/Dests"): base._add_object(dests)}
-    )
+    _kids_dests(base, {"intro": 0, "method": 1, "results": 2})
     _link(base, 0, _goto("results"))
     insert = _writer([300, 301])
+    insert.add_named_destination("results", 0)
     insert.add_named_destination("appendix", 1)
-    _link(insert, 0, _goto("appendix"))
-    _link(insert, 0, _uri("https://example.org"))
+    for action in (_goto("results"), _goto("appendix"), _uri("https://example.org")):
+        _link(insert, 0, action)
     base_path, insert_path, out = _files(tmp_path, _bytes(base), _bytes(insert))
 
     _insert(base_path, insert_path, out, 1)
 
     reader = PdfReader(out)
     root = reader.trailer["/Root"]["/Names"]["/Dests"]
-    assert "/Names" not in root and "/Kids" in root
-    assert reader.get_destination_page_number(reader.named_destinations["results"]) == 4
-    inserted = [a.get_object()["/A"] for a in reader.pages[1].get("/Annots", [])]
-    assert [a.get("/URI") for a in inserted] == ["https://example.org"]
+    shape = "/Names" if _FOLDS_DESTS else "/Kids"
+    assert [key for key in ("/Kids", "/Names") if key in root] == [shape]
+    pages = {"intro": 0, "method": 3, "results": 4}
+    links = ["https://example.org"]
+    if _FOLDS_DESTS:
+        pages["appendix"] = 2
+        links.insert(0, "appendix")
+    assert _dest_pages(reader) == pages
+    assert _link_targets(reader, 0) == ["results"]
+    assert sorted(_link_targets(reader, 1)) == links
+
+
+def test_an_insert_without_names_leaves_a_kids_tree_alone(tmp_path):
+    """Most inserts bring no names, like this PDF without links. The PDF's
+    tree keeps its /Kids, and its names still lead to their pages."""
+    base = _writer([200, 201, 202])
+    _kids_dests(base, {"intro": 0, "method": 1, "results": 2})
+    base_path, insert_path, out = _files(tmp_path, _bytes(base), _pdf([300]))
+
+    _insert(base_path, insert_path, out, 1)
+
+    reader = PdfReader(out)
+    root = reader.trailer["/Root"]["/Names"]["/Dests"]
+    assert [key for key in ("/Kids", "/Names") if key in root] == ["/Kids"]
+    assert _dest_pages(reader) == {"intro": 0, "method": 2, "results": 3}
 
 
 @pytest.mark.parametrize(

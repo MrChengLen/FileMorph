@@ -215,7 +215,11 @@ physical assets of its own.
   endpoints exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](api-reference.md#rate-limiting).
   Rejected `X-API-Key` attempts have their own budget of 30 per minute
-  per IP, then get `429`; a valid key is never refused. The limiter's
+  per IP, then get `429`; a valid key is never refused. Emails with an
+  account link (registration, a new verification email, a password
+  reset) are capped at 10 per address a day, counted under a keyed hash
+  (HMAC) of the address, never the address itself
+  (`app/core/mail_budget.py`). The limiter's
   own log lines, which carry the client IP or account ID, are
   suppressed — `app/core/rate_limit.py` (in-memory; effective for a
   single instance — a multi-instance deployment needs an external store,

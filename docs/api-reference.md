@@ -72,15 +72,15 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 
 | Method + Path | Auth | Purpose |
 |---|---|---|
-| `POST /api/v1/auth/register` | none | Create account; returns access + refresh tokens. Sends a verification email (fire-and-forget) in the request locale, and stores that locale as `preferred_lang`. |
+| `POST /api/v1/auth/register` | none | Create account; returns access + refresh tokens. Sends a verification email (fire-and-forget) in the request locale, and stores that locale as `preferred_lang`. `429`, and no account, when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). |
 | `POST /api/v1/auth/login` | none | Exchange email + password for access (15 min) + refresh (30 d) tokens. |
 | `POST /api/v1/auth/refresh` | none (refresh-token in body) | Issue a new access token. The refresh token in the response is the one you sent, so a sign-in ends 30 d after login. |
 | `GET /api/v1/auth/me` | Bearer | Return the currently authenticated user (`id`, `email`, `tier`, `role`, `created_at`, `subscription_status`, `preferred_lang`, `email_verified`). |
 | `PUT /api/v1/auth/account/language` | Bearer | Set the language for this user's transactional email. Body: `{"preferred_lang": "de"\|"en"}` — an unsupported value is a `422`. Returns the updated user object. This is **email** locale only; the web-UI locale stays URL-prefix driven (no cookie). |
-| `POST /api/v1/auth/forgot-password` | none | Issue a single-use password-reset link via email (30 min TTL). |
+| `POST /api/v1/auth/forgot-password` | none | Issue a single-use password-reset link via email (30 min TTL). Answers `200` with the same message whether or not the address has an account; once the address has had its account emails for the day, no email goes out (see [Account emails per address](#account-emails-per-address)). |
 | `POST /api/v1/auth/reset-password` | reset-token in body | Set a new password. Every access and refresh token issued before the reset stops working, so all existing sign-ins end. |
 | `POST /api/v1/auth/verify-email` | verify-token | Mark the user's email as verified. |
-| `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day (see Rate Limiting). |
+| `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day, or once the address has had its account emails for the day (see Rate Limiting). |
 | `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
 **API keys (`/api/v1/keys`)**
@@ -411,8 +411,9 @@ anywhere else viewers fall back to plain page numbers. The inserted file's
 bookmarks are not taken over, and a link on an inserted page whose destination
 name the PDF uses as well is dropped (it would lead into the PDF). Where the
 PDF keeps its destination names in a tree with `/Kids` at its root (pdfTeX
-does past 32 names), the inserted file's names are not taken over, and all
-named links on the inserted pages are dropped.
+does past six names), pypdf 7.2 and later take the inserted file's names over
+as well; with an older pypdf they are not taken over, and all named links on
+the inserted pages are dropped.
 
 **Authentication**: Optional — `X-API-Key` or `Authorization: Bearer`; without credentials the request runs on the anonymous tier (see [Authentication](#authentication))
 
@@ -610,7 +611,7 @@ Every successful conversion / compression carries integrity and classification m
 | `X-FileMorph-Error-Field` | The form field an error is about: `file`, `insert_file` or `after_page` | `/pdf/insert` errors about one of its inputs |
 | `X-FileMorph-Inserted-Pages`, `X-FileMorph-Page-Count` | Pages inserted, and the result's page count | every `200` from `/pdf/insert`; `X-FileMorph-Page-Count` also carries the PDF's page count on `invalid_position` |
 | `X-FileMorph-Warnings` | Comma-separated `key=value` tokens (see [Conversion warnings](#conversion-warnings) and [Target-size notes](#target-size-notes)) | `/convert` DOCX → PDF, when the layout had to be simplified, and a multi-page TIFF converted to a picture format (`pages=first`); `/compress`, when the original came back (`original=kept`), and with `target_size_kb` when the image was scaled down or the target can't be reached; `/pdf/compress`, when the images were scaled down |
-| `Retry-After` | Seconds the client should wait before retrying | on `503 Service Unavailable` (global concurrency cap) and on every `429` except the rate limiter's (slowapi, see Rate Limiting) — e.g. the per-tier concurrency cap and the monthly call quota |
+| `Retry-After` | Seconds the client should wait before retrying | on `503 Service Unavailable` (global concurrency cap) and on every `429` except the rate limiter's (slowapi, see Rate Limiting) and the per-address email budget's — e.g. the per-tier concurrency cap and the monthly call quota |
 
 The `X-Data-Classification` value is also written to the audit-log entry for the request, so a downstream auditor can answer "what classification of data was processed in this call" from the database alone (see `app/core/audit.py`).
 
@@ -767,7 +768,7 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 | `413 Content Too Large` | Request exceeds `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint or 1 MB on any other endpoint (`request_too_large`, the limit as `max_size_mb` in the body), a file exceeds your tier's size cap, or the output exceeds your tier's output cap |
 | `415 Unsupported Media Type` | `target_size_kb` set on a lossless format (PNG/TIFF), a form body whose `Content-Type` names a charset other than UTF-8, or otherwise incompatible request shape |
 | `422 Unprocessable Content` | Unsupported format combination, missing form field, `target_formats` count ≠ `files` count, or every file in a batch failed |
-| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
+| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (registering, a new verification email), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
 | `500 Internal Server Error` | Conversion failed (e.g. corrupt file, missing binary); `/convert` and `/compress` add `X-FileMorph-Error-Code: convert_failed` or `compress_failed` when the conversion or compression itself fails |
 | `503 Service Unavailable` | Global concurrency cap reached (`MAX_GLOBAL_CONCURRENCY`). Response carries `Retry-After` and `X-FileMorph-Error-Code: server_busy`. |
 
@@ -778,10 +779,12 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 Every endpoint in a row has its own budget (`/convert` and `/compress`
 allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
-Most limits count per client IP address. The account endpoints for API
-keys, billing, the email language and a new verification email count per
-signed-in account instead, so colleagues behind one office IP don't share a
-budget, and a new IP address is no new budget. Every API
+Most limits count per client IP address, an IPv6 client per /64 network:
+one IPv6 connection usually gets a whole /64 and can switch between its
+addresses at will. The account endpoints for API keys, billing, the email
+language and a new verification email count per signed-in account instead,
+so colleagues behind one office IP don't share a budget, and a new IP
+address is no new budget. Every API
 endpoint is listed, including the four that are deliberately not limited;
 there is no catch-all limit, so the HTML pages and `/static` are not
 rate-limited.
@@ -826,19 +829,56 @@ A row with two limits enforces both. Its day is the 24 hours from the
 first request it counts, not a calendar day. A request the minute limit
 refuses does not count toward the day; one that ends in `503` (the
 verification email did not go out) does. These limits, like the
-failed-key budget below, count in the server's memory, so a restart starts
-them afresh; the monthly quota further down is kept in the database.
+per-address email budget and the failed-key budget below, count in the
+server's memory, so a restart starts them afresh; the monthly quota
+further down is kept in the database.
 
 When exceeded, the response is `429 Too Many Requests`. For higher
 limits, self-host your own instance and adjust the decorators in
 `app/api/routes/*.py` (slowapi `@limiter.limit("…/minute")`).
 
+### Account emails per address
+
+Registering, a new verification email and a password reset each send an
+email with an account link to the address in question. The limits above
+count per IP address or account, so on their own they don't bound how
+often one address gets such an email. Together, the three send at most
+10 to one address in 24 hours, counted from the first. Spellings of one
+inbox count as one address: upper and lower case, a `+tag` in the local
+part, and for Gmail the dots and `googlemail.com`. Once the address has
+had its 10:
+
+- `POST /api/v1/auth/register` answers `429` and creates no account;
+- `POST /api/v1/auth/resend-verification` answers `429`;
+- `POST /api/v1/auth/forgot-password` gives its usual `200` but sends no
+  email, so the answer still doesn't tell whether the address has an
+  account.
+
+The `429` has no `Retry-After` header — when the budget frees up depends
+on the first email to the address, which need not have been yours — and
+this body:
+
+```json
+{
+  "detail": "Too many emails to this address today. Please try again tomorrow."
+}
+```
+
+A request with nothing to send does not count: a reset for an address
+without an account, a new verification email for an address confirmed
+already, a registration refused because the address has an account. The
+confirmation of an account deletion is always sent and does not count.
+The server counts a keyed hash (HMAC) of the address, never the address
+itself, in memory like the limits above. The budget is set in
+`app/core/mail_budget.py`.
+
 ### Failed API-key attempts
 
 An `X-API-Key` the server does not accept is answered with `401` for the
-first 30 attempts per minute per IP address, counted across every
-endpoint that takes the header. After that, each further rejected key
-from that address gets `429 Too Many Requests`, with a `Retry-After`
+first 30 attempts per minute per IP address (an IPv6 client per /64
+network), counted across every endpoint that takes the header. After
+that, each further rejected key from that address or /64 gets
+`429 Too Many Requests`, with a `Retry-After`
 header (seconds until the minute is over) and this body:
 
 ```json
