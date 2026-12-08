@@ -240,7 +240,7 @@ python3 --version   # must be 3.11 or newer
 
 HEIC input needs no system package: the `pillow-heif` wheel that pip installs
 in Step 2 bundles its own libheif. Only on a platform without such a wheel does
-pip compile it, and then it needs libheif 1.23.4 or newer (the minimum of the
+pip compile it, and then it needs libheif 1.23.7 or newer (the minimum of the
 pillow-heif version FileMorph pins; later releases can raise it) — see the
 HEIC note in [formats.md](formats.md).
 
@@ -359,7 +359,7 @@ pip install pillow-heif
 
 On 64-bit x86 and ARM (Linux, macOS, Windows) that is all: the wheel bundles
 libheif. If pip has to compile `pillow-heif` instead (no wheel for your
-platform), it needs libheif 1.23.4 or newer (for the pillow-heif version
+platform), it needs libheif 1.23.7 or newer (for the pillow-heif version
 FileMorph pins; later releases can raise it) — see the HEIC note in
 [formats.md](formats.md).
 

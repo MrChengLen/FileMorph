@@ -14,11 +14,11 @@
 # attacker who lands inside the FS to probe against).
 #
 # ``libheif-dev`` serves only that ``pillow-heif`` source build, which needs
-# libheif 1.23.4 or newer (pillow-heif's C source stops with an ``#error``
-# below it). Debian 13 shipped 1.19.8; the fallback meets that minimum only
-# because ``apt-get`` also installs security updates, and DSA-6523-1
-# (2026-09-28) brought 1.23.4. ``libheif1`` in the runtime stage is the
-# other half of this fallback.
+# libheif 1.23.7 or newer (pillow-heif's C source stops with an ``#error``
+# below it). Debian 13 has 1.23.6 (DSA-6583-1, 2026-10-24): until it brings
+# 1.23.7, the fallback fails, and an image for an architecture without a
+# wheel doesn't build. ``libheif1`` in the runtime stage is the other half
+# of this fallback.
 #
 # The installed Python tree lives in ``/opt/venv`` so the runtime stage
 # can ``COPY --from=builder /opt/venv /opt/venv`` in one shot rather than
