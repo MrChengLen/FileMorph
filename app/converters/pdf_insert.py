@@ -19,27 +19,30 @@ fields, document info, XMP metadata and language survive, and its bookmarks
 keep leading to their pages, but for the cases below. Its page labels (printed
 numbers such as i, ii, 1, 2) survive only when the pages go at the end —
 anywhere else every later label would be wrong, so viewers fall back to plain
-page numbers. The inserted file's bookmarks are not taken over, and a link on
-an inserted page that could lead into the PDF is dropped — one to a
-destination name the PDF uses as well, say. So is a button or any other
-annotation that could, and such an action a page runs as it opens or closes
-(/AA). A name counts only if pypdf reads it as printable ASCII (PDFium then
-reads it alike or finds no such name) and if it leads to an inserted page
-wherever a viewer may look it up in the result, as pypdf reads the names
-there. The check is a best effort: actions that run JavaScript, give a viewer
-command (/Named) or follow an article thread are not looked into, nor are the
-actions of a form field's /Parent or the address of a web link, which a viewer
-may resolve to a place in the PDF itself (#page=2). The inserted file's own
-names are kept as they are: one a viewer reads as a name of the PDF — the same
-name where the PDF keeps its names in the catalog's /Dests, or a crafted one —
-may lead the PDF's links and bookmarks there to an inserted page. Likewise a
-name of the PDF that isn't printable ASCII may read in a viewer as one of the
-inserted file's names and lead a jump on an inserted page into the PDF. Where
-the PDF's destination tree has /Kids at its root and pypdf leaves them there
-(before 7.2), the inserted file's names go and with them all named links on
-its pages. A destination of the PDF that gives its page by number, not by
-reference, keeps the number: pages inserted before that page shift where it
-leads.
+page numbers. The inserted file's bookmarks are not taken over. A link, button
+or other annotation on an inserted page is dropped if its destination (/Dest)
+or a GoTo action in its /A or /AA could lead into the PDF — one to a
+destination name the PDF uses as well, say — and so is an action a page runs
+as it opens or closes (/AA) if a GoTo action in it could; actions chained
+after another (/Next) count as well. A name counts only if pypdf reads it as
+printable ASCII and if it leads to an inserted page wherever a viewer may look
+it up in the result, as pypdf reads the names there: a jump to a name that
+exists nowhere goes too. The check is a best effort: actions that run
+JavaScript, give a viewer command (/Named), follow an article thread or act on
+form fields (SubmitForm, ResetForm, Hide) are not looked into, nor are the
+actions of a form field's /Parent, a page's steps in full-screen mode
+(/PresSteps), and the address of a web link or an action that opens a file
+(GoToR, GoToE, Launch), which a viewer may resolve to a place in the PDF
+itself (#page=2). The inserted file's own names are kept as they are: one a
+viewer reads as a name of the PDF — the same name where the PDF keeps its
+names in the catalog's /Dests, or a crafted one — may lead the PDF's links and
+bookmarks there to an inserted page. Likewise a name of the PDF that isn't
+printable ASCII may read in a viewer as one of the inserted file's names and
+lead a jump on an inserted page into the PDF. Where the PDF's destination tree
+has /Kids at its root and pypdf leaves them there (before 7.2), the inserted
+file's names go and with them all named links on its pages. A destination of
+the PDF that gives its page by number, not by reference, keeps the number:
+pages inserted before that page shift where it leads.
 
 An image page — or a page for each page of a multi-page TIFF — gets the size
 of its neighbour — the page before it, or the first page when it goes at the
@@ -249,7 +252,7 @@ def _named_dests(writer: PdfWriter) -> list[tuple[str, PdfObject | None]]:
     catalog's older /Dests."""
     from pypdf.generic import ArrayObject, DictionaryObject
 
-    pairs, seen = [], set()
+    pairs, seen_names, seen_kids = [], set(), set()
     root = _dests_root(writer)
     nodes = [] if root is None else [root]
     while nodes:
@@ -257,23 +260,30 @@ def _named_dests(writer: PdfWriter) -> list[tuple[str, PdfObject | None]]:
         if not isinstance(node, DictionaryObject):
             continue
         # A damaged tree may loop or share an array among many nodes: each
-        # array is read once.
+        # array is read once as /Names and once as /Kids, so one that is
+        # both still has its names read.
         names = _resolved(node, "/Names")
-        if isinstance(names, ArrayObject) and id(names) not in seen:
-            seen.add(id(names))
+        if isinstance(names, ArrayObject) and id(names) not in seen_names:
+            seen_names.add(id(names))
             pairs += zip(names[::2], names[1::2])
         kids = _resolved(node, "/Kids")
-        if isinstance(kids, ArrayObject) and id(kids) not in seen:
-            seen.add(id(kids))
+        if isinstance(kids, ArrayObject) and id(kids) not in seen_kids:
+            seen_kids.add(id(kids))
             nodes += kids
     dests = _resolved(writer.root_object, "/Dests")
     if isinstance(dests, DictionaryObject):
         pairs += dests.items()
-    return [
-        (name, value.get_object())
-        for key, value in pairs
-        if (name := _dest_name(key.get_object())) is not None
-    ]
+    # A crafted PDF may list one name object many times: each is read once,
+    # and kept, so that its id stays its own.
+    read: dict[int, tuple[PdfObject, str | None]] = {}
+    named = []
+    for key, value in pairs:
+        key = key.get_object()
+        if id(key) not in read:
+            read[id(key)] = (key, _dest_name(key))
+        if (name := read[id(key)][1]) is not None:
+            named.append((name, value.get_object()))
+    return named
 
 
 class _InsertedPages:
@@ -287,19 +297,26 @@ class _InsertedPages:
         self._names: dict[str, bool] = {}  # whether a name leads here wherever it is
         for name, dest in _named_dests(writer):
             self._names[name] = self._names.get(name, True) and self._explicit(dest)
-        # Each item checked, with the answer: keeping the item keeps its id its own.
+        # Each item and each destination checked, with the answer: keeping
+        # the object keeps its id its own.
         self._checked: dict[int, tuple[PdfObject, bool]] = {}
+        self._dests_checked: dict[int, tuple[PdfObject | None, bool]] = {}
 
     def contain_targets_of(self, item: PdfObject) -> bool:
         """Whether everywhere ``item`` — an annotation or a page action — can
         lead to is one of these pages. An item that many pages share is
-        checked once."""
+        checked once, and so is a destination that many items lead to."""
         item = item.get_object()
         if id(item) not in self._checked:
             dests = _destinations(item)
-            safe = dests is not None and all(self._contain(dest) for dest in dests)
+            safe = dests is not None and all(self._contain_once(dest) for dest in dests)
             self._checked[id(item)] = (item, safe)
         return self._checked[id(item)][1]
+
+    def _contain_once(self, dest: PdfObject | None) -> bool:
+        if id(dest) not in self._dests_checked:
+            self._dests_checked[id(dest)] = (dest, self._contain(dest))
+        return self._dests_checked[id(dest)][1]
 
     def _contain(self, dest: PdfObject | None) -> bool:
         name = _dest_name(dest)
@@ -307,8 +324,9 @@ class _InsertedPages:
             return self._explicit(dest)
         # Only a name pypdf reads as printable ASCII counts: PDFium drops a
         # language code (ESC … ESC) from a name and reads UTF-8 after a
-        # byte-order mark where pypdf keeps them, and may then find one of
-        # the PDF's names.
+        # byte-order mark where pypdf keeps the mark (before bytes that
+        # aren't UTF-8, or in a name object), and may then find one of the
+        # PDF's names.
         return name.isascii() and name.isprintable() and self._names.get(name, False)
 
     def _explicit(self, dest: PdfObject | None) -> bool:
@@ -447,16 +465,23 @@ def insert_pages(
             dests.pop(NameObject("/Names"), None)
         if index < base_count and "/PageLabels" in writer.root_object:
             del writer.root_object["/PageLabels"]
-        # A jump on an inserted page that could lead into the PDF goes: one to
-        # a name the PDF uses as well, say, which leads to the PDF's page.
+        # A destination or GoTo action on an inserted page that could lead into
+        # the PDF goes: one to a name the PDF uses as well, say, which leads to
+        # the PDF's page.
         inserted = _InsertedPages(writer, index, added)
+        # Each /AA filtered, kept so that its id stays its own.
+        filtered: dict[int, DictionaryObject] = {}
         for page in writer.pages[index : index + added]:
-            # Changed in place: pages may share their /AA, and a copy for
-            # each would multiply it in the result.
+            # Changed in place and once: pages may share their /AA, and a copy
+            # for each would multiply it in the result, as going through it
+            # again for each would multiply the time.
             actions = _resolved(page, "/AA")
             if isinstance(actions, DictionaryObject):
-                for key in [k for k, a in actions.items() if not inserted.contain_targets_of(a)]:
-                    del actions[key]
+                if id(actions) not in filtered:
+                    filtered[id(actions)] = actions
+                    unsafe = [k for k, a in actions.items() if not inserted.contain_targets_of(a)]
+                    for key in unsafe:
+                        del actions[key]
                 if not actions:
                     del page["/AA"]
             annots = _resolved(page, "/Annots")

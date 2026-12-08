@@ -7,8 +7,8 @@ Covers the engine (``app/converters/pdf_insert.py``) and the route
 * the pages go where asked — at the start, after page N, at the end — and the
   PDF keeps its bookmarks (on the right pages), its document info, and its
   page labels when the pages are appended;
-* a link or any other jump on an inserted page that could lead into the PDF
-  is dropped;
+* a link, button or page action on an inserted page whose destination or
+  GoTo action could lead into the PDF is dropped;
 * an image page takes its neighbour's size, turned to the image's
   orientation, the image fitted;
 * Word files go through LibreOffice only, and the error says what to do
@@ -406,9 +406,10 @@ def _page_opening(writer: PdfWriter, name: str) -> None:
     ],
 )
 def test_every_jump_into_the_pdf_is_dropped(tmp_path, jump, name, kept):
-    """However the inserted file writes a jump to "results", in the result it
-    would open the PDF's page; one to "appendix", a name only the inserted
-    file has, stays; one to "nowhere", a name neither has, goes as well."""
+    """Written in any of these ways, a jump to "results" would open the
+    PDF's page in the result and goes; one to "appendix", a name only the
+    inserted file has, stays; one to "nowhere", a name neither has, goes as
+    well."""
     base = _writer([200, 201, 202])
     base.add_named_destination("results", 2)
     insert = _writer([300, 301])
@@ -463,8 +464,9 @@ def test_an_action_chain_that_loops_is_dropped(tmp_path):
 
 def test_a_page_action_many_pages_share_is_checked_once(tmp_path, monkeypatch):
     """A crafted file can give every page the same /AA: its actions are
-    checked once, and it is filtered in place, so the pages still share it
-    in the result instead of holding a copy each."""
+    checked once, and it is filtered in place and once, so the pages still
+    share it in the result instead of holding a copy each, and its entries
+    are gone through once, not once for each page."""
     base = _writer([200, 201, 202])
     base.add_named_destination("results", 2)
     insert = _writer([300, 301, 302])
@@ -476,10 +478,16 @@ def test_a_page_action_many_pages_share_is_checked_once(tmp_path, monkeypatch):
     for page in insert.pages:
         page[NameObject("/AA")] = shared
     base_path, insert_path, out = _files(tmp_path, _bytes(base), _bytes(insert))
-    checked = []
+    checked, looked_up = [], []
     destinations = pdf_insert._destinations
     monkeypatch.setattr(
         pdf_insert, "_destinations", lambda item: checked.append(item) or destinations(item)
+    )
+    contain = pdf_insert._InsertedPages.contain_targets_of
+    monkeypatch.setattr(
+        pdf_insert._InsertedPages,
+        "contain_targets_of",
+        lambda self, item: looked_up.append(item) or contain(self, item),
     )
 
     _insert(base_path, insert_path, out, 1)
@@ -488,6 +496,48 @@ def test_a_page_action_many_pages_share_is_checked_once(tmp_path, monkeypatch):
     assert len({page.raw_get("/AA").idnum for page in pages}) == 1
     assert list(pages[0]["/AA"]) == ["/C"]
     assert len(checked) == 2
+    assert len(looked_up) == 2
+
+
+def test_a_destination_many_annotations_lead_to_is_checked_once(tmp_path, monkeypatch):
+    """A crafted file can give many annotations the same chain of actions:
+    each destination in it is checked once, not once for each annotation."""
+    insert = _writer([300, 301])
+    insert.add_named_destination("appendix", 1)
+    shared = insert._add_object(_goto("appendix"))
+    for _ in range(3):
+        _annot(insert, 0, {"/Subtype": NameObject("/Link"), "/A": shared})
+    base_path, insert_path, out = _files(tmp_path, _pdf([200, 201, 202]), _bytes(insert))
+    checked = []
+    contain = pdf_insert._InsertedPages._contain
+    monkeypatch.setattr(
+        pdf_insert._InsertedPages,
+        "_contain",
+        lambda self, dest: checked.append(dest) or contain(self, dest),
+    )
+
+    _insert(base_path, insert_path, out, 1)
+
+    assert _link_targets(PdfReader(out), 1) == ["appendix"] * 3
+    assert len(checked) == 1
+
+
+def test_a_name_the_pdf_lists_many_times_is_read_once(tmp_path, monkeypatch):
+    """A crafted PDF can list one name object many times in its destination
+    tree: it is read once, not once for each time it is listed."""
+    base = _writer([200, 201, 202])
+    key = base._add_object(TextStringObject("results"))
+    dest = ArrayObject([base.pages[2].indirect_reference, NameObject("/Fit")])
+    names = DictionaryObject({NameObject("/Names"): ArrayObject([key, dest] * 3)})
+    base.root_object[NameObject("/Names")] = DictionaryObject({NameObject("/Dests"): names})
+    base_path, insert_path, out = _files(tmp_path, _bytes(base), _pdf([300]))
+    read = []
+    name_of = pdf_insert._dest_name
+    monkeypatch.setattr(pdf_insert, "_dest_name", lambda dest: read.append(dest) or name_of(dest))
+
+    _insert(base_path, insert_path, out, 1)
+
+    assert read.count("results") == 1
 
 
 def test_a_destination_tree_that_loops_does_not_stop_the_insertion(tmp_path):
@@ -513,6 +563,25 @@ def test_a_destination_tree_that_shares_its_names_reads_them_once():
     writer.root_object[NameObject("/Names")] = DictionaryObject({NameObject("/Dests"): tree})
 
     assert len(pdf_insert._named_dests(writer)) == 1
+
+
+@pytest.mark.parametrize("kids_first", [True, False], ids=["kids-first", "names-first"])
+def test_an_array_that_is_names_and_kids_has_its_names_read(kids_first):
+    """A crafted tree may use one array as one node's /Names and another's
+    /Kids: its names are read wherever the walk meets it first, so none can
+    hide from the check."""
+    writer = _writer([200, 201])
+    page = writer.pages[1].indirect_reference
+    entries = [TextStringObject("results"), ArrayObject([page, NameObject("/Fit")])]
+    shared = writer._add_object(ArrayObject(entries))
+    as_names = writer._add_object(DictionaryObject({NameObject("/Names"): shared}))
+    as_kids = writer._add_object(DictionaryObject({NameObject("/Kids"): shared}))
+    # The walk takes the last node first.
+    nodes = [as_names, as_kids] if kids_first else [as_kids, as_names]
+    tree = DictionaryObject({NameObject("/Kids"): ArrayObject(nodes)})
+    writer.root_object[NameObject("/Names")] = DictionaryObject({NameObject("/Dests"): tree})
+
+    assert [name for name, _ in pdf_insert._named_dests(writer)] == ["results"]
 
 
 @pytest.mark.parametrize(
