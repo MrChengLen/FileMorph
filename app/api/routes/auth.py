@@ -15,6 +15,7 @@ from app.core.account_deletion import deletion_mode_for, perform_account_deletio
 from app.core.audit import record_event as audit_record
 from app.core.auth import DUMMY_PASSWORD_HASH, hash_password, verify_password
 from app.core.i18n import SUPPORTED_LOCALES, get_locale
+from app.core.mail_budget import require_mail_budget, spend_mail_budget
 from app.core.tokens import (
     create_access_token,
     create_email_verify_token,
@@ -324,6 +325,9 @@ async def register(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered."
         )
+    # Before the account exists: an address that has had its emails for the
+    # day gets no new account either (app/core/mail_budget.py).
+    require_mail_budget(body.email)
     # PR-i18n-3: seed the user's transactional-email language from the
     # locale they signed up in (URL prefix / Accept-Language / operator
     # default — see app/core/i18n.py). They can change it from the
@@ -601,6 +605,9 @@ async def forgot_password(
         )
         logger.info("forgot_password: %s (domain=%s, no email sent)", reason, email_domain)
         return _ENUMERATION_SAFE_RESPONSE
+    if not spend_mail_budget(user.email):
+        # The address has had its emails for the day: the same answer, no mail.
+        return _ENUMERATION_SAFE_RESPONSE
 
     phv = password_hash_version(user.password_hash)
     token = create_password_reset_token(str(user.id), phv)
@@ -627,7 +634,10 @@ async def reset_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Reset link is invalid or has expired.",
         )
-    result = await db.execute(select(User).where(User.id == uid))
+    # ``deleted_at IS NULL``: a deleted account kept for the tax records
+    # hears what an unknown one hears; ``is_active`` alone would let it
+    # through once someone switched it back on.
+    result = await db.execute(select(User).where(User.id == uid, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(
@@ -687,7 +697,9 @@ async def verify_email(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Verification link is invalid or has expired.",
         )
-    result = await db.execute(select(User).where(User.id == uid))
+    # ``deleted_at IS NULL``: as in ``reset_password``. A deleted account
+    # keeps its address, so a link sent before the deletion still matches.
+    result = await db.execute(select(User).where(User.id == uid, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(
@@ -718,24 +730,35 @@ async def verify_email(
     return {"message": "Email verified."}
 
 
+# Counted per account, as on the key, billing and language routes: a new IP is
+# no new budget, and colleagues behind one IP don't share one. Each request
+# mails the account's address, which registering never proved to be the
+# user's own, so the day cap bounds how many one account can have sent there.
+# The address has a day budget of its own, shared with registering and
+# forgot-password (app/core/mail_budget.py), so a new account for it is no new
+# budget. One mail is enough (its link works for 7 days, and so do the older
+# ones); five a day still cover a lost mail and retries after a 503, which
+# count as well. The minute comes first: a click it refuses spends none of
+# the day.
 @router.post(
     "/resend-verification",
     status_code=status.HTTP_200_OK,
     response_model=ResendVerificationResponse,
 )
-@limiter.limit("3/minute")
+@limiter.limit("3/minute;5/day", key_func=account_or_ip)
 async def resend_verification(request: Request, user: User = Depends(get_current_user)):
     """Send a fresh verification email to the authenticated user.
 
-    Auth-required so the endpoint can't be used as a free email-spam
-    vector. Returns 200 with a no-op message when the email is already
-    verified (rather than 4xx) — the user-visible UX is "we tried to
-    help you" regardless of state, and we never confirm verification
-    state of an arbitrary email to an unauthenticated caller.
-    ``email_verified`` tells the two 200s apart. A mail that did not go
-    out is a 503: the dashboard shows "sent" only for a 200."""
+    Auth-required and limited per account (see above). Returns 200 with a no-op
+    message when the email is already verified (rather than 4xx) — the
+    user-visible UX is "we tried to help you" regardless of state, and we
+    never confirm verification state of an arbitrary email to an
+    unauthenticated caller. ``email_verified`` tells the two 200s apart. A
+    mail that did not go out is a 503: the dashboard shows "sent" only for
+    a 200."""
     if user.email_verified_at is not None:
         return ResendVerificationResponse(message="Email already verified.", email_verified=True)
+    require_mail_budget(user.email)
     sent = await _send_verify_email_safe(user, user.preferred_lang or await get_locale(request))
     await audit_record(
         "auth.email_verification.requested",
@@ -809,10 +832,13 @@ async def _is_last_active_admin(db: AsyncSession, user: User) -> bool:
     caller is not an admin the answer is trivially False."""
     if user.role != RoleEnum.admin:
         return False
+    # ``deleted_at IS NULL``: a deleted account kept for the tax records can
+    # never sign in again, so it is no admin, whatever its row says.
     result = await db.execute(
         select(func.count(User.id)).where(
             User.role == RoleEnum.admin,
             User.is_active.is_(True),
+            User.deleted_at.is_(None),
         )
     )
     active_admin_count = int(result.scalar_one())

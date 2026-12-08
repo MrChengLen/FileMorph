@@ -94,10 +94,12 @@ physical assets of its own.
   `safe_download_name()` — `app/core/utils.py`.
 - The audit log identifies an account by its ID (a random UUID), never
   by email address, and records nothing derived from an address: no
-  hash, no domain. A failed login, a duplicate registration or a
-  password-reset request names the account the address belongs to, if
-  there is one; the ID is cleared when that account is hard-deleted
-  (accounts without a Stripe customer ID). Entries written before this
+  hash, no domain. A failed login, a duplicate registration, a
+  password-reset request or an online cancellation names the account the
+  address belongs to, if there is one; an admin change in the cockpit
+  names the admin and, in an entry of its own, the changed account. An ID
+  is cleared when its account is hard-deleted (accounts without a Stripe
+  customer ID). Entries written before this
   change (on filemorph.io: up to and including 12 October 2026; on a
   self-hosted instance: before it ran a release with this change) may
   still carry a SHA-256 hash of the
@@ -180,10 +182,11 @@ physical assets of its own.
   27001:2022 A.8.15 (logging). It records registration,
   login, email verification, password reset and account deletion;
   subscription and payment events, including the withdrawal waiver at
-  checkout; single-file conversions and compressions; contact-form
-  messages; and PII redactions. It does not record API-key creation or
-  revocation, admin changes in the cockpit, batch jobs, or the `/pdf/*`
-  tools.
+  checkout; admin changes in the cockpit (the old and new tier, role or
+  active status; the admin and the changed account are each named in an
+  entry of their own); single-file conversions and compressions;
+  contact-form messages; and PII redactions. It does not record API-key
+  creation or revocation, batch jobs, or the `/pdf/*` tools.
 - Structured logs record operation metadata (operation, format pair,
   byte counts, duration, success flag, tier, data classification) and no
   file content; a logged exception keeps its type and traceback but not
@@ -205,13 +208,18 @@ physical assets of its own.
   WeasyPrint, Pillow, pypdf) runs in a worker thread, never on the event
   loop.
 - Rate limiting: explicit slowapi limits per API endpoint, from 1 to
-  120 requests per minute (the contact form: 5 per hour), counted per
-  client IP — per signed-in account on the account endpoints (API keys,
-  billing, email language); every limit, and the four endpoints exempt
-  on purpose, are listed in
+  120 requests per minute (the contact form: 5 per hour; a new
+  verification email: also 5 per day), counted per client IP — per
+  signed-in account on the account endpoints (API keys, billing, email
+  language, a new verification email); every limit, and the four
+  endpoints exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](api-reference.md#rate-limiting).
   Rejected `X-API-Key` attempts have their own budget of 30 per minute
-  per IP, then get `429`; a valid key is never refused. The limiter's
+  per IP, then get `429`; a valid key is never refused. Emails with an
+  account link (registration, a new verification email, a password
+  reset) are capped at 10 per address a day, counted under a keyed hash
+  (HMAC) of the address, never the address itself
+  (`app/core/mail_budget.py`). The limiter's
   own log lines, which carry the client IP or account ID, are
   suppressed — `app/core/rate_limit.py` (in-memory; effective for a
   single instance — a multi-instance deployment needs an external store,

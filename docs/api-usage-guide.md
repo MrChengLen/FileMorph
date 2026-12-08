@@ -589,12 +589,13 @@ name, to tell whether a report is present.
 | business   | 500 MB        | 150               | 500 MB     | 6                   | 200,000           |
 | enterprise | 500 MB        | 250               | 500 MB     | 10                  | unlimited         |
 
-"Concurrent requests" is the cap per account (per client IP without one);
-every caller shares the server's global pool on top of it — see
-[Concurrency](#concurrency) below.
+"Concurrent requests" is the cap per account (per client IP without one,
+an IPv6 client per /64 network); every caller shares the server's global
+pool on top of it — see [Concurrency](#concurrency) below.
 
 The per-minute rate limit is not part of the tier: it is counted per
-client IP and per endpoint, the same for every caller — 10/min on
+client IP (an IPv6 client per /64 network) and per endpoint, the same
+for every caller — 10/min on
 `/convert` and `/compress`, 3/min on `/convert/batch` and
 `/compress/batch`. An account raises the limits in the table, not the
 requests per minute.
@@ -756,7 +757,10 @@ only resets at 00:00 UTC on the 1st of next month, so its
 `Retry-After` is too long to sleep through: the example gives up once
 a wait exceeds `max_wait`. Other `5xx` back off exponentially. The
 `429` for too many rejected API keys also sends `Retry-After`, but
-waiting only turns it back into a `401` — check the key instead.
+waiting only turns it back into a `401` — check the key instead. The
+`429` of the per-address email budget (registering, a new verification
+email) has no `Retry-After` and lasts up to a day, not a minute (see
+[Account emails per address](./api-reference.md#account-emails-per-address)).
 
 ### Magic-byte filter
 

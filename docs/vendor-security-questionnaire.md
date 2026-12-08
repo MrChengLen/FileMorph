@@ -62,8 +62,8 @@ the application after the response is returned.
 The product is a single Linux container — Python 3.14 + FastAPI on
 Uvicorn. It runs behind any reverse proxy (the deployment templates use
 Caddy with automatic HTTPS) on any host the customer chooses. The
-public SaaS at filemorph.io runs on a server at Hetzner Online GmbH in the
-EU; connections go through Cloudflare (USA), which terminates TLS — see
+public SaaS at filemorph.io runs on a server at Hetzner Online GmbH in
+Germany; connections go through Cloudflare (USA), which terminates TLS — see
 §2.3. Self-hosted deployments place themselves wherever the
 customer requires — on-premises, sovereign cloud, air-gapped.
 
@@ -102,8 +102,8 @@ segment.
 
 ### 2.1 Where is data hosted?
 
-For the SaaS at filemorph.io: a server at Hetzner Online GmbH in the
-EU; connections go through Cloudflare (USA) — see §2.3. Hetzner's
+For the SaaS at filemorph.io: a server at Hetzner Online GmbH in
+Germany; connections go through Cloudflare (USA) — see §2.3. Hetzner's
 datacentres are ISO 27001-certified. For a
 self-hosted deployment: wherever the customer runs the container —
 their answer governs.
@@ -146,7 +146,7 @@ For the SaaS:
   In rare cases staff of Zoho's Indian group company may access data
   remotely for technical support — a third-country transfer covered by
   the EU SCCs.
-- Server hosting sits on Hetzner Online GmbH, data centre in the EU —
+- Server hosting sits on Hetzner Online GmbH, data centre in Germany —
   no third-country transfer.
 - DNS and the edge proxy are **Cloudflare, Inc.** (United States). The
   edge terminates TLS, so every request — uploaded files included — and
@@ -512,11 +512,16 @@ Regression guards in `tests/test_security_headers.py` and
 
 - **Per-endpoint slowapi limits** — `app/core/rate_limit.py`. API
   endpoints have explicit limits, from 1 to 120 requests per minute
-  (the contact form: 5 per hour), counted per client IP; the account
-  endpoints (API keys, billing, email language) count per signed-in
-  account instead. Every limit, and the four endpoints exempt on
-  purpose, are listed in
+  (the contact form: 5 per hour; a new verification email: also 5 per
+  day), counted per client IP; the account endpoints (API keys,
+  billing, email language, a new verification email) count per
+  signed-in account instead. Every limit, and the four endpoints
+  exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
+  Emails with an account link (registration, a new verification
+  email, a password reset) are capped at 10 per address a day,
+  counted under a keyed hash of the address
+  (`app/core/mail_budget.py`).
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.
 - **Failed API keys** — rejected `X-API-Key` attempts have their own
@@ -647,20 +652,23 @@ ISO/IEC 27001:2022 A.8.15 (logging) expectations.
 
 The chain identifies an actor by account ID (a random UUID), never by
 email address, and records neither an IP address nor anything derived
-from an email address; a failed login, a duplicate registration or a
-password-reset request names the account the entered address belongs
-to, if there is one. Entries written before this change (on filemorph.io: up to and including
+from an email address; a failed login, a duplicate registration, a
+password-reset request or an online cancellation names the account the
+entered address belongs to, if there is one; an admin change in the
+cockpit names the admin and, in an entry of its own, the changed
+account. Entries written before this change (on filemorph.io: up to and including
 12 October 2026; on a self-hosted instance: before it ran a release with
 this change) may still hold a SHA-256 hash of an email address (failed logins,
 duplicate registrations, password-reset requests, contact-form messages,
 online cancellations) or, for account deletions, its domain. Recorded: registration, login (success and failure), email
 verification, password reset, account deletion, subscription and payment
 events (including the withdrawal waiver at checkout and dunning emails),
-online cancellations, single-file conversions and compressions (success
-and failure), contact-form messages, and PII redactions where enabled.
-Not recorded: API-key creation or revocation, admin changes in the
-cockpit, batch conversions / compressions, and the `/pdf/*` tools. There
-is no email-change function.
+online cancellations, admin changes in the cockpit (old and new tier,
+role or active status), single-file conversions and compressions
+(success and failure), contact-form messages, and PII redactions where
+enabled. Not recorded: API-key creation or revocation, batch
+conversions / compressions, and the `/pdf/*` tools. There is no
+email-change function.
 
 ### 7.3 What about output integrity?
 

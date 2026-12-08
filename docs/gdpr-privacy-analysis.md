@@ -81,7 +81,7 @@ The Community Edition (self-hosted) has a small but well-contained data footprin
 
 3. **Uvicorn access log** — uvicorn logs each request in the format `INFO: <IP> - "POST /api/v1/convert HTTP/1.1" 200`. The original filename is **not** logged in the access log (it is in the body, not the URL). However, if `app_debug=true` is set, FastAPI/Starlette may produce additional debug output that could include headers.
 
-4. **slowapi / rate limiter** — uses `get_remote_address` which extracts the client IP from the request. IP addresses are personal data under GDPR (Recital 30). slowapi stores rate-limit counters in memory (default: in-process dictionary, no persistence). These counters hold IPs as keys for the duration of the rate-limit window (1 minute). No log of IPs is written beyond what uvicorn already logs.
+4. **slowapi / rate limiter** — uses `get_remote_address` which extracts the client IP from the request. IP addresses are personal data under GDPR (Recital 30). slowapi stores rate-limit counters in memory (default: in-process dictionary, no persistence). These counters hold IPs as keys for the duration of the rate-limit window (from a minute up to a day, depending on the route). No log of IPs is written beyond what uvicorn already logs. For emails with an account link (registration, a new verification email, a password reset), a count per recipient is kept in the same memory under a keyed hash (HMAC) of the normalised address, never the address itself, for at most 24 hours (`app/core/mail_budget.py`).
 
 ### What persists after the response
 
@@ -90,7 +90,8 @@ The Community Edition (self-hosted) has a small but well-contained data footprin
 | Temp directory + files | Disk (OS temp) | Until BackgroundTask runs post-response | Crash leaves files permanently |
 | API key hashes | `data/api_keys.json` | Indefinitely | File is world-readable if Docker volume permissions not set |
 | Uvicorn access logs | stdout / Docker log driver | Depends on Docker/host log rotation | Contains client IPs |
-| Rate-limit counters (IP) | In-process memory | 1-minute window, then evicted | Ephemeral — no disk persistence |
+| Rate-limit counters (IP) | In-process memory | The limit's window (a minute up to a day), then evicted | Ephemeral — no disk persistence |
+| Account-email counters (HMAC of the address) | In-process memory | 24 hours from the first email, then evicted | Ephemeral — no disk persistence |
 | Browser localStorage | Client browser | Until user clears it | API key stored in plaintext in localStorage |
 
 ### What the footer claim says vs. reality

@@ -24,6 +24,16 @@
     legend: '#9ca3af', // ink-muted
     grid: '#1f2937', // hairline
   };
+  // Where a lapsed sign-in goes.
+  const LOGIN_URL = '/login';
+  // The search runs once the typing pauses: a request per key would run into
+  // the user list's rate limit (30 a minute) and show up as a load error.
+  const SEARCH_DELAY_MS = 300;
+  // The answer of a load to drop (getJson).
+  const DROP = Symbol('drop');
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // Up to this many days the signups chart counts per day, beyond it per week.
+  const DAILY_CHART_MAX_DAYS = 60;
 
   const state = {
     me: null,
@@ -32,9 +42,16 @@
     total: 0,
     range: 30,
     chart: null,
+    // The number of each part's latest load (getJson).
+    calls: { stats: 0, chart: 0, users: 0, metrics: 0 },
+    searchTimer: null,
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function _t(key, fallback) {
+    return (window.FM_I18N && window.FM_I18N[key]) || fallback;
+  }
 
   function escapeHtml(s) {
     return String(s)
@@ -43,6 +60,9 @@
   }
 
   function showForbidden() {
+    // The dialog lies on the top layer, above the card that takes the
+    // dashboard's place.
+    if ($('edit-modal').open) closeEditModal();
     $('ck-loading').classList.add('hidden');
     $('ck-dashboard').classList.add('hidden');
     $('ck-forbidden').classList.remove('hidden');
@@ -54,10 +74,75 @@
     $('ck-dashboard').classList.remove('hidden');
   }
 
+  // A call to the cockpit API. A lapsed sign-in goes to the login page and a
+  // lost admin role to the "Admin access required" card, as on the first
+  // load: null comes back, with nothing left to show. Without a network the
+  // call throws.
+  async function cockpitFetch(url, opts) {
+    const res = await window.FM.authFetch(url, opts);
+    if (res.status === 401) {
+      window.location.href = LOGIN_URL;
+      return null;
+    }
+    if (res.status === 403) {
+      showForbidden();
+      return null;
+    }
+    return res;
+  }
+
+  // A part's data, or null when it could not be loaded (no network, a server
+  // error): the part then shows its error box. Only a part's latest load
+  // counts: the answer to an earlier one, still on its way when the admin
+  // switched the range or a filter, comes back as DROP, like a load that
+  // ended on the login page or the forbidden card.
+  async function getJson(part, url) {
+    const call = ++state.calls[part];
+    let data = null;
+    try {
+      const res = await cockpitFetch(url);
+      if (!res) return DROP;
+      if (res.ok) data = await res.json();
+    } catch {
+      // No network, or an answer that is not JSON: a load error.
+    }
+    return call === state.calls[part] ? data : DROP;
+  }
+
+  // The analytics card (cockpit-metrics.js) loads and retries through these.
+  window.FMCockpit = { getJson, DROP, wireRetry };
+
+  // "Try again" in a part's error box loads the part again. The button stays
+  // off while the load runs, so a second click starts no second load. Then
+  // the focus stays close: on the part's heading once the box is gone, on
+  // the button while the box is still up.
+  function wireRetry(part, load) {
+    const box = $(`${part}-error`);
+    const button = $(`${part}-retry`);
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await load();
+      } finally {
+        button.disabled = false;
+      }
+      // Switched off, the button handed the focus to the page. A focus that
+      // moved on meanwhile (to a filter, say) stays where it went.
+      const focus = document.activeElement;
+      if (focus !== document.body && !box.contains(focus)) return;
+      if (box.classList.contains('hidden')) box.closest('section').querySelector('h2').focus();
+      else button.focus();
+    });
+  }
+
   async function loadStats() {
-    const res = await window.FM.authFetch('/api/v1/cockpit/stats');
-    if (!res.ok) return;
-    const s = await res.json();
+    const s = await getJson('stats', '/api/v1/cockpit/stats');
+    if (s === DROP) return;
+    // Numbers of an earlier load would pass for current ones: the tiles go
+    // while the error box is up.
+    $('stats-error').classList.toggle('hidden', s !== null);
+    $('stats-grid').classList.toggle('hidden', s === null);
+    if (s === null) return;
     // A no-break space keeps a number and its unit together ("24 h"), so a
     // narrow tile wraps before them and never leaves the unit alone.
     const cards = [
@@ -80,17 +165,25 @@
 
   async function loadChart(days) {
     const to = new Date();
-    const from = new Date(to.getTime() - days * 86400000);
-    const bucket = days <= 14 ? 'day' : days <= 60 ? 'day' : 'week';
+    const from = new Date(to.getTime() - days * DAY_MS);
+    const bucket = days <= DAILY_CHART_MAX_DAYS ? 'day' : 'week';
     const url = `/api/v1/cockpit/timeseries?metric=signups&bucket=${bucket}&from=${from.toISOString()}&to=${to.toISOString()}`;
-    const res = await window.FM.authFetch(url);
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await getJson('chart', url);
+    if (data === DROP) return;
+    // The chart of another range would pass for the one selected now: it goes
+    // while the error box is up. The box shows before a new chart is drawn,
+    // so the chart takes its size.
+    $('chart-error').classList.toggle('hidden', data !== null);
+    $('signups-box').classList.toggle('hidden', data === null);
+    if (state.chart) {
+      state.chart.destroy();
+      state.chart = null;
+    }
+    if (data === null) return;
     const labels = data.points.map((p) => p.t);
     const values = data.points.map((p) => p.v);
 
     const ctx = $('signups-chart').getContext('2d');
-    if (state.chart) state.chart.destroy();
     // eslint-disable-next-line no-undef
     state.chart = new Chart(ctx, {
       type: 'line',
@@ -136,12 +229,54 @@
   }
 
   async function loadUsers() {
-    const res = await window.FM.authFetch(buildUsersQuery());
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await getJson('users', buildUsersQuery());
+    if (data === DROP) return;
+    $('users-error').classList.toggle('hidden', data !== null);
+    if (data === null) {
+      // Rows of another filter or page would pass for these.
+      state.total = 0;
+      $('user-count').textContent = '';
+      $('users-tbody').replaceChildren();
+      renderPagination();
+      return;
+    }
     state.total = data.total;
     renderUsers(data.items);
     renderPagination();
+  }
+
+  // A reload replaced the row's buttons, and the focus fell back to the page
+  // or stayed in the closed dialog: it goes to the user's new Edit button, or
+  // to the list's heading once the user is no longer listed (an account
+  // deleted meanwhile, say). A focus that moved on (a filter, another row)
+  // stays where it went.
+  function refocusUser(uid) {
+    const focus = document.activeElement;
+    if (focus !== document.body && !$('edit-modal').contains(focus)) return;
+    const edit = $('users-tbody').querySelector(`tr[data-uid="${CSS.escape(uid)}"] .ck-edit`);
+    (edit || $('ck-users-title')).focus();
+  }
+
+  // Deactivate a user, after a confirm. Done or refused (an account deleted
+  // meanwhile, say), the list and the overview load again and show how it
+  // stands, and the focus goes back to the user's row.
+  async function deactivateUser(uid) {
+    if (!confirm(_t('softDeleteConfirm', 'Soft-delete this user (sets is_active=false)?'))) return;
+    const failed = _t('deactivateFailed', 'Could not deactivate — please try again.');
+    let res;
+    try {
+      res = await cockpitFetch(`/api/v1/cockpit/users/${uid}`, { method: 'DELETE' });
+    } catch {
+      alert(failed); // no network: nothing changed
+      return;
+    }
+    if (!res) return;
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      alert(body.detail || failed);
+    }
+    await Promise.all([loadUsers(), loadStats()]);
+    refocusUser(uid);
   }
 
   function renderUsers(items) {
@@ -182,20 +317,7 @@
       });
     });
     tbody.querySelectorAll('.ck-deact').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        const row = e.currentTarget.closest('tr');
-        const uid = row.dataset.uid;
-        const _i = window.FM_I18N || {};
-        if (!confirm(_i.softDeleteConfirm || 'Soft-delete this user (sets is_active=false)?')) return;
-        const res = await window.FM.authFetch(`/api/v1/cockpit/users/${uid}`, { method: 'DELETE' });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          alert(body.detail || _i.deleteFailed || 'Delete failed.');
-          return;
-        }
-        loadUsers();
-        loadStats();
-      });
+      btn.addEventListener('click', (e) => deactivateUser(e.currentTarget.closest('tr').dataset.uid));
     });
   }
 
@@ -235,34 +357,46 @@
     };
     const err = $('edit-error');
     const save = $('edit-save');
+    const failed = _t('saveFailed', 'Could not save — please try again.');
+    // Only a dialog still open for this user takes the answer. Closed (Esc,
+    // Cancel) or opened for another user while the request ran, the table
+    // alone shows how it went.
+    const stillOpen = () => dialog.open && dialog.dataset.uid === uid;
+    const showEditError = (text) => {
+      err.textContent = text;
+      err.classList.remove('hidden');
+    };
     err.classList.add('hidden');
     save.disabled = true;
     try {
-      const res = await window.FM.authFetch(`/api/v1/cockpit/users/${uid}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      // Only a dialog still open for this user takes the answer. Closed (Esc,
-      // Cancel) or opened for another user while the request ran, the table
-      // alone shows how it went.
-      if (dialog.open && dialog.dataset.uid === uid) {
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          err.textContent = data.detail || (window.FM_I18N && window.FM_I18N.saveFailed) || 'Save failed.';
-          err.classList.remove('hidden');
-          return;
-        }
-        closeEditModal();
+      let res;
+      try {
+        res = await cockpitFetch(`/api/v1/cockpit/users/${uid}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        // No network: nothing was saved, and the dialog stays for another try.
+        if (stillOpen()) showEditError(failed);
+        return;
       }
+      if (!res) return;
+      if (stillOpen()) {
+        if (res.ok) {
+          closeEditModal();
+        } else {
+          const data = await res.json().catch(() => ({}));
+          showEditError(data.detail || failed);
+        }
+      }
+      // Saved, or refused (an account deleted meanwhile, say): the table and
+      // the overview show how it stands.
       await Promise.all([loadUsers(), loadStats()]);
       // Closing gave the focus back to the row's Edit button, which the
-      // reloaded table replaced: hand it to the new one, unless the focus has
-      // moved on (another user's dialog, a filter).
-      if (document.activeElement === document.body) {
-        const edit = $('users-tbody').querySelector(`tr[data-uid="${CSS.escape(uid)}"] .ck-edit`);
-        if (edit) edit.focus();
-      }
+      // reloaded table replaced. A dialog still up (with its error, or opened
+      // for another user) keeps it.
+      if (!dialog.open) refocusUser(uid);
     } finally {
       save.disabled = false;
     }
@@ -278,7 +412,7 @@
   async function init() {
     const me = await window.FM.getUser();
     if (!me) {
-      window.location.href = '/login?next=/cockpit';
+      window.location.href = LOGIN_URL;
       return;
     }
     if (me.role !== 'admin') {
@@ -293,12 +427,19 @@
 
     // Wire the controls before the first load: a slow chart must not leave a
     // dialog opened from an already listed row without Cancel or Save.
-    // Filter change triggers — reset to page 1.
-    ['users-q', 'users-tier', 'users-role', 'users-active'].forEach((id) => {
-      const el = $(id);
-      const handler = () => { state.page = 1; loadUsers(); };
-      el.addEventListener(id === 'users-q' ? 'input' : 'change', handler);
+    // A changed filter or search starts again at page 1.
+    const firstPage = () => { state.page = 1; loadUsers(); };
+    ['users-tier', 'users-role', 'users-active'].forEach((id) => {
+      $(id).addEventListener('change', firstPage);
     });
+    $('users-q').addEventListener('input', () => {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(firstPage, SEARCH_DELAY_MS);
+    });
+
+    wireRetry('stats', loadStats);
+    wireRetry('chart', () => loadChart(state.range));
+    wireRetry('users', loadUsers);
 
     $('users-prev').addEventListener('click', () => { if (state.page > 1) { state.page--; loadUsers(); } });
     $('users-next').addEventListener('click', () => {
@@ -322,9 +463,13 @@
     });
     // Closed by Cancel, Save, a click beside it or Esc: forget the user. The
     // close event comes a task later, when the dialog may already be open for
-    // the next user (Esc, then Edit on another row); that user stays.
+    // the next user (Esc, then Edit on another row); that user stays. The
+    // Edit button the dialog came from may be gone, replaced by the reload
+    // after a refused save: the focus goes to the user's row instead.
     dialog.addEventListener('close', () => {
-      if (!dialog.open) delete dialog.dataset.uid;
+      if (dialog.open) return;
+      refocusUser(dialog.dataset.uid);
+      delete dialog.dataset.uid;
     });
 
     await Promise.all([loadStats(), loadChart(state.range), loadUsers()]);

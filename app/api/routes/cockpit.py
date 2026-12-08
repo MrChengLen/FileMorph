@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Admin cockpit — role-gated via unified JWT (``role=admin`` claim + DB re-check).
 
-Replaces the former HTTP Basic-Auth gate (Sprint 6 / Phase 1). Every endpoint
-here depends on :func:`app.api.routes.auth.require_admin`, which verifies both
-the decoded access token *and* the current ``role`` column on the loaded
-``User`` instance so an admin demotion takes effect on the next request.
+Replaces the former HTTP Basic-Auth gate. Every endpoint here depends on
+:func:`app.api.routes.auth.require_admin`, which verifies both the decoded
+access token *and* the current ``role`` column on the loaded ``User``
+instance so an admin demotion takes effect on the next request.
 """
 
 from __future__ import annotations
@@ -16,10 +16,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
-from sqlalchemy import Select, and_, func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import require_admin
+from app.core.audit import record_event as audit_record
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.db.base import get_db
@@ -30,6 +31,27 @@ from app.db.models import DailyMetric, FileJob, JobStatusEnum, RoleEnum, TierEnu
 # converters/compressors flow in via the prefix match; failure counters are
 # explicit so renames stay caught at static analysis.
 _FAILURE_KEYS = ("failures.convert", "failures.compress")
+
+# A paid account's row outlives its deletion for the tax records
+# (docs/gdpr-account-deletion-design.md § 5.B). The cockpit leaves such rows
+# out of its user list, search and counts: the account is gone, and nothing
+# on it is left for an admin to manage.
+_LIVE_ACCOUNT = User.deleted_at.is_(None)
+
+# Bounds of the user list: no email address is longer than 254 characters
+# (RFC 5321), so a longer search matches nothing; the page bound keeps the
+# offset a sane number.
+_MAX_SEARCH_LENGTH = 254
+_MAX_PAGE = 100_000
+
+# The audit entry naming the account an admin change concerns; see
+# _record_change.
+_TARGET_EVENT = "cockpit.user.target"
+# What an admin change may set, and so all its audit entry can record: a
+# payload is hashed and can never be erased, so never the address or the id.
+_AUDITED_FIELDS = ("tier", "role", "is_active")
+# Each changed field, ``from`` its old value ``to`` the new one.
+_Changes = dict[str, dict[str, str | bool | None]]
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +69,9 @@ def _db_required(db: AsyncSession | None) -> AsyncSession:
     return db
 
 
-def _serialize_user(u: User) -> dict:
+def _serialize_user(u: User) -> dict[str, str | bool | None]:
+    """One row of the user list: only what the cockpit shows. The Stripe
+    customer id stays on the server — the page never needs it."""
     return {
         "id": str(u.id),
         "email": u.email,
@@ -55,14 +79,83 @@ def _serialize_user(u: User) -> dict:
         "role": u.role.value,
         "is_active": u.is_active,
         "created_at": u.created_at.isoformat() if u.created_at else None,
-        "stripe_customer_id": u.stripe_customer_id,
-        # PR-D: non-NULL on a tax-retained (paid-path-deleted) account —
-        # the row is kept for the 10-year HGB §257 / AO §147 record, not an
-        # admin deactivation. Surfaced so the cockpit can tell the two
-        # apart. (Refusing admin actions on these rows is a tracked
-        # follow-up — see docs/gdpr-account-deletion-design.md § 5.B.)
-        "deleted_at": u.deleted_at.isoformat() if u.deleted_at else None,
     }
+
+
+async def _changeable_user(db: AsyncSession, user_id: str, admin: User) -> User:
+    """The account an admin change targets: 400 for a malformed id, 404 when
+    there is none, 409 when it was deleted and is only kept for the tax
+    records (docs/gdpr-account-deletion-design.md § 5.B). Reactivating or
+    promoting such a row would bring a deleted account back. The cockpit
+    lists no such account, so a refusal means a direct API call or a
+    deletion at the same moment: it is logged."""
+    try:
+        uid = uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user id.")
+
+    # Locked until the change commits (Postgres; SQLite has no row locks): an
+    # account deletion running at the same moment cannot set deleted_at
+    # between this check and the write. FOR NO KEY UPDATE, which still keeps
+    # out every other change and the deletion: the audit entries are written
+    # before the commit, from a session of their own (_record_change), and
+    # the one naming this account checks the row with FOR KEY SHARE, which
+    # FOR UPDATE would make wait for this very commit. Read afresh: the
+    # sign-in put the admin's own row in this session, and a plain select
+    # would hand back that copy, blind to a deletion committed since.
+    user = (
+        await db.execute(
+            select(User)
+            .where(User.id == uid)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if user.deleted_at is not None:
+        logger.warning("cockpit.refused_deleted_account admin=%s target=%s", admin.id, user.id)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account was deleted and is kept only for the tax records; "
+            "it cannot be changed.",
+        )
+    return user
+
+
+def _changes(user: User, wanted: dict[str, str | bool]) -> _Changes:
+    """The fields of ``_AUDITED_FIELDS`` that ``wanted`` changes on ``user``,
+    each ``from`` its value ``to`` the new one, spelt as in the user list
+    (``_serialize_user``)."""
+    current = _serialize_user(user)
+    return {
+        field: {"from": current[field], "to": value}
+        for field, value in wanted.items()
+        if field in _AUDITED_FIELDS and current[field] != value
+    }
+
+
+async def _record_change(event_type: str, admin: User, user: User, changes: _Changes) -> None:
+    """Write the audit entries for an admin change, before it commits.
+
+    Two entries, because a payload is hashed and can never be erased: the
+    first names the changed account, the second the admin, each only by
+    ``actor_user_id``, which is outside the hash and cleared when that
+    account is hard-deleted; an account kept for the tax records stays
+    named (app/core/audit.py). The second holds the change and names the
+    first by its hash. Under AUDIT_FAIL_CLOSED a failed write raises here,
+    a 500, and the change is never committed.
+
+    A first entry that no second one names means the second write failed:
+    the change was made only without AUDIT_FAIL_CLOSED. A commit that fails
+    after both leaves them standing for a change that was not made.
+    """
+    target_entry = await audit_record(_TARGET_EVENT, actor_user_id=user.id)
+    await audit_record(
+        event_type,
+        actor_user_id=admin.id,
+        payload={"changes": changes, "target_entry": target_entry},
+    )
 
 
 def _bucket_expr(db: AsyncSession, col, bucket: str):
@@ -111,11 +204,11 @@ async def cockpit_stats(
     async def scalar_count(stmt: Select) -> int:
         return (await db.execute(stmt)).scalar() or 0
 
-    users_total = await scalar_count(select(func.count()).select_from(User))
+    users_total = await scalar_count(select(func.count()).select_from(User).where(_LIVE_ACCOUNT))
 
     # Per-tier breakdown (one row per tier, zero-filled for missing tiers).
     tier_rows = (
-        await db.execute(select(User.tier, func.count()).select_from(User).group_by(User.tier))
+        await db.execute(select(User.tier, func.count()).where(_LIVE_ACCOUNT).group_by(User.tier))
     ).all()
     by_tier = {t.value: 0 for t in TierEnum}
     for tier_val, cnt in tier_rows:
@@ -123,7 +216,7 @@ async def cockpit_stats(
         by_tier[key] = cnt
 
     role_rows = (
-        await db.execute(select(User.role, func.count()).select_from(User).group_by(User.role))
+        await db.execute(select(User.role, func.count()).where(_LIVE_ACCOUNT).group_by(User.role))
     ).all()
     by_role = {r.value: 0 for r in RoleEnum}
     for role_val, cnt in role_rows:
@@ -131,7 +224,7 @@ async def cockpit_stats(
         by_role[key] = cnt
 
     signups_7d = await scalar_count(
-        select(func.count()).select_from(User).where(User.created_at >= since_7d)
+        select(func.count()).select_from(User).where(_LIVE_ACCOUNT, User.created_at >= since_7d)
     )
 
     active_24h = await scalar_count(
@@ -168,11 +261,13 @@ async def cockpit_stats(
 @limiter.limit("30/minute")
 async def cockpit_users(
     request: Request,
-    q: str | None = Query(None, description="Case-insensitive email substring."),
+    q: str | None = Query(
+        None, max_length=_MAX_SEARCH_LENGTH, description="Case-insensitive email substring."
+    ),
     tier: TierEnum | None = Query(None),
     role: RoleEnum | None = Query(None),
     is_active: bool | None = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=_MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["created_at", "email", "tier"] = Query("created_at"),
     _admin: User = Depends(require_admin),
@@ -180,7 +275,7 @@ async def cockpit_users(
 ):
     db = _db_required(db)
 
-    conds = []
+    conds = [_LIVE_ACCOUNT]
     if q:
         conds.append(User.email.ilike(f"%{q}%"))
     if tier is not None:
@@ -190,15 +285,7 @@ async def cockpit_users(
     if is_active is not None:
         conds.append(User.is_active.is_(is_active))
 
-    base = select(User)
-    if conds:
-        base = base.where(and_(*conds))
-
-    total = (
-        await db.execute(
-            select(func.count()).select_from(User).where(and_(*conds) if conds else True)
-        )
-    ).scalar() or 0
+    total = (await db.execute(select(func.count()).select_from(User).where(*conds))).scalar() or 0
 
     sort_col = {
         "created_at": User.created_at,
@@ -207,7 +294,7 @@ async def cockpit_users(
     }[sort]
     order = sort_col.desc() if sort == "created_at" else sort_col.asc()
 
-    stmt = base.order_by(order).offset((page - 1) * limit).limit(limit)
+    stmt = select(User).where(*conds).order_by(order).offset((page - 1) * limit).limit(limit)
     users = (await db.execute(stmt)).scalars().all()
 
     return {
@@ -228,14 +315,7 @@ async def cockpit_patch_user(
     db: AsyncSession | None = Depends(get_db),
 ):
     db = _db_required(db)
-    try:
-        uid = uuid.UUID(user_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user id.")
-
-    user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    user = await _changeable_user(db, user_id, admin)
 
     # Guard: an admin cannot demote themselves or deactivate themselves in this flow
     # (would lock the account out of the cockpit). Promotion CLI remains the recovery path.
@@ -251,6 +331,9 @@ async def cockpit_patch_user(
                 detail="Cannot deactivate your own account from the cockpit.",
             )
 
+    changes = _changes(user, body.model_dump(mode="json", exclude_none=True))
+    if changes:
+        await _record_change("cockpit.user.updated", admin, user, changes)
     if body.tier is not None:
         user.tier = body.tier
     if body.is_active is not None:
@@ -260,12 +343,7 @@ async def cockpit_patch_user(
 
     await db.commit()
     await db.refresh(user)
-    logger.info(
-        "cockpit.patch_user admin=%s target=%s changes=%s",
-        admin.id,
-        user.id,
-        body.model_dump(exclude_none=True),
-    )
+    logger.info("cockpit.patch_user admin=%s target=%s changes=%s", admin.id, user.id, changes)
     return _serialize_user(user)
 
 
@@ -278,21 +356,16 @@ async def cockpit_soft_delete_user(
     db: AsyncSession | None = Depends(get_db),
 ):
     db = _db_required(db)
-    try:
-        uid = uuid.UUID(user_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid user id.")
-
-    if uid == admin.id:
+    user = await _changeable_user(db, user_id, admin)
+    if user.id == admin.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot soft-delete your own account.",
         )
 
-    user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
-
+    changes = _changes(user, {"is_active": False})
+    if changes:
+        await _record_change("cockpit.user.deactivated", admin, user, changes)
     user.is_active = False
     await db.commit()
     logger.info("cockpit.soft_delete admin=%s target=%s", admin.id, user.id)
@@ -325,7 +398,7 @@ async def cockpit_timeseries(
         bucket_col = _bucket_expr(db, col, bucket).label("t")
         stmt = (
             select(bucket_col, func.count().label("v"))
-            .where(and_(col >= date_from, col <= date_to))
+            .where(_LIVE_ACCOUNT, col >= date_from, col <= date_to)
             .group_by(bucket_col)
             .order_by(bucket_col.asc())
         )
@@ -349,7 +422,7 @@ async def cockpit_timeseries(
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported metric.")
 
 
-# ── S10-lite: usage-summary aggregations from daily_metrics ──────────────────
+# ── Usage summary: aggregations from daily_metrics ────────────────────────────
 
 
 @router.get("/usage-summary")

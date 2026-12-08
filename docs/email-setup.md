@@ -15,9 +15,9 @@ needs none of this. If you don't run the user-account features, leave the
 
 | Feature | Endpoint | What email carries |
 |---|---|---|
-| Email verification | `POST /api/v1/auth/register` and `POST /api/v1/auth/resend-verification` | One-time link binding the verify-token to the user's email-at-issuance. **7-day TTL.** |
-| Password reset | `POST /api/v1/auth/forgot-password` | Single-use reset link. **30-minute TTL**, invalidated by the next password change (hash-version pin). |
-| Account-deletion confirmation | `DELETE /api/v1/auth/account` | Post-commit notification with the user-facing support contact. |
+| Email verification | `POST /api/v1/auth/register` and `POST /api/v1/auth/resend-verification` | One-time link binding the verify-token to the user's email-at-issuance. **7-day TTL.** A signed-in user can ask for a new one at most 3 times a minute and 5 times a day, counted per account; a request that fails because the mail server did not take the mail counts too. Each address also gets at most 10 emails with an account link in 24 hours — verification and password-reset emails together, counted from the first; see [Account emails per address](./api-reference.md#account-emails-per-address). |
+| Password reset | `POST /api/v1/auth/forgot-password` | Single-use reset link. **30-minute TTL**, invalidated by the next password change (hash-version pin). Counts toward the address's 10 account emails a day; past them the endpoint still answers `200` but sends nothing. |
+| Account-deletion confirmation | `DELETE /api/v1/auth/account` | Post-commit notification with the user-facing support contact. Always sent; it does not count toward the 10 account emails a day. |
 | Dunning / payment-failed | Stripe `invoice.payment_failed` webhook | "Update your card" notice, sent once per dunning cycle while Stripe retries the charge. |
 | Cancellation confirmation | `POST /api/v1/billing/cancellation` | The § 312k BGB confirmation of an online cancellation — what was declared, when it arrived, and when the contract is to end — sent at once: to the account's own address when the entered one belongs to an account, otherwise to the address entered, then without repeating a free-text reason. Cancellations that need manual handling, and any confirmation that could not be sent, also go to the operator inbox (`CONTACT_FORM_RECIPIENT_EMAIL`, else `SMTP_REPLY_TO`, else `SMTP_FROM_EMAIL`). |
 | Billing receipts | Stripe Customer Portal | Stripe sends these directly via the customer portal — FileMorph itself only sends the transactional mail above. |
@@ -42,7 +42,8 @@ status regardless, and the outbound send is silently skipped:
   without sending — no exception reaches the route, so there is no
   error status to surface. `/forgot-password` is deliberately
   enumeration-safe: it always returns the same generic response whether
-  the address exists, the user is inactive, or the email was skipped,
+  the address exists, the user is inactive, the email was skipped, or the
+  address has had its 10 account emails for the day,
   so the response alone never tells a caller which case occurred — check
   the application log to see what actually happened. The reset email
   itself is sent after the response.
@@ -207,6 +208,10 @@ arrives, check:
    problem, aiosmtplib's text naming host and port; the server's reply
    text is left out because it can quote the recipient, so the provider's
    delivery log has the full reason. The HTTP response stays generic).
+   If none of the three shows but `mail budget: the address has had its
+   emails for today (domain=…), none sent` (INFO) does, the address has had
+   its 10 account emails in 24 hours: test with another address, or restart
+   the app, which starts the count afresh.
 2. **DNS / SPF / DKIM / DMARC** — for ESPs and mailbox providers, the
    sending domain must have valid SPF and DKIM records pointing at the
    provider, plus a DMARC policy. Without alignment, Gmail and Outlook

@@ -473,6 +473,17 @@ def test_text_input_value_pre_filled(env: Environment) -> None:
     assert inp["value"] == "alice@example.com"
 
 
+def test_text_input_maxlength_only_when_set(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/text_input.html" as ti %}'
+        "{{ ti.text_input('q', maxlength=254) }}{{ ti.text_input('email') }}",
+    )
+    capped, plain = soup.find_all("input")
+    assert capped["maxlength"] == "254"
+    assert not plain.has_attr("maxlength")
+
+
 # ── select ─────────────────────────────────────────────────────────────────────
 
 

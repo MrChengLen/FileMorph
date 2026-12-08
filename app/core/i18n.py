@@ -608,10 +608,10 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         "revoke": _("Revoke"),
         "revokeConfirm": _("Revoke this API key? This cannot be undone."),
         # cockpit.js / cockpit-metrics.js — admin tool
-        "deleteFailed": _("Delete failed."),
+        "deactivateFailed": _("Could not deactivate — please try again."),
         "noConversionsYet": _("No conversions yet."),
         "noJobsToday": _("No conversion or compression jobs today yet."),
-        "saveFailed": _("Save failed."),
+        "saveFailed": _("Could not save — please try again."),
         "softDeleteConfirm": _("Soft-delete this user (sets is_active=false)?"),
         # forgot-password.js / login.js / register.js — auth flows
         "createAccount": _("Create Account"),

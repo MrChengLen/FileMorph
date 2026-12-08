@@ -751,6 +751,18 @@ networks:
 
 Your application calls FileMorph at `http://filemorph:8000` (Docker service name).
 
+**Rate limits on an internal IPv6 network:** FileMorph counts an IPv6
+client per /64 network, the block one internet connection usually gets
+(see [Rate Limiting](./api-reference.md#rate-limiting)). On an internal
+network one /64 often spans a whole office segment, so its devices share
+one budget, as they would behind one IPv4 address. That includes the cap
+on simultaneous conversions for everyone who is not signed in; signed-in
+users count per account there (see *Capacity tuning* below). If that is
+too tight, let people reach the instance over IPv4, where each device
+keeps its own address, or raise the limits: the per-minute ones in the
+route decorators (`@limiter.limit(...)` in `app/api/routes/*.py`), the
+simultaneous conversions per tier in `app/core/quotas.py`.
+
 ---
 
 ## Monitoring & metrics
@@ -1063,7 +1075,8 @@ defaults are sized for a 4 GB host:
 | `MEDIA_SUBPROCESS_TIMEOUT_SECONDS` | `85` | Time limit for the audio and video work of one request (video/audio convert + video compress); the files of a batch share it, and a file that runs out of time gets a `400` that names the next step. 85 s keeps the answer within the 100 s a CDN like Cloudflare waits; without one in front, raise it if you regularly convert long or HD footage. Video → GIF stops after 85 s for all its steps, or after this value if it is lower. If you raise it past ten minutes, raise `TEMP_SWEEP_MAX_AGE_MINUTES` (default `10`) above it too: the sweep removes any temp dir older than that, a running request's included. |
 
 Per-actor limits (per user for authenticated callers, per client IP
-for everyone else) are tier-bound and not env-tunable: anonymous and
+for everyone else, an IPv6 client per /64 network) are tier-bound and
+not env-tunable: anonymous and
 free get 1 concurrent request, Pro 3, Business 6, Enterprise 10.
 `API_KEYS_FILE_TIER` only picks the tier your key-file keys run on
 (on `/ai/redact/*` they stay anonymous); elsewhere, once lifted above
@@ -1160,9 +1173,9 @@ when the Cloud Edition is on (Postgres + SMTP configured):
 
 | Endpoint | Purpose | Notes |
 |---|---|---|
-| `POST /api/v1/auth/register` | Sign up | Fires a verification email best-effort; SMTP failure does not block registration. |
+| `POST /api/v1/auth/register` | Sign up | Fires a verification email best-effort; SMTP failure does not block registration. `429` once the address has had its 10 account emails for the day (verification and password reset together). |
 | `POST /api/v1/auth/verify-email` | Mark `users.email_verified_at` | Token bound to email-at-issuance (`eat` claim, 7-day TTL). Email rotation silently invalidates stale links. |
-| `POST /api/v1/auth/resend-verification` | New verify link | Auth-required (no spam vector). 200 no-op when already verified (`email_verified: true`). 503 when the mail did not go out (no SMTP, delivery failed). The dashboard offers it only when `SMTP_HOST` is set. |
+| `POST /api/v1/auth/resend-verification` | New verify link | Auth-required and limited per account (3 a minute, 5 a day) and per address (10 account emails a day, shared with sign-up and password reset). 200 no-op when already verified (`email_verified: true`). 503 when the mail did not go out (no SMTP, delivery failed). The dashboard offers it only when `SMTP_HOST` is set. |
 | `DELETE /api/v1/auth/account` | Self-service delete | Three-field re-confirmation; last-active-admin guard returns 409. Free / never-paid accounts hard-delete; accounts that have touched Stripe cancel any active subscription first, then keep a restricted record (email, Stripe customer id, tier, created-at only) for the HGB §257 / AO §147 ten-year tax-retention window. Confirmation email sent post-commit. |
 
 All four endpoints write `auth.*` events to the audit-log hash
@@ -1187,10 +1200,12 @@ docker compose exec filemorph python scripts/promote_admin.py you@example.com
 ```
 
 It looks the user up by email and sets `role=admin`; running it again
-on an already-promoted address is a no-op. This is also the recovery
-path if the last admin was demoted — there is no other way back into
-the cockpit. It only sets the role: it does not reactivate a
-deactivated account. Requires `DATABASE_URL` (Cloud Edition).
+on an already-promoted address is a no-op. A deleted account kept for
+the tax records is never promoted; if the address was registered
+again, the new account is. This is also the recovery path if the last
+admin was demoted — there is no other way back into the cockpit. It
+only sets the role: it does not reactivate a deactivated account.
+Requires `DATABASE_URL` (Cloud Edition).
 
 ### Updating
 

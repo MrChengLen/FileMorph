@@ -323,6 +323,8 @@ class AuditEvent(Base):
     # address, a password-reset request, an online cancellation — the
     # account the route's own lookup matched. For those the request may have
     # come from anyone, so filter by event_type before reading it as "who".
+    # An admin change in the cockpit is two entries: ``cockpit.user.target``
+    # names the changed account, the entry with the change the admin.
     # Nulled by the database when the user is deleted (see the class
     # docstring). A ``User.audit_events`` relationship would need
     # ``passive_deletes="all"``: otherwise the ORM nulls the rows itself

@@ -305,6 +305,23 @@ async def test_fail_closed_re_raises_db_failure(audit_session, monkeypatch):
         monkeypatch.setattr(audit_module, "_compute_hash_v2", original)
 
 
+@pytest.mark.asyncio
+async def test_record_event_returns_the_hash_of_what_it_wrote(audit_session, monkeypatch):
+    """A later entry can name this one by its hash (the cockpit does); a
+    write that did not happen returns None."""
+    written = await record_event("test.event", payload={"x": 1}, db=audit_session)
+    row = (await audit_session.execute(select(AuditEvent))).scalar_one()
+    assert written == row.record_hash
+
+    assert await record_event("UPPER CASE INVALID", db=audit_session) is None
+
+    def boom(*a, **kw):
+        raise RuntimeError("simulated insert failure")
+
+    monkeypatch.setattr(audit_module, "_compute_hash_v2", boom)
+    assert await record_event("test.event", db=audit_session) is None
+
+
 # ── 8. canonical JSON deterministic ──────────────────────────────────
 
 

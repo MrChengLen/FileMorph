@@ -23,11 +23,14 @@ These tests pin the boundary of every one of those budgets, confirm the
 un-throttled rather than merely forgotten, and check that
 docs/api-reference.md's table matches what the app actually enforces.
 
-Most budgets are per client IP (``get_remote_address``). Six account-scoped
-routes (API keys, billing, the email-language setting) use
+Most budgets are per client IP (``client_ip_key``, an IPv6 client per /64
+network — section 9). Seven account-scoped routes (API keys, billing, the
+email-language setting, a new verification email) use
 ``key_func=account_or_ip`` instead, so colleagues behind one office IP don't
 share a budget — a couple of tests below pin that two different signed-in
-users on the same ``TestClient`` (same IP) do NOT share one.
+users on the same ``TestClient`` (same IP) do NOT share one. The new
+verification email also has a daily cap; its test moves the limiter's clock
+instead of waiting a day.
 """
 
 from __future__ import annotations
@@ -37,18 +40,23 @@ import hashlib
 import logging
 import re
 import secrets
+import time
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
+from limits import RateLimitItem
+from limits.storage import MemoryStorage
+from limits.storage import memory as limits_memory
 from sqlalchemy import select
 
 from app.api.routes import billing as billing_module
 from app.api.routes.keys import MAX_ACTIVE_KEYS
 from app.core import audit as audit_module
+from app.core import email as email_mod
 from app.core.auth import hash_password
 from app.core.config import settings
 from app.core.rate_limit import account_or_ip, limiter
@@ -69,7 +77,10 @@ N_PER_ROUTE = {
     "checkout": 5,  # POST /api/v1/billing/checkout/{tier} (account)
     "portal": 5,  # POST /api/v1/billing/portal (account)
     "set_language": 10,  # PUT /api/v1/auth/account/language (account)
+    "resend_verification": 3,  # POST /api/v1/auth/resend-verification (account)
 }
+# ...which also has a daily cap, the only one so far.
+RESEND_VERIFICATION_PER_DAY = 5
 
 
 @pytest.fixture
@@ -402,6 +413,114 @@ def test_create_key_rate_limit_is_per_account_not_per_ip(client, rate_limiter_en
     assert res.status_code == 201, f"user B: {res.text}"
 
 
+# ── A new verification email: per account, and five a day ────────────────────
+
+_RESEND = "/api/v1/auth/resend-verification"
+_REAL_TIME = time.time
+
+
+@pytest.fixture
+def mail_sent(monkeypatch, email_on):
+    """A server with SMTP whose mails are captured: none leaves the process."""
+    mock = AsyncMock()
+    monkeypatch.setattr(email_mod, "send_email", mock)
+    return mock
+
+
+class _LimiterClock:
+    """Stands in for the ``time`` module inside limits' memory storage, where
+    the limiter reads the clock: moving it ends a window without waiting for
+    it, while tokens and everything else keep the real time."""
+
+    def __init__(self) -> None:
+        self.offset = 0.0
+
+    def time(self) -> float:
+        return _REAL_TIME() + self.offset
+
+    def advance(self, seconds: float) -> None:
+        self.offset += seconds
+
+
+@pytest.fixture
+def limiter_clock(monkeypatch) -> _LimiterClock:
+    assert isinstance(limiter._storage, MemoryStorage), "the clock only moves memory storage"
+    clock = _LimiterClock()
+    monkeypatch.setattr(limits_memory, "time", clock)
+    return clock
+
+
+def test_resend_verification_limit_is_per_account_not_per_ip(
+    client, rate_limiter_enabled, mail_sent
+):
+    """A colleague behind the same IP still gets a mail after the first
+    account used up its minute."""
+    n = N_PER_ROUTE["resend_verification"]
+    user_a = asyncio.run(_insert_user(email=f"rl-resend-a-{uuid4().hex}@example.com"))
+    user_b = asyncio.run(_insert_user(email=f"rl-resend-b-{uuid4().hex}@example.com"))
+    headers_a = _bearer_headers(user_a)
+
+    for i in range(n):
+        res = client.post(_RESEND, headers=headers_a)
+        assert res.status_code == 200, f"user A request {i + 1}/{n}: {res.text}"
+    res = client.post(_RESEND, headers=headers_a)
+    assert res.status_code == 429, f"user A request {n + 1} expected 429, got {res.status_code}"
+
+    # Same IP (same TestClient), different account: budget untouched.
+    res = client.post(_RESEND, headers=_bearer_headers(user_b))
+    assert res.status_code == 200, f"user B: {res.text}"
+    assert mail_sent.await_count == n + 1
+
+
+def test_resend_verification_limit_follows_the_account_to_another_ip(
+    client, rate_limiter_enabled, mail_sent
+):
+    """A new IP is no new budget: the same account is still refused there."""
+    n = N_PER_ROUTE["resend_verification"]
+    user = asyncio.run(_insert_user(email=f"rl-resend-ip-{uuid4().hex}@example.com"))
+    headers = _bearer_headers(user)
+
+    for i in range(n):
+        res = client.post(_RESEND, headers=headers)
+        assert res.status_code == 200, f"request {i + 1}/{n}: {res.text}"
+    # No `with`: the app is already started by `client`.
+    other_ip = TestClient(app, client=("203.0.113.7", 50000))
+    try:
+        res = other_ip.post(_RESEND, headers=headers)
+    finally:
+        other_ip.close()
+    assert res.status_code == 429, f"other IP: expected 429, got {res.status_code}: {res.text}"
+    assert mail_sent.await_count == n
+
+
+def test_resend_verification_is_capped_per_day(
+    client, rate_limiter_enabled, mail_sent, limiter_clock
+):
+    """Five mails a day per account, however they are spread over the day; a
+    click the minute limit refuses does not count toward the five."""
+    burst = N_PER_ROUTE["resend_verification"]
+    per_day = RESEND_VERIFICATION_PER_DAY
+    user = asyncio.run(_insert_user(email=f"rl-resend-day-{uuid4().hex}@example.com"))
+    headers = _bearer_headers(user)
+
+    # A burst first: the minute limit refuses the click after it.
+    codes = [client.post(_RESEND, headers=headers).status_code for _ in range(burst + 1)]
+    assert codes == [200] * burst + [429], codes
+
+    # Later that day: the rest of the five, then the day refuses.
+    limiter_clock.advance(61)
+    responses = [client.post(_RESEND, headers=headers) for _ in range(per_day - burst + 1)]
+    codes = [res.status_code for res in responses]
+    assert codes == [200] * (per_day - burst) + [429], codes
+    assert "per 1 day" in responses[-1].json()["error"], responses[-1].text
+    assert mail_sent.await_count == per_day
+
+    # A day after the first mail: one more goes out.
+    limiter_clock.advance(24 * 60 * 60)
+    res = client.post(_RESEND, headers=headers)
+    assert res.status_code == 200, res.text
+
+
 # ══ 2. Exempt routes stay unthrottled even with the limiter ON ═══════════════
 
 
@@ -450,7 +569,7 @@ def test_slowapi_warning_never_logs_the_client_identifier(client, rate_limiter_e
     ``logging.getLogger("slowapi").setLevel(logging.ERROR)``.
 
     Tripped on both an IP-keyed route (``GET /api/v1/health``, plain
-    ``get_remote_address``) and an account-keyed one (``POST /keys``,
+    ``client_ip_key``) and an account-keyed one (``POST /keys``,
     ``account_or_ip``) — checking only the account-keyed route would make
     this vacuous, since its key is ``"user:<uuid>"`` and never contains an
     IP like "testclient" regardless of whether the level filter works.
@@ -656,12 +775,22 @@ def _parse_rate_limit_table(markdown: str) -> dict[tuple[str, str], tuple[str, s
     return mapping
 
 
+def _limit_text(item: RateLimitItem) -> str:
+    """One limit as the docs table writes it: "5 / day", or "5 / 24 hours"
+    for a window several units long."""
+    unit = item.GRANULARITY.name
+    if item.multiples == 1:
+        return f"{item.amount} / {unit}"
+    return f"{item.amount} / {item.multiples} {unit}s"
+
+
 def _app_rate_limit_map() -> dict[tuple[str, str], tuple[str, str]]:
     """Mirror of `_parse_rate_limit_table`, built from the live app: the
     (limit, counted-per) pair each /api/ route (HEAD ignored) is expected to
-    carry in the docs. "Counted per" is derived from the actual key_func on
-    the route's limit, so a route quietly switched between IP/account keying
-    without a matching docs edit fails here."""
+    carry in the docs. A route with several limits ("3/minute;5/day") lists
+    them all, in order: "3 / minute, 5 / day". "Counted per" is derived from
+    the actual key_func on the route's limits, so a route quietly switched
+    between IP/account keying without a matching docs edit fails here."""
     mapping: dict[tuple[str, str], tuple[str, str]] = {}
     for route_context in _iter_api_route_contexts():
         path = route_context.path
@@ -670,10 +799,12 @@ def _app_rate_limit_map() -> dict[tuple[str, str], tuple[str, str]]:
         if path == _METRICS_PATH or name in limiter._exempt_routes:
             value = ("not limited", _NOT_LIMITED_COUNTED_PER)
         elif name in limiter._route_limits:
-            route_limit = limiter._route_limits[name][0]
-            lim = route_limit.limit
-            counted_per = "account" if route_limit.key_func is account_or_ip else "IP"
-            value = (f"{lim.amount} / {lim.GRANULARITY.name}", counted_per)
+            route_limits = limiter._route_limits[name]
+            key_funcs = {route_limit.key_func for route_limit in route_limits}
+            assert len(key_funcs) == 1, f"{path}: one 'Counted per' cell, limits with two keys"
+            counted_per = "account" if key_funcs == {account_or_ip} else "IP"
+            limits_cell = ", ".join(_limit_text(rl.limit) for rl in route_limits)
+            value = (limits_cell, counted_per)
         else:
             pytest.fail(f"{path} ({name}) is neither limited nor exempt (see test 7)")
         for method in route_context.methods or ():
@@ -717,3 +848,44 @@ def test_docs_rate_limit_table_matches_app():
         assert (method, path) in app_map, (
             f"{method} {path} is documented in docs/api-reference.md but no such route exists"
         )
+
+
+# ══ 9. IPv6: one budget per /64 ═══════════════════════════════════════════════
+
+# An IPv6 connection usually gets a whole /64 and can switch between its
+# addresses at will, so ``client_ip_key`` counts an IPv6 client per /64.
+# RFC 3849 documentation addresses.
+_IPV6_FIRST = "2001:db8:1:2::1"
+_IPV6_SAME_64 = "2001:db8:1:2::ffff"
+_IPV6_OTHER_64 = "2001:db8:1:3::1"
+_WRONG_LOGIN = {"email": "rl-nobody@example.com", "password": "not-the-password-1"}
+
+
+def _client_at(host: str) -> TestClient:
+    """A TestClient whose requests arrive from ``host``."""
+    return TestClient(app, client=(host, 50000))
+
+
+def _logins_from(host: str, n: int) -> list[int]:
+    with _client_at(host) as c:
+        return [c.post("/api/v1/auth/login", json=_WRONG_LOGIN).status_code for _ in range(n)]
+
+
+def _wrong_keys_from(host: str, sample_jpg: Path, n: int) -> list[int]:
+    with _client_at(host) as c:
+        return [_convert_png(c, sample_jpg, _WRONG_KEY_HEADERS).status_code for _ in range(n)]
+
+
+def test_login_budget_is_shared_within_one_ipv6_64(rate_limiter_enabled):
+    """5 logins a minute per client: an address from the same /64 carries
+    on with the count, an address from another /64 starts its own."""
+    assert _logins_from(_IPV6_FIRST, 3) == [401] * 3
+    assert _logins_from(_IPV6_SAME_64, 3) == [401, 401, 429]
+    assert _logins_from(_IPV6_OTHER_64, 1) == [401]
+
+
+def test_failed_api_key_budget_is_shared_within_one_ipv6_64(sample_jpg, rate_limiter_enabled):
+    """30 wrong API keys a minute per client, counted the same way."""
+    assert _wrong_keys_from(_IPV6_FIRST, sample_jpg, 30) == [401] * 30
+    assert _wrong_keys_from(_IPV6_SAME_64, sample_jpg, 1) == [429]
+    assert _wrong_keys_from(_IPV6_OTHER_64, sample_jpg, 1) == [401]
