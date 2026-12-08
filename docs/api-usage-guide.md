@@ -757,7 +757,10 @@ only resets at 00:00 UTC on the 1st of next month, so its
 `Retry-After` is too long to sleep through: the example gives up once
 a wait exceeds `max_wait`. Other `5xx` back off exponentially. The
 `429` for too many rejected API keys also sends `Retry-After`, but
-waiting only turns it back into a `401` — check the key instead.
+waiting only turns it back into a `401` — check the key instead. The
+`429` of the per-address email budget (registering, a new verification
+email) has no `Retry-After` and lasts up to a day, not a minute (see
+[Account emails per address](./api-reference.md#account-emails-per-address)).
 
 ### Magic-byte filter
 
