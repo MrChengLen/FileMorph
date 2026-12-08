@@ -823,8 +823,8 @@ function hideConversionWarnings() {
 //   X-FileMorph-Batch-Failed         — files that errored
 //   X-FileMorph-Batch-Failure-Codes  — semicolon-joined "<name>|<code>"
 //                                      entries, every field URL-encoded,
-//                                      with "|<values>" where the reason
-//                                      names numbers ("max_size_mb=20");
+//                                      with "|<values>" where its code
+//                                      carries numbers ("max_size_mb=20");
 //                                      absent on all-success runs
 //   X-FileMorph-Batch-Notes          — the same for files with notes
 //                                      ("<name>|resized=2400x1600",

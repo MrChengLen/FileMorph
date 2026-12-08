@@ -41,7 +41,7 @@ supports (``IMAGE_INPUT_FORMATS``), and reads the pixels instead of mapping
 the file into memory — an uncompressed picture half a row at a time at least
 (``read_in_rows``). A file none of them recognises becomes an
 ``InvalidInputError`` with a fixed message, which the routes answer with
-HTTP 400 and ``X-FileMorph-Error-Code: invalid_input``; so does an icon
+HTTP 400 and ``X-FileMorph-Error-Code: image_unreadable``; so does an icon
 whose BMP picture is wider than an icon can be.
 
 Pillow reads EPS by running Ghostscript, an external PostScript

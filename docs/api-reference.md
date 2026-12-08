@@ -631,7 +631,8 @@ returns the `422` JSON body instead, without these headers.
 
 `X-FileMorph-Batch-Failure-Codes` lists the same files with the
 [code](#error-codes) of each failure instead of its text, as
-`<name>|<code>` or, when the text names numbers, `<name>|<code>|<values>`
+`<name>|<code>` or, for a code that carries numbers (see
+[Error codes](#error-codes)), `<name>|<code>|<values>`
 — the values form-encoded, then percent-encoded like every field, for
 example `big.jpg|input_too_large|max_size_mb%3D20`. A client can word each
 failure in its own language from it; the web UI does. It comes before
@@ -693,11 +694,13 @@ can branch on (the `detail` text may change):
 
 The redaction endpoints add codes of their own, listed under
 [AI operations](#ai-operations--pii-redaction-enterprise-edition-add-on).
-A refusal whose `detail` names a number carries it in the JSON body too, next
-to `detail`: `max_size_mb` (`input_too_large`, `request_too_large`) and
-`seconds` (`media_too_long`, `media_out_of_time`), so a client can word the
-refusal itself. In a batch each failed file has its code and these numbers as
-`error_code` and `error_values` (see [Batch headers](#batch-headers)).
+These refusals carry the number their `detail` names in the JSON body too,
+next to `detail`, so a client can word the refusal itself: `max_size_mb`
+(`input_too_large`, `request_too_large`) and `seconds` (`media_too_long`,
+`media_out_of_time`). Other refusals, such as `output_cap_exceeded`, name
+their numbers only in `detail`. In a batch each failed file has its code and
+these numbers as `error_code` and `error_values` (see
+[Batch headers](#batch-headers)).
 Errors without the header — for example validation errors (`422`), rate
 limits (`429`), the catch-all `500` `"Internal server error."` and the PDF
 tools' `500`s — are identified by status and `detail`.

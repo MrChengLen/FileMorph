@@ -19,9 +19,11 @@ never the server's English detail.
   `unsupported_format`, and `/compress` `unsupported_format`. These problems
   were `invalid_input` before, or had no code; a client that branches on
   `invalid_input` should check the new codes.
-- A refusal whose text names a number carries it in the JSON body as well:
-  `max_size_mb` for `input_too_large`, `seconds` for `media_too_long` and
-  `media_out_of_time`. A size refusal now names the limit on every tool page.
+- `input_too_large`, `media_too_long` and `media_out_of_time` carry the
+  number their text names in the JSON body as well (`max_size_mb`,
+  `seconds`), as `request_too_large` already did; other refusals name their
+  numbers only in `detail`. A size refusal now names the limit on every tool
+  page.
 - The batch routes give each failed file its code and numbers as
   `error_code` and `error_values` in `manifest.json` and the `422` body, and
   list them in the new header `X-FileMorph-Batch-Failure-Codes`, which comes

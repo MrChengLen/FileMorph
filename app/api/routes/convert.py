@@ -217,7 +217,7 @@ async def _do_convert(
             # user what to change, where the generic 500 was a dead end. Its
             # code goes along (an encrypted PDF the code it has on the PDF
             # routes, a video too long for a GIF its own), and the numbers its
-            # message names into the body: the page words it in its language.
+            # code carries into the body: the page words it in its language.
             code = getattr(exc, "error_code", "invalid_input")
             logger.info(
                 "invalid input rejected: %s -> %s (%s)",

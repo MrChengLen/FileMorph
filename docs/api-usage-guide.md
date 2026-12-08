@@ -418,7 +418,7 @@ all-success ZIP a converted file may itself be called `manifest.json`
 (see [Duplicate filenames](#duplicate-filenames)). Every `200` batch
 response also carries `X-FileMorph-Batch-Total`,
 `X-FileMorph-Batch-Succeeded` and, when a file failed,
-`X-FileMorph-Batch-Failures` (format in
+`X-FileMorph-Batch-Failure-Codes` and `X-FileMorph-Batch-Failures` (format in
 [`api-reference.md`](api-reference.md#batch-headers)).
 
 ### Python — handle all three shapes
@@ -493,9 +493,9 @@ file's name, `notes` lists a file's
 [target-size notes](api-reference.md#target-size-notes) (`/compress/batch`
 only, e.g. `"resized=2400x1600"` or `"original=kept"`), `error_code` is a
 failed file's [error code](api-reference.md#error-codes) and `error_values`
-the numbers its `error_message` names (e.g. `{"max_size_mb": 20}`), for a
-client that words the failure itself, and the 422 body leaves out
-`size_out`:
+the numbers its `error_message` names, for the codes listed there as carrying
+them (e.g. `{"max_size_mb": 20}`; otherwise `{}`), for a client that words
+the failure itself, and the 422 body leaves out `size_out`:
 
 ```json
 {

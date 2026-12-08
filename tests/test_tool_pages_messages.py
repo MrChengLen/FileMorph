@@ -218,6 +218,9 @@ def test_a_size_refusal_names_the_limit():
         "errorText(fields[0], Object.fromEntries(new URLSearchParams(fields[1]",
     ):
         assert call in app_js, call
+    # errorText hands them on to the table's texts (the {seconds} of the media
+    # refusals too).
+    assert "i18nText(ERROR_TEXTS[code], '', values)" in app_js
     for script in ("pdf-tools.js", "redact.js"):
         assert re.search(r"t\('errorInputTooLarge', '[^']*', data\)", _js(script)), script
 
