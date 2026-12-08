@@ -8,16 +8,20 @@ back into run-on paragraphs:
 1. Every subsection has a heading of its own (h3) instead of a bold lead-in
    inside a paragraph: 2a–2i, the two providers in § 3a and account deletion
    in the privacy policy; redaction (§ 4) and the early expiry of the right
-   of withdrawal (§ 9) in the terms.
+   of withdrawal (§ 9) in the terms. The two redaction parts, heading and
+   text, show only while the redaction add-on is on.
 2. In the privacy policy, every "Legal basis:" and "Retention:" opens its
    own paragraph as a bold label, in both languages; none sits inside one.
-3. No paragraph runs longer than MAX_PARAGRAPH_CHARS.
+3. No paragraph runs longer than its page's cap in MAX_PARAGRAPH_CHARS.
 """
 
 from __future__ import annotations
 
 import pytest
 from bs4 import BeautifulSoup, Tag
+
+from app.core.config import settings
+from app.core.templates import templates
 
 
 def _main(client, path: str) -> Tag:
@@ -78,6 +82,40 @@ def test_every_subsection_has_its_own_heading(client, redact_enabled, path):
     assert [h for h in headings if h in expected] == expected
 
 
+# The heading and a sentence from the end of each redaction part: all of them
+# show with the add-on on, none with it off. The sentence catches an endif that
+# slips up into the part; the "on" case fails once a sentence is reworded, so
+# the list cannot go stale and check nothing.
+ADD_ON_TEXT = {
+    "/en/privacy": [
+        "2i. PII redaction (paid add-on)",
+        "Retention of redaction inputs and outputs: none.",
+    ],
+    "/de/privacy": [
+        "2i. PII-Schwärzung (kostenpflichtige Zusatzfunktion)",
+        "Aufbewahrung der Schwärzungs-Eingaben und -Ausgaben: keine.",
+    ],
+    "/en/terms": [
+        "Redaction — scope and no guarantee of anonymization",
+        "PDF input is intentionally not supported for redaction.",
+    ],
+    "/de/terms": [
+        "Schwärzung — Umfang und keine Garantie der Anonymisierung",
+        "PDF-Eingaben werden für die Schwärzung bewusst nicht unterstützt.",
+    ],
+}
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("path", list(ADD_ON_TEXT))
+def test_redaction_parts_need_the_add_on(client, monkeypatch, path, on):
+    # Switched on both surfaces, as in test_catalog: settings and template globals.
+    monkeypatch.setattr(settings, "ai_operations_enabled", on)
+    monkeypatch.setitem(templates.env.globals, "ai_operations_enabled", on)
+    shown = [t for t in ADD_ON_TEXT[path] if t in _text(_main(client, path))]
+    assert shown == (ADD_ON_TEXT[path] if on else [])
+
+
 LABELS = {"en": ("Legal basis:", "Retention:"), "de": ("Rechtsgrundlage:", "Speicherdauer:")}
 
 
@@ -96,12 +134,14 @@ def test_legal_basis_and_retention_open_their_paragraph(client, redact_enabled, 
         assert len(openers) == _text(main).count(label), label
 
 
-# Beyond this a paragraph reads as a wall of text on a phone; today's longest
-# (the objection box in the privacy policy) stays below it.
-MAX_PARAGRAPH_CHARS = 1000
+# A little above each page's longest paragraph today (privacy policy: the
+# objection box; terms: the redaction notice), so neither page slides back
+# towards long paragraphs. The old layout of both pages fails these caps.
+MAX_PARAGRAPH_CHARS = {"privacy": 800, "terms": 500}
 
 
 @pytest.mark.parametrize("path", list(SUBHEADINGS))
 def test_no_paragraph_is_a_wall_of_text(client, redact_enabled, path):
+    cap = MAX_PARAGRAPH_CHARS[path.rsplit("/", 1)[-1]]
     longest = max((_text(p) for p in _main(client, path).find_all("p")), key=len)
-    assert len(longest) <= MAX_PARAGRAPH_CHARS, longest[:80]
+    assert len(longest) <= cap, longest[:80]

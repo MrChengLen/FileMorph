@@ -14,7 +14,8 @@
    disclaimer is left, in the terms or in the imprint, and the terms say
    they are filemorph.io's.
 3. The German terms say "du" throughout, the AI-only paragraphs included,
-   and no English sentence leaks onto them.
+   and no template string of MIN_CHECKED_MSGID_CHARS or more characters
+   shows in English, headings included.
 """
 
 from __future__ import annotations
@@ -162,6 +163,11 @@ def test_imprint_points_to_the_terms_instead_of_a_disclaimer(client, locale):
     assert not stale, stale
 
 
+# Shorter strings can turn up inside German text by chance. The privacy test
+# uses the same limit, so the section headings are checked on both pages.
+MIN_CHECKED_MSGID_CHARS = 8
+
+
 def test_german_terms_say_du_and_have_no_english_fallback(client, redact_enabled):
     # With the redaction add-on on, so the AI-only paragraphs are rendered too.
     text = _text(_main(client, "/de/terms"))
@@ -169,5 +175,5 @@ def test_german_terms_say_du_and_have_no_english_fallback(client, redact_enabled
     assert not re.search(r"\b(Ihr|Ihre|Ihrer|Ihren|Ihrem|Ihnen)\b", text)
     with TEMPLATE.open("rb") as fh:
         msgids = [msg for _, _, msg, _ in babel_extract(fh, ["_"], [], {})]
-    leaked = [msg[:60] for msg in msgids if len(msg) > 40 and msg in text]
+    leaked = [msg[:60] for msg in msgids if len(msg) >= MIN_CHECKED_MSGID_CHARS and msg in text]
     assert not leaked, leaked

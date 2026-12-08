@@ -13,6 +13,9 @@ paragraphs and, where something is enumerated, a list:
   redaction notice in § 4 (shown where the add-on is on) and the early expiry
   of the right of withdrawal in § 9 have headings of their own.
 - Lists on both pages are in the colour of the text (they were a dimmer grey).
+- The heading of the objection box in § 5 of the privacy policy now has the
+  line height of the other subheadings, 24 instead of 26 px; its size (16 px),
+  weight and colour stay the same.
 
 The wording stays, apart from what the layout needs, the same in German and
 English: headings lose their closing colon (the redaction heading its full

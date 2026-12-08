@@ -16,8 +16,9 @@ Pins, in German (the authoritative text) and in English:
 5. The rest of Art. 13: a legal basis for processing uploaded files,
    contact by email, a fixed log retention, whether data must be given,
    and that no automated decisions are made.
-6. The German page addresses the reader as "du" throughout, and none of
-   the new English sentences leaks onto it (a fuzzy or missing
+6. The German page addresses the reader as "du" throughout, and no
+   template string of MIN_CHECKED_MSGID_CHARS or more characters shows
+   in English, headings and list items included (a fuzzy or missing
    translation falls back to English silently).
 7. The processor docs say what § 6 says — the pages load nothing from
    another domain — instead of "no third-party CDN", since every request
