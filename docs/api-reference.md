@@ -411,8 +411,9 @@ anywhere else viewers fall back to plain page numbers. The inserted file's
 bookmarks are not taken over, and a link on an inserted page whose destination
 name the PDF uses as well is dropped (it would lead into the PDF). Where the
 PDF keeps its destination names in a tree with `/Kids` at its root (pdfTeX
-does past 32 names), the inserted file's names are not taken over, and all
-named links on the inserted pages are dropped.
+does past six names), pypdf 7.2 and later take the inserted file's names over
+as well; with an older pypdf they are not taken over, and all named links on
+the inserted pages are dropped.
 
 **Authentication**: Optional — `X-API-Key` or `Authorization: Bearer`; without credentials the request runs on the anonymous tier (see [Authentication](#authentication))
 

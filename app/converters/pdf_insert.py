@@ -21,8 +21,9 @@ as i, ii, 1, 2) survive only when the pages go at the end — anywhere else
 every later label would be wrong, so viewers fall back to plain page numbers.
 The inserted file's bookmarks are not taken over, and a link on an inserted
 page to a destination name the PDF uses as well is dropped: it would lead
-into the PDF. Where the PDF's destination tree has /Kids at its root, the
-inserted file's names go and with them all named links on its pages.
+into the PDF. Where the PDF's destination tree has /Kids at its root and
+pypdf leaves them there (before 7.2), the inserted file's names go and with
+them all named links on its pages.
 
 An image page — or a page for each page of a multi-page TIFF — gets the size
 of its neighbour — the page before it, or the first page when it goes at the
@@ -266,10 +267,11 @@ def insert_pages(
 
     with _reading_pdf():
         # A destination tree with /Kids at its root (pdfTeX builds one past
-        # 32 names, so most LaTeX theses have it) gets a /Names array next to
-        # them from merge(), and viewers then find none of the PDF's names.
-        # Such a root keeps only its /Kids; the inserted file's names go, and
-        # with them every named link on its pages.
+        # six names, so most LaTeX PDFs with links have it) must not hold
+        # /Names as well. From 7.2 pypdf's merge() folds such a tree into one
+        # /Names array as it adds the inserted file's names; before, it put
+        # the array next to the /Kids, and viewers then found none of the
+        # PDF's names.
         dests = _dests_root(writer)
         kids_root = dests is not None and "/Kids" in dests and "/Names" not in dests
         if kind == "image":
@@ -283,6 +285,10 @@ def insert_pages(
         added = len(writer.pages) - base_count
         if base_count + added > _MAX_SELECTION_PAGES:
             return _refused("pdf_too_many_pages", "insert_file", _TOO_MANY_TOGETHER)
+        # A root that still has its /Kids keeps only them: the inserted file's
+        # names go, and with them every named link on its pages.
+        dests = _dests_root(writer)
+        kids_root = kids_root and "/Kids" in dests
         if kids_root:
             dests.pop(NameObject("/Names"), None)
         if index < base_count and "/PageLabels" in writer.root_object:
