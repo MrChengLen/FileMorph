@@ -38,8 +38,10 @@ mammoth>=1.13.0
 # 2026-10-30: infinite loops, long runtimes and large memory use on crafted
 # PDFs (among them GHSA-5849-834g-hvw5, GHSA-62m5-6wh8-28x7); 7.0.1 the first
 # with the five fixes 7.0.0 and 7.0.1 list as security fixes (no advisories as
-# of 2026-11-17).
-pypdf>=7.2.0
+# of 2026-11-17); 7.3.1 the first with the fixes for the eleven advisories
+# published 2026-11-18 to 2026-12-08: large memory use on crafted PDFs (among
+# them GHSA-5chg-c4f3-fw2p, GHSA-qhwx-25gm-r8w7).
+pypdf>=7.3.1
 # pypdf opens AES-encrypted PDFs only with cryptography installed
 # (DependencyError without it, which tests/test_pdf_error_messages.py catches),
 # e.g. an owner-password PDF, which FileMorph processes. It came in through
