@@ -404,16 +404,28 @@ curl -X POST http://localhost:8000/api/v1/pdf/compress \
 
 Insert a whole second file into a PDF — at the start, after a given page or at
 the end. The file can be a PDF, a Word document (`.docx`) or an image; an image
-becomes one page. The PDF keeps its bookmarks (still leading to the right
-pages), links, form fields, document info and XMP metadata. Its page labels
-(printed numbers such as i, ii, 1) survive only when the pages are appended —
-anywhere else viewers fall back to plain page numbers. The inserted file's
-bookmarks are not taken over, and a link on an inserted page whose destination
-name the PDF uses as well is dropped (it would lead into the PDF). Where the
-PDF keeps its destination names in a tree with `/Kids` at its root (pdfTeX
-does past six names), pypdf 7.2 and later take the inserted file's names over
-as well; with an older pypdf they are not taken over, and all named links on
-the inserted pages are dropped.
+becomes one page. The PDF keeps its bookmarks (leading to their pages, except
+as noted below), links, form fields, document info and XMP metadata. Its page
+labels (printed numbers such as i, ii, 1) survive only when the pages are
+appended — anywhere else viewers fall back to plain page numbers. The inserted
+file's bookmarks are not taken over, and a link, button or page action on an
+inserted page that could lead into the PDF is dropped — one to a destination
+name the PDF uses as well, for instance, or to a name that isn't plain ASCII
+text, which viewers may read in different ways. This is a best effort: actions
+that run JavaScript, give a viewer command (such as "first page") or follow an
+article thread, the actions of a form field's parent and web addresses that
+point into the document itself (`#page=2`) are not checked. A name in the
+inserted file that a viewer reads as one of the PDF's — the same name, where
+the PDF keeps its names in the older `/Dests` dictionary, or a crafted one —
+may still make some of the PDF's own links and bookmarks lead to the inserted
+pages; likewise, a name of the PDF that isn't plain ASCII text may read as one
+of the inserted file's and keep a jump on an inserted page that leads into the
+PDF. A bookmark or link of the PDF that gives its page by number keeps the
+number, so pages inserted before that page shift where it leads. Where the PDF
+keeps its destination names in a tree with `/Kids` at its root (pdfTeX does
+past six names), pypdf 7.2 and later take the inserted file's names over as
+well; with an older pypdf they are not taken over, and all named links on the
+inserted pages are dropped.
 
 **Authentication**: Optional — `X-API-Key` or `Authorization: Bearer`; without credentials the request runs on the anonymous tier (see [Authentication](#authentication))
 

@@ -14,16 +14,32 @@ PDF Pillow writes for a TIFF whose pages differ in resolution, which
 the user can fix comes back as data (``{"refused": …}``) naming the form
 field, so the route can say which input it is about.
 
-The PDF is cloned, not rebuilt: its bookmarks, links, named destinations,
-form fields, document info, XMP metadata and language survive, and its
-bookmarks still lead to the right pages. Its page labels (printed numbers such
-as i, ii, 1, 2) survive only when the pages go at the end — anywhere else
-every later label would be wrong, so viewers fall back to plain page numbers.
-The inserted file's bookmarks are not taken over, and a link on an inserted
-page to a destination name the PDF uses as well is dropped: it would lead
-into the PDF. Where the PDF's destination tree has /Kids at its root and
-pypdf leaves them there (before 7.2), the inserted file's names go and with
-them all named links on its pages.
+The PDF is cloned, not rebuilt: its bookmarks, links, named destinations, form
+fields, document info, XMP metadata and language survive, and its bookmarks
+keep leading to their pages, but for the cases below. Its page labels (printed
+numbers such as i, ii, 1, 2) survive only when the pages go at the end —
+anywhere else every later label would be wrong, so viewers fall back to plain
+page numbers. The inserted file's bookmarks are not taken over, and a link on
+an inserted page that could lead into the PDF is dropped — one to a
+destination name the PDF uses as well, say. So is a button or any other
+annotation that could, and such an action a page runs as it opens or closes
+(/AA). A name counts only if pypdf reads it as printable ASCII (PDFium then
+reads it alike or finds no such name) and if it leads to an inserted page
+wherever a viewer may look it up in the result, as pypdf reads the names
+there. The check is a best effort: actions that run JavaScript, give a viewer
+command (/Named) or follow an article thread are not looked into, nor are the
+actions of a form field's /Parent or the address of a web link, which a viewer
+may resolve to a place in the PDF itself (#page=2). The inserted file's own
+names are kept as they are: one a viewer reads as a name of the PDF — the same
+name where the PDF keeps its names in the catalog's /Dests, or a crafted one —
+may lead the PDF's links and bookmarks there to an inserted page. Likewise a
+name of the PDF that isn't printable ASCII may read in a viewer as one of the
+inserted file's names and lead a jump on an inserted page into the PDF. Where
+the PDF's destination tree has /Kids at its root and pypdf leaves them there
+(before 7.2), the inserted file's names go and with them all named links on
+its pages. A destination of the PDF that gives its page by number, not by
+reference, keeps the number: pages inserted before that page shift where it
+leads.
 
 An image page — or a page for each page of a multi-page TIFF — gets the size
 of its neighbour — the page before it, or the first page when it goes at the
@@ -36,6 +52,7 @@ import logging
 import subprocess
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.converters.base import EncryptedPdfError, InvalidInputError, OutputTooLargeError
 from app.converters.pdf_pages import (
@@ -45,6 +62,10 @@ from app.converters.pdf_pages import (
     _reading_pdf,
 )
 from app.core.image_hardening import _UNREADABLE_IMAGE
+
+if TYPE_CHECKING:
+    from pypdf import PdfWriter
+    from pypdf.generic import DictionaryObject, PdfObject
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +79,9 @@ _TOO_MANY_TOGETHER = (
     f"Together the files have more than {_MAX_SELECTION_PAGES:,} pages, the most an "
     f"insertion handles. Extract fewer pages from either file with /api/v1/pdf/extract first."
 )
+# Steps the check of one annotation's jumps may take, far more than any real
+# one needs; past them it counts as leading into the PDF (a /Next that loops).
+_MAX_ACTIONS = 100
 
 
 class WordNotConvertedError(InvalidInputError):
@@ -122,21 +146,50 @@ def word_to_pdf(input_path: Path, output_path: Path) -> None:
         raise WordNotConvertedError(_NOT_CONVERTED) from None
 
 
-def _named_target(annot) -> str | None:
-    """The destination name a GoTo link leads to; ``None`` for an explicit
-    destination, a web link or any other annotation."""
-    from pypdf.generic import NameObject, TextStringObject
+def _resolved(obj: DictionaryObject, key: str) -> PdfObject | None:
+    """``obj[key]``, resolved where it is a reference, or ``None``."""
+    value = obj.get(key)
+    return None if value is None else value.get_object()
 
-    if annot.get("/Subtype") != "/Link":
-        return None
-    dest = annot.get("/Dest")
-    if dest is None and "/A" in annot:
-        action = annot["/A"].get_object()
-        if action.get("/S") == "/GoTo":
-            dest = action.get("/D")
-    if dest is not None:
-        dest = dest.get_object()
-    return str(dest) if isinstance(dest, (NameObject, TextStringObject)) else None
+
+def _dest_name(dest: PdfObject | None) -> str | None:
+    """The name ``dest`` leads to, as viewers look it up — a name object
+    without its slash, a string as it is — or ``None`` if it is neither."""
+    from pypdf.generic import NameObject
+
+    if isinstance(dest, NameObject):
+        return dest[1:]
+    return str(dest) if isinstance(dest, str) else None
+
+
+def _destinations(item: PdfObject) -> list[PdfObject | None] | None:
+    """Every destination ``item`` — an annotation, or an action a page runs
+    as it opens or closes — can lead to: its /Dest, and the /D of each GoTo
+    action in its /A, its /AA and their /Next chains. ``None`` if that takes
+    more than ``_MAX_ACTIONS`` steps."""
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    dests, todo, budget = [], [item], _MAX_ACTIONS
+    while todo:
+        node = todo.pop().get_object()
+        if isinstance(node, DictionaryObject):
+            if "/Dest" in node:
+                dests.append(node["/Dest"])
+            if _resolved(node, "/S") == "/GoTo":
+                dests.append(_resolved(node, "/D"))
+            chained = [node[key] for key in ("/A", "/Next") if key in node]
+            aa = _resolved(node, "/AA")  # actions keyed by what sets them off
+            triggered = aa.values() if isinstance(aa, DictionaryObject) else ()
+        elif isinstance(node, ArrayObject):  # a /Next of several actions
+            chained, triggered = node, ()
+        else:
+            continue
+        budget -= len(chained) + len(triggered)
+        if budget < 0:
+            return None
+        todo += chained
+        todo += triggered
+    return dests
 
 
 def _display_size(page) -> tuple[float, float]:
@@ -164,11 +217,112 @@ def _fit_image_page(page, width: float, height: float):
     return page
 
 
-def _dests_root(writer):
+def _dests_root(writer: PdfWriter) -> PdfObject | None:
     """The root node of the PDF's named-destination tree, or ``None``."""
     names = writer.root_object.get("/Names")
     dests = names.get_object().get("/Dests") if names is not None else None
     return dests.get_object() if dests is not None else None
+
+
+def _drop_damaged_names(writer: PdfWriter) -> None:
+    """Drop the PDF's /Names, the /Dests in it or the /Names array at the
+    top of that tree where it isn't the dictionary or array it must be, as in
+    a damaged PDF: no name can be looked up there, and pypdf's merge() fails
+    on it when the inserted file brings names."""
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    node = writer.root_object
+    levels = (("/Names", DictionaryObject), ("/Dests", DictionaryObject), ("/Names", ArrayObject))
+    for key, kind in levels:
+        if key not in node:
+            return
+        if not isinstance(node[key], kind):
+            del node[key]
+            return
+        node = node[key]
+
+
+def _named_dests(writer: PdfWriter) -> list[tuple[str, PdfObject | None]]:
+    """Each destination name of the result, as pypdf reads it, with a
+    destination it leads to, wherever a viewer may look it up: every /Names
+    array of the destination tree — of a node with /Kids as well — and the
+    catalog's older /Dests."""
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    pairs, seen = [], set()
+    root = _dests_root(writer)
+    nodes = [] if root is None else [root]
+    while nodes:
+        node = nodes.pop().get_object()
+        if not isinstance(node, DictionaryObject):
+            continue
+        # A damaged tree may loop or share an array among many nodes: each
+        # array is read once.
+        names = _resolved(node, "/Names")
+        if isinstance(names, ArrayObject) and id(names) not in seen:
+            seen.add(id(names))
+            pairs += zip(names[::2], names[1::2])
+        kids = _resolved(node, "/Kids")
+        if isinstance(kids, ArrayObject) and id(kids) not in seen:
+            seen.add(id(kids))
+            nodes += kids
+    dests = _resolved(writer.root_object, "/Dests")
+    if isinstance(dests, DictionaryObject):
+        pairs += dests.items()
+    return [
+        (name, value.get_object())
+        for key, value in pairs
+        if (name := _dest_name(key.get_object())) is not None
+    ]
+
+
+class _InsertedPages:
+    """The inserted pages of the result, to tell whether an annotation or a
+    page action on them can lead only to them."""
+
+    def __init__(self, writer: PdfWriter, index: int, added: int) -> None:
+        pages = writer.pages[index : index + added]
+        self._refs = {page.indirect_reference.idnum for page in pages}
+        self._indexes = range(index, index + added)
+        self._names: dict[str, bool] = {}  # whether a name leads here wherever it is
+        for name, dest in _named_dests(writer):
+            self._names[name] = self._names.get(name, True) and self._explicit(dest)
+        # Each item checked, with the answer: keeping the item keeps its id its own.
+        self._checked: dict[int, tuple[PdfObject, bool]] = {}
+
+    def contain_targets_of(self, item: PdfObject) -> bool:
+        """Whether everywhere ``item`` — an annotation or a page action — can
+        lead to is one of these pages. An item that many pages share is
+        checked once."""
+        item = item.get_object()
+        if id(item) not in self._checked:
+            dests = _destinations(item)
+            safe = dests is not None and all(self._contain(dest) for dest in dests)
+            self._checked[id(item)] = (item, safe)
+        return self._checked[id(item)][1]
+
+    def _contain(self, dest: PdfObject | None) -> bool:
+        name = _dest_name(dest)
+        if name is None:
+            return self._explicit(dest)
+        # Only a name pypdf reads as printable ASCII counts: PDFium drops a
+        # language code (ESC … ESC) from a name and reads UTF-8 after a
+        # byte-order mark where pypdf keeps them, and may then find one of
+        # the PDF's names.
+        return name.isascii() and name.isprintable() and self._names.get(name, False)
+
+    def _explicit(self, dest: PdfObject | None) -> bool:
+        """Whether the explicit destination ``dest`` — or a dictionary's /D,
+        as the tree may hold it — leads to one of these pages: by reference,
+        or by index, which viewers take as well."""
+        from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+
+        if isinstance(dest, DictionaryObject):
+            dest = _resolved(dest, "/D")
+        page = dest[0] if isinstance(dest, ArrayObject) and dest else None
+        if isinstance(page, IndirectObject):
+            return page.idnum in self._refs
+        return isinstance(page, int) and int(page) in self._indexes
 
 
 class _CappedFile:
@@ -223,7 +377,7 @@ def insert_pages(
     ``OutputTooLargeError``.
     """
     from pypdf import PdfWriter
-    from pypdf.generic import ArrayObject, NameObject
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 
     try:
         base = _open_reader(base_path)
@@ -232,7 +386,6 @@ def insert_pages(
             # The pages the clone holds: pypdf before 6.21.3 took an encrypted
             # PDF's page count from the file unchecked.
             base_count = len(writer.pages)
-            base_names = set(base.named_destinations)
     except (EncryptedPdfError, UnreadablePdfError) as exc:
         return _unreadable(exc, "file")
     if base_count == 0:
@@ -266,6 +419,7 @@ def insert_pages(
         return _refused("pdf_too_many_pages", "insert_file", _TOO_MANY_TOGETHER)
 
     with _reading_pdf():
+        _drop_damaged_names(writer)
         # A destination tree with /Kids at its root (pdfTeX builds one past
         # six names, so most LaTeX PDFs with links have it) must not hold
         # /Names as well. From 7.2 pypdf's merge() folds such a tree into one
@@ -293,18 +447,22 @@ def insert_pages(
             dests.pop(NameObject("/Names"), None)
         if index < base_count and "/PageLabels" in writer.root_object:
             del writer.root_object["/PageLabels"]
+        # A jump on an inserted page that could lead into the PDF goes: one to
+        # a name the PDF uses as well, say, which leads to the PDF's page.
+        inserted = _InsertedPages(writer, index, added)
         for page in writer.pages[index : index + added]:
-            annots = page.get("/Annots")
-            if annots is None:
+            # Changed in place: pages may share their /AA, and a copy for
+            # each would multiply it in the result.
+            actions = _resolved(page, "/AA")
+            if isinstance(actions, DictionaryObject):
+                for key in [k for k, a in actions.items() if not inserted.contain_targets_of(a)]:
+                    del actions[key]
+                if not actions:
+                    del page["/AA"]
+            annots = _resolved(page, "/Annots")
+            if not isinstance(annots, ArrayObject):
                 continue
-            annots = annots.get_object()
-            # A link to a name the PDF uses as well would lead into the PDF.
-            keep = [
-                a
-                for a in annots
-                if (target := _named_target(a.get_object())) is None
-                or (not kids_root and target not in base_names)
-            ]
+            keep = [a for a in annots if inserted.contain_targets_of(a)]
             if len(keep) < len(annots):
                 page[NameObject("/Annots")] = ArrayObject(keep)
         with output_path.open("wb") as f:
