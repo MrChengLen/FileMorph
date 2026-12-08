@@ -38,7 +38,7 @@ macros are just function-like calls.
 | `segmented.segmented(options, id=None, label_id=None)` | `segmented.html` | simple | A mode switch; the look follows `aria-pressed` alone. 44 px high on a phone, white focus ring |
 | `chip.chip(href, label=None, accent=False, external=False, block=False)` | `chip.html` | simple or `{% call %}` | A 44-px link button for a next step (related tools, quick actions) |
 | `eyebrow.eyebrow(text, color='gray')` | `eyebrow.html` | simple | Small all-caps tracking-wide label above headings |
-| `text_input.text_input(name, type='text', label=None, placeholder='', autocomplete=None, required=False, value='', id=None, help=None)` | `text_input.html` | simple | Form input with optional label and help text. Used in auth + cockpit + index |
+| `text_input.text_input(name, type='text', label=None, placeholder='', autocomplete=None, required=False, value='', id=None, help=None, maxlength=None)` | `text_input.html` | simple | Form input with optional label, help text and length cap. Used in auth + cockpit + index |
 | `textarea.textarea(name, label=None, placeholder='', autocomplete=None, required=False, rows=6, id=None, help=None)` | `textarea.html` | simple | Multi-line sibling of `text_input`, same recipe. Used on /contact and /cancel |
 | `select.select(name, options, label=None, id=None, value=None)` | `select.html` | simple | Dropdown sibling of `text_input`, same recipe. `options`: (value, text) pairs, texts translated by the caller; `value` marks one selected. Used in the cockpit's filters and edit dialog |
 | `icon.icon(name)` | `icon.html` | simple | Quick-action icon; `name` is one of `catalog.ICONS` (app/core/catalog.py) |

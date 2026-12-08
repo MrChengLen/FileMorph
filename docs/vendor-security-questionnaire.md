@@ -652,20 +652,23 @@ ISO/IEC 27001:2022 A.8.15 (logging) expectations.
 
 The chain identifies an actor by account ID (a random UUID), never by
 email address, and records neither an IP address nor anything derived
-from an email address; a failed login, a duplicate registration or a
-password-reset request names the account the entered address belongs
-to, if there is one. Entries written before this change (on filemorph.io: up to and including
+from an email address; a failed login, a duplicate registration, a
+password-reset request or an online cancellation names the account the
+entered address belongs to, if there is one; an admin change in the
+cockpit names the admin and, in an entry of its own, the changed
+account. Entries written before this change (on filemorph.io: up to and including
 12 October 2026; on a self-hosted instance: before it ran a release with
 this change) may still hold a SHA-256 hash of an email address (failed logins,
 duplicate registrations, password-reset requests, contact-form messages,
 online cancellations) or, for account deletions, its domain. Recorded: registration, login (success and failure), email
 verification, password reset, account deletion, subscription and payment
 events (including the withdrawal waiver at checkout and dunning emails),
-online cancellations, single-file conversions and compressions (success
-and failure), contact-form messages, and PII redactions where enabled.
-Not recorded: API-key creation or revocation, admin changes in the
-cockpit, batch conversions / compressions, and the `/pdf/*` tools. There
-is no email-change function.
+online cancellations, admin changes in the cockpit (old and new tier,
+role or active status), single-file conversions and compressions
+(success and failure), contact-form messages, and PII redactions where
+enabled. Not recorded: API-key creation or revocation, batch
+conversions / compressions, and the `/pdf/*` tools. There is no
+email-change function.
 
 ### 7.3 What about output integrity?
 

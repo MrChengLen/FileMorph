@@ -60,9 +60,9 @@ users. Processing operations include:
   pair, byte counts, duration, success flag)
 - Recording audit events for account and billing actions (registration,
   login, email verification, password reset, account deletion,
-  subscription changes) and for single-file conversions and
-  compressions — not for API-key management, admin changes in the
-  cockpit, batch jobs, or the `/pdf/*` tools
+  subscription changes), for admin changes in the cockpit and for
+  single-file conversions and compressions — not for API-key
+  management, batch jobs, or the `/pdf/*` tools
 
 The Service does **not** perform any analytics, profiling, advertising,
 or data sale.
@@ -95,8 +95,10 @@ Every Compliance-Edition deployment writes a tamper-evident audit log
 013 and 015). Each entry contains:
 
 - Event type, timestamp, actor identifier (the account ID, where there
-  is one; for a failed login, a duplicate registration or a
-  password-reset request, the account the entered address belongs to),
+  is one; for a failed login, a duplicate registration, a
+  password-reset request or an online cancellation, the account the
+  entered address belongs to; for an admin change in the cockpit, the
+  admin and, in an entry of its own, the changed account),
   and the event payload as canonical JSON (operation metadata such as
   format pair, byte counts and output SHA-256; nothing derived from an
   email address; never file content). Entries written before this
