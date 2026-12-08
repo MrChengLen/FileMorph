@@ -562,14 +562,14 @@ The threat model lists the known classes:
   opened with Pillow limited to the formats FileMorph accepts (JPEG,
   PNG, WebP, GIF, BMP, TIFF, ICO, HEIC/HEIF, AVIF); Pillow's readers for
   other formats are not used on them. A file none of these readers
-  recognises gets `400` with `X-FileMorph-Error-Code: invalid_input` —
+  recognises gets `400` with `X-FileMorph-Error-Code: image_unreadable` —
   `app/core/image_hardening.py`.
 - **Audio and video parsers** — audio and video uploads are opened with
   ffmpeg limited to the demuxers of the formats FileMorph accepts (MP3,
   WAV, FLAC, Ogg/Opus, AAC, WMA/WMV, MP4/MOV/M4A, AVI, MKV/WebM, FLV) and
   the decoders of their common codecs, frames up to 4K, and only as a
   local file; an upload in another format gets `400` with
-  `X-FileMorph-Error-Code: invalid_input` — `app/converters/_ffmpeg.py`.
+  `X-FileMorph-Error-Code: media_unsupported` — `app/converters/_ffmpeg.py`.
   On Linux ffmpeg and ffprobe run with memory, CPU time and file size
   limits, and a request's audio and video work has one time limit —
   `app/converters/_limited_exec.py`.

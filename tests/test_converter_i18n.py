@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from app.core.i18n import _js_i18n_strings
+from tests.support.app_js import error_texts
 
 APP_JS = (Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "app.js").read_text(
     encoding="utf-8"
@@ -41,8 +42,10 @@ def _keys_used_by_app_js() -> set[str]:
     return {key for pattern in _KEY_PATTERNS for key in re.findall(pattern, APP_JS_CODE)}
 
 
-def _i18n_text_keys() -> set[str]:
-    return {key for key, _fallback, _vars in _CALL.findall(APP_JS_CODE)}
+def _text_keys() -> set[str]:
+    """The keys of the texts app.js shows: by i18nText and through ERROR_TEXTS."""
+    called = {key for key, _fallback, _vars in _CALL.findall(APP_JS_CODE)}
+    return called | set(error_texts(APP_JS).values())
 
 
 def _blob(client, path: str) -> dict[str, str]:
@@ -76,7 +79,7 @@ def test_i18n_text_calls_match_the_catalogue():
 def test_converter_texts_are_german_on_de(client):
     de = _blob(client, "/de/")
     en = _blob(client, "/en/")
-    keys = _i18n_text_keys()
+    keys = _text_keys()
     untranslated = sorted(key for key in keys if de.get(key) in (None, "", en.get(key)))
     assert not untranslated, f"English on /de/ for: {untranslated}"
     # The texts every conversion shows.
@@ -100,7 +103,7 @@ def test_tokens_survive_translation(client):
     would show a raw "{size}" or lose the number."""
     de = _blob(client, "/de/")
     en = _blob(client, "/en/")
-    for key in _i18n_text_keys():
+    for key in _text_keys():
         tokens_en = set(re.findall(r"\{(\w+)\}", en[key]))
         tokens_de = set(re.findall(r"\{(\w+)\}", de[key]))
         assert tokens_de == tokens_en, f"{key}: {tokens_de} != {tokens_en}"

@@ -491,8 +491,11 @@ When `manifest.json` is present (a ZIP in which a file failed or has
 notes) or as the body of a 422, it has this shape — `name` is the output
 file's name, `notes` lists a file's
 [target-size notes](api-reference.md#target-size-notes) (`/compress/batch`
-only, e.g. `"resized=2400x1600"` or `"original=kept"`), and the 422 body
-leaves out `size_out`:
+only, e.g. `"resized=2400x1600"` or `"original=kept"`), `error_code` is a
+failed file's [error code](api-reference.md#error-codes) and `error_values`
+the numbers its `error_message` names (e.g. `{"max_size_mb": 20}`), for a
+client that words the failure itself, and the 422 body leaves out
+`size_out`:
 
 ```json
 {
@@ -506,9 +509,9 @@ leaves out `size_out`:
     "duration_ms": 412
   },
   "files": [
-    { "name": "one.png",   "status": "ok",    "size_in": 1048576,   "size_out": 786432, "error_message": "", "notes": [] },
-    { "name": "two.png",   "status": "ok",    "size_in": 2097152,   "size_out": 786432, "error_message": "", "notes": [] },
-    { "name": "three.jpg", "status": "error", "size_in": 157286400, "size_out": 0,      "error_message": "Output too large (412 MB > 400 MB cap). Try WebP/AVIF. Self-host FileMorph for a higher cap.", "notes": [] }
+    { "name": "one.png",   "status": "ok",    "size_in": 1048576,   "size_out": 786432, "error_message": "", "error_code": "", "error_values": {}, "notes": [] },
+    { "name": "two.png",   "status": "ok",    "size_in": 2097152,   "size_out": 786432, "error_message": "", "error_code": "", "error_values": {}, "notes": [] },
+    { "name": "three.jpg", "status": "error", "size_in": 157286400, "size_out": 0,      "error_message": "Output too large (412 MB > 400 MB cap). Try WebP/AVIF. Self-host FileMorph for a higher cap.", "error_code": "output_cap_exceeded", "error_values": {}, "notes": [] }
   ]
 }
 ```
@@ -537,11 +540,11 @@ Common per-file `error_message` values:
 - `"The file is not UTF-8 text. Re-save it as UTF-8 …"` — a Markdown,
   CSV or JSON file in another encoding (e.g. Excel's default CSV export
   on Windows). Single-file `/convert` returns the same message as a
-  `400` with `X-FileMorph-Error-Code: invalid_input`.
+  `400` with `X-FileMorph-Error-Code: text_not_utf8`.
 - `"Could not read the PDF. Verify the file is valid."` — a PDF
   converted to `txt` or `pdf` that is damaged or over one of the PDF
   reader's safety limits. Single-file `/convert` returns the same
-  message as a `400` with `X-FileMorph-Error-Code: invalid_input`.
+  message as a `400` with `X-FileMorph-Error-Code: invalid_pdf`.
 - `"This PDF is password-protected. Remove the password …"` — a PDF
   that opens only with a password, converted to `txt`, `pdf` or `pdfa`.
   Single-file `/convert` returns the same message as a `400` with
@@ -558,7 +561,7 @@ Common per-file `error_message` values:
   its page, and an icon whose BMP picture is wider than an icon can be: 256
   pixels). Single-file `/convert` and
   `/compress` return the same message as a `400` with
-  `X-FileMorph-Error-Code: invalid_input`.
+  `X-FileMorph-Error-Code: image_unreadable`.
 - `"Conversion failed. Verify the file is valid."` (compress:
   `"Compression failed. …"`) — any other error while processing that
   file, e.g. corrupt content. The details stay in the server log.

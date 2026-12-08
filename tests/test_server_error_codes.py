@@ -21,6 +21,7 @@ from PIL import Image
 from app.converters.registry import get_converter
 from app.core.concurrency import ConcurrencyExhausted
 from app.core.i18n import _js_i18n_strings
+from tests.support.app_js import error_texts
 
 CATALOGUE = _js_i18n_strings(lambda s: s)
 _JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
@@ -134,7 +135,9 @@ _PDF_TOOLS_KEYS = [
 
 @pytest.mark.parametrize("code, key", _APP_JS_KEYS)
 def test_the_converter_words_each_code(code, key):
-    assert re.search(rf"errCode === '{code}'[\s\S]{{0,700}}?\b{key}\b", APP_JS), (code, key)
+    # A row of the table of a text per code, or a branch of its own.
+    branch = re.search(rf"code === '{code}'[\s\S]{{0,700}}?\b{key}\b", APP_JS)
+    assert error_texts(APP_JS).get(code) == key or branch, (code, key)
 
 
 @pytest.mark.parametrize("code, key", _PDF_TOOLS_KEYS)

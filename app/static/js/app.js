@@ -818,52 +818,69 @@ function hideConversionWarnings() {
 
 // ── Batch summary (P2-1) ─────────────────────────────────────────────────────
 // Server emits these headers per /batch response:
-//   X-FileMorph-Batch-Total      — total files in the request
-//   X-FileMorph-Batch-Succeeded  — files that converted/compressed OK
-//   X-FileMorph-Batch-Failed     — files that errored
-//   X-FileMorph-Batch-Failures   — semicolon-joined URL-encoded
-//                                  "<name>|<reason>" pairs; absent on
-//                                  all-success runs
-//   X-FileMorph-Batch-Notes      — the same for files with notes
-//                                  ("<name>|resized=2400x1600",
-//                                  "<name>|original=kept")
+//   X-FileMorph-Batch-Total          — total files in the request
+//   X-FileMorph-Batch-Succeeded      — files that converted/compressed OK
+//   X-FileMorph-Batch-Failed         — files that errored
+//   X-FileMorph-Batch-Failure-Codes  — semicolon-joined "<name>|<code>"
+//                                      entries, every field URL-encoded,
+//                                      with "|<values>" where the reason
+//                                      names numbers ("max_size_mb=20");
+//                                      absent on all-success runs
+//   X-FileMorph-Batch-Notes          — the same for files with notes
+//                                      ("<name>|resized=2400x1600",
+//                                      "<name>|original=kept")
+// A trailing "..." stands for the entries the header had no room for. The
+// English reasons of X-FileMorph-Batch-Failures stay for API clients.
 // (See app/core/batch.py::batch_summary_headers for the producer.)
 
-function parseBatchFailures(rawHeader) {
+// The entries of a batch list header as {name, fields}; fields is null for
+// the "..." entry.
+function parseBatchList(rawHeader) {
   if (!rawHeader) return [];
   const items = [];
   for (const entry of rawHeader.split(';')) {
     const e = entry.trim();
-    if (!e || e === '...') {
-      if (e === '...') items.push({ name: '…', reason: i18nText('batchMoreInManifest', '(more — see manifest.json inside the ZIP)') });
-      continue;
-    }
-    const pipe = e.indexOf('|');
-    if (pipe === -1) {
-      items.push({ name: i18nText('batchUnknownName', '(unknown)'), reason: decodeURIComponent(e) });
+    if (!e) continue;
+    if (e === '...') {
+      items.push({ name: '…', fields: null });
       continue;
     }
     try {
-      const name = decodeURIComponent(e.slice(0, pipe));
-      const reason = decodeURIComponent(e.slice(pipe + 1));
-      items.push({ name, reason });
+      const [name, ...fields] = e.split('|').map(decodeURIComponent);
+      items.push({ name, fields });
     } catch (_) {
-      items.push({ name: i18nText('batchUnparseable', '(unparseable)'), reason: e });
+      items.push({ name: i18nText('batchUnparseable', '(unparseable)'), fields: [] });
     }
   }
   return items;
 }
 
-// X-FileMorph-Batch-Notes: the same "<name>|<value>" list as the failures,
-// the value being comma-joined note tokens (``resized=2400x1600``,
-// ``original=kept``).
-function parseBatchNotes(rawHeader) {
-  return parseBatchFailures(rawHeader).map(({ name, reason }) => {
-    const labels = reason.split(',').map(token => {
+function batchMoreText() {
+  return i18nText('batchMoreInManifest', '(more — see manifest.json inside the ZIP)');
+}
+
+// Each failed file with its reason worded in the page's language: its code,
+// and the numbers that reason names.
+function batchFailures(rawHeader) {
+  return parseBatchList(rawHeader).map(({ name, fields }) => ({
+    name,
+    reason: fields
+      ? errorText(fields[0], Object.fromEntries(new URLSearchParams(fields[1] || '')), { batch: true })
+      : batchMoreText(),
+  }));
+}
+
+// Each file with notes, the value being comma-joined note tokens
+// (``resized=2400x1600``, ``original=kept``).
+function batchNotes(rawHeader) {
+  return parseBatchList(rawHeader).map(({ name, fields }) => {
+    if (!fields) return { name, reason: batchMoreText() };
+    const tokens = fields[0] || '';
+    const labels = tokens.split(',').map(token => {
       const eq = token.indexOf('=');
       return eq === -1 ? null : targetNoteLabel(token.slice(0, eq).trim(), token.slice(eq + 1).trim());
     }).filter(Boolean);
-    return { name, reason: labels.length ? labels.join(' ') : reason };
+    return { name, reason: labels.length ? labels.join(' ') : tokens };
   });
 }
 
@@ -900,11 +917,11 @@ function showBatchSummary({ total, succeeded, failed, failures, notes }) {
       .replace('{total}', String(t));
   }
 
-  if (failuresList) fillBatchList(failuresList, parseBatchFailures(failures));
-  if (notesList) fillBatchList(notesList, parseBatchNotes(notes));
+  if (failuresList) fillBatchList(failuresList, batchFailures(failures));
+  if (notesList) fillBatchList(notesList, batchNotes(notes));
   // Tone of the notice box (_components/notice.html): ok if all succeeded,
   // warn if any failed or missed its target size.
-  const missed = parseBatchFailures(notes).some(n => n.reason.split(',').includes('target=missed'));
+  const missed = parseBatchList(notes).some(n => n.fields && (n.fields[0] || '').split(',').includes('target=missed'));
   box.dataset.tone = f > 0 || missed ? 'warn' : 'ok';
   box.classList.remove('hidden');
 }
@@ -1521,99 +1538,30 @@ async function submitForm() {
       try { data = await res.json(); } catch (_) { /* non-JSON body */ }
       if (run !== currentRun) return;
 
-      // Batch all-failed: server returns 422 with {summary, files[]}
+      const errCode = res.headers.get('X-FileMorph-Error-Code');
       if (res.status === 422 && data && data.summary) {
-        const first = data.files?.find(f => f.status === 'error')?.error_message
-          || i18nText('batchAllFailed', 'All files failed.');
+        // Batch all-failed: {summary, files[]}, each failed file with its code.
+        const first = (data.files || []).find(f => f.status === 'error');
+        const error = first
+          ? errorText(first.error_code, first.error_values || {}, { batch: true })
+          : i18nText('batchAllFailed', 'All files failed.');
         showError(i18nText(
           'batchFailed',
           'Batch failed: {failed}/{total} files. First error: {error}',
-          { failed: data.summary.failed, total: data.summary.total, error: first },
+          { failed: data.summary.failed, total: data.summary.total, error },
         ));
-      } else if (res.status === 400 && data.detail) {
-        // A batch over the tier's files per request lands here, so does a
-        // password-protected PDF, or one with a certificate / an unsupported
-        // encryption, an image too large to decode and a blocked file type
-        // (all localized, fall back to detail)
-        const errCode = res.headers.get('X-FileMorph-Error-Code');
-        const i18n = window.FM_I18N || {};
-        let msg = data.detail;
-        if (errCode === 'batch_too_large') {
-          msg = i18n.errorBatchTooLarge || data.detail;
-        } else if (errCode === 'pdf_encrypted') {
-          msg = i18n.pdfEncrypted || data.detail;
-        } else if (errCode === 'pdf_encryption_unsupported') {
-          msg = i18n.pdfEncryptionUnsupported || data.detail;
-        } else if (errCode === 'video_too_long') {
-          msg = i18n.errorVideoTooLong || data.detail;
-        } else if (errCode === 'video_too_complex') {
-          msg = i18n.errorVideoTooComplex || data.detail;
-        } else if (errCode === 'no_audio_track') {
-          msg = i18n.errorNoAudioTrack || data.detail;
-        } else if (errCode === 'tiff_too_large') {
-          msg = i18n.errorTiffTooLarge || data.detail;
-        } else if (errCode === 'decompression_bomb') {
-          // The same text as the PDF tools for the same code.
-          msg = i18n.pdfImageTooLarge || data.detail;
-        } else if (errCode === 'file_type_not_permitted') {
-          msg = i18n.errorFileTypeNotPermitted || data.detail;
-        }
-        showError(msg, errCode);
+      } else if (errCode) {
+        // The server names the problem: the page words it, with its numbers.
+        showError(errorText(errCode, data, { batch: isBatch, gif: videoToGif }), errCode);
       } else if (res.status === 401) {
         showError(i18nText('errorInvalidApiKey', 'Invalid API key. Check your key and try again.'));
       } else if (res.status === 413) {
-        // PR-uxfix-413: branch on the structured error code so the
-        // remediation hint matches the actual failure. Falls back to
-        // the raw ``detail`` string when the header is missing (older
-        // server build or a non-FileMorph proxy in front).
-        const errCode = res.headers.get('X-FileMorph-Error-Code');
-        const i18n = window.FM_I18N || {};
-        let msg;
-        if (errCode === 'output_cap_exceeded') {
-          // A GIF from a video shrinks only with a shorter clip, and a
-          // conversion has no quality to lower (convert mode has no slider):
-          // only compress mode gets the "lower quality" of the general text.
-          if (videoToGif) msg = i18n.errorOutputCapGif;
-          else if (currentMode === 'convert') msg = i18n.errorOutputCapConvert;
-          else msg = i18n.errorOutputCapExceeded;
-          msg = msg || data.detail;
-        } else if (errCode === 'target_size_exceeds_cap') {
-          msg = i18n.errorTargetSizeExceedsCap || data.detail;
-        } else if (errCode === 'input_too_large') {
-          msg = i18n.errorInputTooLarge || data.detail;
-        } else if (errCode === 'request_too_large' && data.max_size_mb) {
-          // Over the server's upload cap, which no account lifts. A batch is
-          // one upload: its files count together.
-          msg = isBatch
-            ? i18nText(
-              'errorRequestTooLargeBatch',
-              'Too large together: this server takes at most {max} MB per upload, all files together. Select fewer or smaller files, or self-host FileMorph — there you set the limits.',
-              { max: data.max_size_mb },
-            )
-            : i18nText(
-              'errorRequestTooLarge',
-              'File too large: this server takes at most {max} MB per upload. Use a smaller file or self-host FileMorph — there you set the limits.',
-              { max: data.max_size_mb },
-            );
-        } else {
-          msg = data.detail || i18nText('errorFileTooLarge', 'File too large.');
-        }
-        showError(msg, errCode);
+        // Without a code: a proxy in front of the server refused the upload.
+        showError(i18nText('errorFileTooLarge', 'File too large.'));
       } else if (res.status === 429) {
         showError(i18nText('errorTooManyRequests', 'Too many requests. Please wait a moment and try again.'));
       } else {
-        // A failure the server doesn't name: its fixed text, localized.
-        const errCode = res.headers.get('X-FileMorph-Error-Code');
-        const i18n = window.FM_I18N || {};
-        let msg = data.detail;
-        if (errCode === 'convert_failed') {
-          msg = i18n.errorConvertFailed || data.detail;
-        } else if (errCode === 'compress_failed') {
-          msg = i18n.errorCompressFailed || data.detail;
-        } else if (errCode === 'server_busy') {
-          msg = i18n.errorServerBusy || data.detail;
-        }
-        showError(msg || i18nText('errorConversionFailed', 'Conversion failed (status {status}).', { status: res.status }));
+        showError(i18nText('errorConversionFailed', 'Conversion failed (status {status}).', { status: res.status }));
       }
       return;
     }
@@ -1642,7 +1590,7 @@ async function submitForm() {
         total: res.headers.get('X-FileMorph-Batch-Total'),
         succeeded: res.headers.get('X-FileMorph-Batch-Succeeded'),
         failed: res.headers.get('X-FileMorph-Batch-Failed'),
-        failures: res.headers.get('X-FileMorph-Batch-Failures'),
+        failures: res.headers.get('X-FileMorph-Batch-Failure-Codes'),
         notes: res.headers.get('X-FileMorph-Batch-Notes'),
       });
     } else {
@@ -1680,9 +1628,80 @@ async function submitForm() {
     const hint = document.getElementById('compress-hint');
     if (hint) hint.classList.toggle('hidden', !compressHint);
     showResult();
-  } catch (e) {
-    if (run === currentRun) showError(i18nText('errorNetwork', 'Network error: {detail}', { detail: e.message }));
+  } catch (_) {
+    if (run === currentRun) showError(i18nText('errorNetwork', 'Could not reach FileMorph. Check your internet connection and try again.'));
   }
+}
+
+// The page's text for each code the server sends (X-FileMorph-Error-Code, a
+// batch file's error_code): a key of window.FM_I18N, its {tokens} filled in
+// with the numbers the response names (max_size_mb, seconds). The server's
+// English detail never reaches the page.
+const ERROR_TEXTS = {
+  batch_too_large: 'errorBatchTooLarge',
+  compress_failed: 'errorCompressFailed',
+  convert_failed: 'errorConvertFailed',
+  decompression_bomb: 'pdfImageTooLarge',
+  file_too_complex: 'errorFileTooComplex',
+  file_type_not_permitted: 'errorFileTypeNotPermitted',
+  image_unreadable: 'errorImageUnreadable',
+  input_too_large: 'errorInputTooLarge',
+  invalid_pdf: 'pdfInvalidFile',
+  json_not_table: 'errorJsonNotTable',
+  media_out_of_time: 'errorMediaOutOfTime',
+  media_too_complex: 'errorMediaTooComplex',
+  media_too_long: 'errorMediaTooLong',
+  media_unsupported: 'errorMediaUnsupported',
+  no_audio_track: 'errorNoAudioTrack',
+  no_video_picture: 'errorNoVideoPicture',
+  pdf_encrypted: 'pdfEncrypted',
+  pdf_encryption_unsupported: 'pdfEncryptionUnsupported',
+  pdf_too_many_pages: 'errorPdfTooManyPages',
+  server_busy: 'errorServerBusy',
+  target_size_exceeds_cap: 'errorTargetSizeExceedsCap',
+  target_size_unsupported: 'errorTargetSizeUnsupported',
+  text_not_utf8: 'errorTextNotUtf8',
+  tiff_damaged: 'errorTiffDamaged',
+  tiff_too_large: 'errorTiffTooLarge',
+  unsupported_format: 'errorUnsupportedFormat',
+  video_too_complex: 'errorVideoTooComplex',
+  video_too_large: 'errorVideoTooLarge',
+  video_too_long: 'errorVideoTooLong',
+  workbook_empty: 'errorWorkbookEmpty',
+};
+
+// The page's text for a refusal with ``code``; ``values`` holds its numbers.
+// A code the page doesn't know (invalid_input, or one newer than the page)
+// gets the general text of its mode.
+function errorText(code, values, { batch = false, gif = false } = {}) {
+  if (code === 'output_cap_exceeded') {
+    // A GIF from a video shrinks only with a shorter clip, and a conversion
+    // has no quality to lower (convert mode has no slider): only compress
+    // mode gets the "lower quality" of the general text.
+    if (gif) return i18nText('errorOutputCapGif', 'The GIF would be larger than allowed. Use a shorter clip, or self-host FileMorph — there you set the limits.');
+    if (currentMode === 'convert') return i18nText('errorOutputCapConvert', 'The result would be larger than allowed. Try a more efficient target format, or self-host FileMorph — there you set the limits.');
+    return i18nText('errorOutputCapExceeded', 'The result would be larger than allowed. Try a more efficient target format or a lower quality, or self-host FileMorph — there you set the limits.');
+  }
+  if (code === 'request_too_large' && values.max_size_mb) {
+    // Over the server's upload cap, which no account lifts. A batch is one
+    // upload: its files count together.
+    return batch
+      ? i18nText(
+        'errorRequestTooLargeBatch',
+        'Too large together: this server takes at most {max} MB per upload, all files together. Select fewer or smaller files, or self-host FileMorph — there you set the limits.',
+        { max: values.max_size_mb },
+      )
+      : i18nText(
+        'errorRequestTooLarge',
+        'File too large: this server takes at most {max} MB per upload. Use a smaller file or self-host FileMorph — there you set the limits.',
+        { max: values.max_size_mb },
+      );
+  }
+  const text = ERROR_TEXTS[code] ? i18nText(ERROR_TEXTS[code], '', values) : '';
+  if (text) return text;
+  return currentMode === 'convert'
+    ? i18nText('errorConvertFailed', 'Conversion failed. Verify your file is valid and the format is supported.')
+    : i18nText('errorCompressFailed', 'Compression failed. Verify your file is valid and the format is supported.');
 }
 
 // ── State helpers ─────────────────────────────────────────────────────────────

@@ -268,7 +268,7 @@ def test_a_damaged_page_is_a_400_not_a_server_error(client, auth_headers):
         files={"file": ("scan.tiff", bytes(data), "image/tiff")},
     )
     assert r.status_code == 400, r.text
-    assert r.headers["X-FileMorph-Error-Code"] == "invalid_input"
+    assert r.headers["X-FileMorph-Error-Code"] == "tiff_damaged"
     assert "A page of this TIFF is damaged" in r.json()["detail"]
 
 

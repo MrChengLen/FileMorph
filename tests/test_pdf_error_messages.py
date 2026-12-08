@@ -53,6 +53,7 @@ from pypdf.errors import FileNotDecryptedError
 from app.api.routes import pdf_pages as pdf_routes
 from app.converters import base, pdf_pages
 from app.converters.base import EncryptedPdfError, InvalidInputError
+from tests.support.app_js import error_texts
 
 _ENCRYPTED = (
     "This PDF is password-protected. Remove the password "
@@ -331,7 +332,7 @@ def test_route_rejects_a_non_pdf_to_pdfa_without_a_dead_end(client, auth_headers
             b"this upload is not a PDF, just some bytes under a .pdf name",
         )
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_input"
+    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_pdf"
     assert "not a PDF" in r.json()["detail"]
     assert [rec.getMessage() for rec in caplog.records if rec.exc_info] == []
 
@@ -406,7 +407,7 @@ def test_pdf_to_pdf_over_the_page_cap_does_not_blame_a_selection(
 ):
     r = _post(client, auth_headers, "/api/v1/convert", {"target_format": "pdf"}, _pdf(3))
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_input"
+    assert r.headers.get("X-FileMorph-Error-Code") == "pdf_too_many_pages"
     detail = r.json()["detail"]
     assert "selected" not in detail
     assert detail == pdf_pages._TOO_MANY_PAGES_TO_CONVERT
@@ -576,7 +577,7 @@ def test_pdf_to_pdf_past_the_childs_limits_names_the_next_step(
     _stand_in_child(monkeypatch, child)
     r = _post(client, auth_headers, "/api/v1/convert", {"target_format": "pdf"}, _pdf(1))
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_input"
+    assert r.headers.get("X-FileMorph-Error-Code") == "file_too_complex"
     assert r.json()["detail"] == base._TOO_LARGE_TO_CONVERT
     assert "Split it into smaller files" in r.json()["detail"]
 
@@ -603,7 +604,8 @@ def test_js_strings_carry_the_encrypted_message_in_each_language(client, lang, e
 @pytest.mark.parametrize("script", ["pdf-tools.js", "app.js"])
 def test_ui_script_maps_the_encrypted_code_to_the_localized_text(script):
     js = (_STATIC_JS / script).read_text(encoding="utf-8")
-    assert "'pdf_encrypted'" in js, f"{script} ignores the pdf_encrypted error code"
+    handled = "'pdf_encrypted'" in js or "pdf_encrypted" in error_texts(js)
+    assert handled, f"{script} ignores the pdf_encrypted error code"
     assert "pdfEncrypted" in js, f"{script} never shows the localized pdfEncrypted text"
 
 

@@ -266,7 +266,7 @@ hard limits, which a child cannot raise again without root privileges; no
 child writes a core dump or gains privileges through a setuid program, each
 ends when the app process that started it ends, and none starts processes or
 threads of its own unless the app runs as root. A file over these limits gets
-a `400` (`invalid_input`; PDF compression, extraction and splitting:
+a `400` (`file_too_complex`; PDF compression, extraction and splitting:
 `pdf_too_complex`) whose message names the next step. The child's temporary
 files go to the request's own temp folder, which the route removes. A split
 writes its pages there as files; the route reads them back under names it
@@ -378,7 +378,7 @@ damaged), that has more than 1 000
 pages, or whose pages take longer than 15 seconds to read — a crafted
 file can make every page header slow to parse, which no page or pixel
 count catches (`400`, `tiff_too_large`). A page whose header or pixels
-can't be read is a `400` (`invalid_input`) — not a server error, and not
+can't be read is a `400` (`tiff_damaged`) — not a server error, and not
 fewer pages without a word; only a pointer to a next page past the end
 of the file (a scanner's stray pointer) ends it quietly. The per-tier
 output cap (see "Output Bandwidth Guards") remains in place as a
@@ -397,7 +397,7 @@ uploaded image to what the service needs. The list is one constant,
 every upload through `open_image()` (both in
 `app/core/image_hardening.py`). A file none of the listed readers
 recognises is answered with HTTP 400 and
-`X-FileMorph-Error-Code: invalid_input`.
+`X-FileMorph-Error-Code: image_unreadable`.
 
 ### Audio and video formats
 
@@ -411,10 +411,11 @@ every upload through `media_input()` (both in
 `app/converters/_ffmpeg.py`). Before a video becomes a GIF, ffprobe reads its
 frame size and length with the same demuxer and decoder lists (`probe_video()`,
 numeric fields only). An upload in another format is answered with HTTP 400
-and `X-FileMorph-Error-Code: invalid_input`. The same goes for a
+and `X-FileMorph-Error-Code: media_unsupported`. The same goes for a
 stream in a codec outside `INPUT_DECODERS`, the decoders for the common audio,
-video and subtitle codecs of these formats, and for a video frame larger than
-4K, 4096 × 2160 pixels (`MAX_PIXELS`), which the decoder refuses to allocate.
+video and subtitle codecs of these formats; a video frame larger than 4K,
+4096 × 2160 pixels (`MAX_PIXELS`), which the decoder refuses to allocate, gets
+`video_too_large`.
 
 ### Audio and video conversions: ffmpeg's limits
 
@@ -422,7 +423,8 @@ The ffmpeg and ffprobe runs of a request share one time limit,
 `MEDIA_SUBPROCESS_TIMEOUT_SECONDS` (default 85 seconds, under the 100 seconds
 a CDN like Cloudflare waits for an answer), the files of a batch included.
 The program is stopped when the time is up, and the file gets a `400`
-(`invalid_input`; video → GIF: `video_too_complex`) whose message names the
+(`media_too_long`, or `media_out_of_time` when the files before it in a batch
+took the time; video → GIF: `video_too_complex`) whose message names the
 next step. On Linux ffmpeg and ffprobe start through
 `app/converters/_limited_exec.py`, which first caps its own address space at
 3 GiB, the size of each file it writes at the request's output cap (1 GiB

@@ -151,7 +151,7 @@ def test_convert_non_utf8_text_returns_400_with_hint(client, auth_headers, name,
         data={"target_format": target},
     )
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_input"
+    assert r.headers.get("X-FileMorph-Error-Code") == "text_not_utf8"
     detail = r.json()["detail"]
     _assert_no_decoder_internals(detail)
     assert _UTF8_HINT in detail

@@ -708,7 +708,7 @@ def test_route_names_a_damaged_image(client, auth_headers, monkeypatch):
     r = _post(client, auth_headers, _pdf([200]), truncated, insert_name="scan.jpg")
 
     assert r.status_code == 400
-    assert (_code(r), _field(r)) == ("invalid_input", "insert_file")
+    assert (_code(r), _field(r)) == ("image_unreadable", "insert_file")
 
 
 # pytest resets the warning filters per test; apply_hardening turns the warning into

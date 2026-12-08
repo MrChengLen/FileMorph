@@ -172,11 +172,11 @@ def open_image(fp: str | os.PathLike[str] | IO[bytes]) -> ImageFile.ImageFile:
     # Image.ID lists the registered readers in Pillow's own detection order.
     formats = [fmt for fmt in Image.ID if fmt in IMAGE_INPUT_FORMATS]
     if _wide_icon(fp):
-        raise InvalidInputError(_UNREADABLE_IMAGE)
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable")
     try:
         img = Image.open(fp, formats=formats)
     except UnidentifiedImageError as exc:
-        raise InvalidInputError(_UNREADABLE_IMAGE) from exc
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable") from exc
     img.filename = ""
     try:
         read_in_rows(img)
@@ -223,7 +223,7 @@ def read_in_rows(img: ImageFile.ImageFile) -> None:
         return
     row, stride = max(widths), max(strides)
     if stride > max(2 * row, ImageFile.MAXBLOCK):
-        raise InvalidInputError(_UNREADABLE_IMAGE)
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable")
     block = min(max(row, stride), file_size(img))
     image = weakref.ref(img)  # the image holds the hook: no cycle
 
