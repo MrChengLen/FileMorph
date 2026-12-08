@@ -217,21 +217,26 @@ OTHER_PEOPLES_DATA = {
 
 @pytest.mark.parametrize("locale", ["de", "en"])
 def test_uploads_of_other_peoples_data_point_to_the_terms(client, locale):
-    paragraphs = _main(client, locale).find_all("p")
-    uploads = next(p for p in paragraphs if p.strong and _text(p.strong).startswith("2a."))
+    headings = _main(client, locale).find_all("h3")
+    uploads = next(h for h in headings if _text(h).startswith("2a.")).parent
     assert OTHER_PEOPLES_DATA[locale] in _text(uploads)
     assert uploads.find("a", href=f"/{locale}/terms")
+
+
+# Shorter strings (such as "see") can turn up inside German text by chance.
+MIN_CHECKED_MSGID_CHARS = 8
 
 
 def test_german_text_says_du_and_has_no_english_fallback(client, redact_enabled):
     # With the redaction add-on on, so § 2i is rendered too.
     text = _text(_main(client, "de"))
     assert not re.search(r"\b(Ihr|Ihre|Ihrer|Ihren|Ihrem|Ihnen)\b", text)
-    # Every longer English string of the template must be translated; a
-    # missing or fuzzy entry falls back to the English msgid silently.
+    # Every English string of the template must be translated; a missing or
+    # fuzzy entry falls back to the English msgid silently. The list items
+    # are short ("the time"), so only the shortest strings are left out.
     with TEMPLATE.open("rb") as fh:
         msgids = [msg for _, _, msg, _ in babel_extract(fh, ["_"], [], {})]
-    leaked = [msg[:60] for msg in msgids if len(msg) > 40 and msg in text]
+    leaked = [msg[:60] for msg in msgids if len(msg) >= MIN_CHECKED_MSGID_CHARS and msg in text]
     assert not leaked, leaked
 
 
