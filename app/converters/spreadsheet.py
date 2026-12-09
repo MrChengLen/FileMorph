@@ -16,6 +16,12 @@ from app.converters.registry import register
 if TYPE_CHECKING:
     from openpyxl import Workbook
 
+_NO_CELLS = (
+    "This workbook has no worksheet with cells to export. Add a worksheet with the data, "
+    "save, and try again."
+)
+_NOT_A_TABLE = "JSON must be a non-empty array of objects for CSV conversion."
+
 
 class _CappedText:
     """A UTF-8 text file that raises :class:`OutputTooLargeError` once more
@@ -93,10 +99,7 @@ class XlsxToCsvConverter(BaseConverter):
             if not hasattr(ws, "iter_rows"):  # a chart sheet is active, or none is
                 ws = next(iter(wb.worksheets), None)
             if ws is None:
-                raise InvalidInputError(
-                    "This workbook has no worksheet with cells to export. Add a "
-                    "worksheet with the data, save, and try again."
-                )
+                raise InvalidInputError(_NO_CELLS, code="workbook_empty")
             with output_path.open("w", newline="", encoding="utf-8") as f:
                 # csv writes None as "" and str() of everything else.
                 rows = ws.iter_rows(values_only=True)
@@ -155,7 +158,7 @@ class JsonToCsvConverter(BaseConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         data = json.loads(read_utf8_text(input_path))
         if not isinstance(data, list) or not data:
-            raise InvalidInputError("JSON must be a non-empty array of objects for CSV conversion.")
+            raise InvalidInputError(_NOT_A_TABLE, code="json_not_table")
         fieldnames = list(data[0].keys())
         limit = kwargs.get("max_output_bytes")
         # Each field of each row takes at least a separator in the CSV.

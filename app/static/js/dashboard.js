@@ -191,7 +191,8 @@ async function createKey() {
     res = await window.FM.authFetch('/api/v1/keys', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: 'My API Key' }),
+      // The key keeps the name it gets here, in the page's language.
+      body: JSON.stringify({ label: _t('apiKeyDefaultLabel', 'My API Key') }),
     });
   } catch (err) { /* network error: reported below, the button comes back */ }
   btn.disabled = false;

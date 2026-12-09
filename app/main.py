@@ -43,6 +43,7 @@ from app.core.data_classification import (
     normalize_classification as _normalize_data_classification,
 )
 from app.core.email import smtp_configured
+from app.core.errors import CodedHTTPException, coded_http_exception_handler
 from app.core.engine import ENGINE_DIR, ENGINE_URL_PREFIX, EngineFiles, engine_tree_hash
 from app.core.i18n import (
     SUPPORTED_LOCALES,
@@ -314,6 +315,8 @@ app = FastAPI(
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# A refusal with the numbers its text names next to ``detail`` (app/core/errors.py).
+app.add_exception_handler(CodedHTTPException, coded_http_exception_handler)
 
 # Request-body limits (app/core/request_limits.py). Added first, so it is the
 # innermost middleware: its 413/415 answers pass through CORS and the
@@ -339,6 +342,7 @@ app.add_middleware(
         "X-FileMorph-Converged",
         "X-FileMorph-Recompressible-Images",
         "X-FileMorph-Batch-Failed",
+        "X-FileMorph-Batch-Failure-Codes",
         "X-FileMorph-Batch-Failures",
         "X-FileMorph-Batch-Notes",
         "X-FileMorph-Batch-Succeeded",
