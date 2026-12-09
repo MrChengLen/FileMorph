@@ -106,13 +106,14 @@ What that means for an operator:
   against a system `libheif` without an `x265` encoder, at the cost of any
   future HEVC-encode capability, or HEIC input dropped entirely. Each is a
   build-time choice with no code changes; raise it in the pilot conversation
-  if it applies. The system libheif has to be libheif 1.23.4 or newer, or the
+  if it applies. The system libheif has to be libheif 1.23.7 or newer, or the
   build stops with an error (see the HEIC note in [`formats.md`](./formats.md)).
   Debian packages libheif's `x265` encoder as a separate plugin that is only
   recommended, so `apt-get install --no-install-recommends libheif-dev` gives
-  an `x265`-free `libheif`; Debian 13 shipped 1.19.8, and 1.23.4 came as a
-  security update (DSA-6523-1, 2026-09-28) that a default apt setup installs.
-  Such a build loads the system libheif, which is then patched through the
+  an `x265`-free `libheif`, but Debian 13 has 1.23.6 (DSA-6583-1, 2026-10-24),
+  below that minimum: until it brings 1.23.7, build libheif from source
+  without `x265` and keep that build patched yourself. A build against a
+  distribution's libheif loads it, and it is then patched through the
   distribution. The image's FFmpeg contains `x265` as well (see below), so a
   GPL-free image needs both changes.
 
@@ -200,7 +201,7 @@ BSD-2-Clause, BSD-3-Clause, ISC).
   wheel (or dropping HEIC input) — all to chase a paperwork concern that the
   separate-program boundary and the never-invoked status already resolve.
   The GPL-free builds (LGPL-only FFmpeg; `pillow-heif` rebuilt `--no-binary`
-  against an `x265`-free libheif 1.23.4 or newer) are offered **per
+  against an `x265`-free libheif 1.23.7 or newer) are offered **per
   Compliance agreement** for deployments with a hard zero-GPL-in-the-artifact
   requirement; they are not the default because they degrade the product for
   everyone else.

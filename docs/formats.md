@@ -68,14 +68,13 @@ A complete reference of all supported input and output formats, with notes on qu
 > no system package is needed. There are wheels for 64-bit x86 and ARM on Linux,
 > macOS and Windows. Only if pip has to build `pillow-heif` from source (no wheel
 > for your platform) does it need libheif from the system, and `pillow-heif`
-> 1.8.1, the version FileMorph pins, requires libheif 1.23.4 or newer — against
+> 1.9.0, the version FileMorph pins, requires libheif 1.23.7 or newer — against
 > an older one the build stops with an error. Many distributions package an
 > older libheif (check with `apt-cache policy libheif-dev` on Debian/Ubuntu):
-> Debian 13 shipped 1.19.8, and 1.23.4 came as a security update (DSA-6523-1,
-> 2026-09-28) that a default apt setup installs. Where yours is older, build
-> libheif from source first, and keep that build patched yourself: it parses
-> every uploaded HEIC file. Without `pillow-heif`, HEIC/HEIF are not offered as
-> input formats.
+> Debian 13 has 1.23.6 from a security update (DSA-6583-1, 2026-10-24), below
+> that minimum. Where yours is older, build libheif from source first, and
+> keep that build patched yourself: it parses every uploaded HEIC file.
+> Without `pillow-heif`, HEIC/HEIF are not offered as input formats.
 
 > **Quality of a conversion (Web UI)**: converting has no quality setting in
 > the web UI. JPG, WebP and AVIF (and video, see below) are saved at quality
