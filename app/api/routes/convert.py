@@ -30,6 +30,7 @@ from app.core.batch import (
 )
 from app.core.concurrency import acquire_slot
 from app.core.data_classification import DEFAULT_CLASSIFICATION as DATA_CLASSIFICATION_DEFAULT
+from app.core.errors import CodedHTTPException
 from app.core.image_hardening import DECOMPRESSION_BOMB
 from app.core.metrics import increment as metric_increment
 from app.core.observability import record_conversion
@@ -113,12 +114,17 @@ async def _do_convert(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot determine source format from filename.",
+            headers={"X-FileMorph-Error-Code": "unsupported_format"},
         )
 
     try:
         converter = get_converter(src_ext, tgt_ext)
     except UnsupportedConversionError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(e),
+            headers={"X-FileMorph-Error-Code": "unsupported_format"},
+        )
 
     # Tier-based file size enforcement (per-tier limits: app/core/quotas.py).
     # ``tier`` is passed in from the wrapper that already acquired the
@@ -134,10 +140,11 @@ async def _do_convert(
         # conversion completed). Both currently return 413; without the
         # disambiguator the client cannot tell whether to apologise for
         # the user's input or to suggest a more efficient target format.
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=detail,
-            headers={"X-FileMorph-Error-Code": "input_too_large"},
+        raise CodedHTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            detail,
+            code="input_too_large",
+            values={"max_size_mb": quota.max_file_size_bytes // _MB},
         )
 
     # PR-M: monthly API-call quota gate. Anonymous + Enterprise tiers
@@ -207,9 +214,10 @@ async def _do_convert(
         except InvalidInputError as exc:
             # The converter named a problem the user can fix (e.g. a text file
             # that isn't UTF-8). Its message is caller-safe; a 400 tells the
-            # user what to change, where the generic 500 was a dead end. An
-            # error with its own code keeps it (an encrypted PDF the code it
-            # has on the PDF routes, a video too long for a GIF its own).
+            # user what to change, where the generic 500 was a dead end. Its
+            # code goes along (an encrypted PDF the code it has on the PDF
+            # routes, a video too long for a GIF its own), and the numbers its
+            # code carries into the body: the page words it in its language.
             code = getattr(exc, "error_code", "invalid_input")
             logger.info(
                 "invalid input rejected: %s -> %s (%s)",
@@ -218,10 +226,8 @@ async def _do_convert(
                 exc,
                 extra={"operation": "convert", "reason": code},
             )
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-                headers={"X-FileMorph-Error-Code": code},
+            raise CodedHTTPException(
+                status.HTTP_400_BAD_REQUEST, str(exc), code=code, values=exc.values
             )
         except Exception:
             # A-3: log the failure server-side (type and traceback; the text only
@@ -485,9 +491,15 @@ async def _do_convert_batch(
 
         try:
             if not src_ext:
-                raise BatchFileError("Cannot determine source format from filename.")
+                raise BatchFileError(
+                    "Cannot determine source format from filename.", code="unsupported_format"
+                )
             if size_in > quota.max_file_size_bytes:
-                raise BatchFileError(file_too_large_message(tier, quota.max_file_size_bytes))
+                raise BatchFileError(
+                    file_too_large_message(tier, quota.max_file_size_bytes),
+                    code="input_too_large",
+                    values={"max_size_mb": quota.max_file_size_bytes // _MB},
+                )
             converter = get_converter(src_ext, tgt_ext)
 
             tmp_dir = tempfile.mkdtemp(prefix="fm_")
@@ -503,7 +515,7 @@ async def _do_convert_batch(
                 with open(input_path, "rb") as f:
                     header = f.read(16)
                 if any(header.startswith(sig) for sig in BLOCKED_MAGIC):
-                    raise BatchFileError("File type not permitted.")
+                    raise BatchFileError("File type not permitted.", code="file_type_not_permitted")
 
                 try:
                     await asyncio.to_thread(
@@ -526,7 +538,8 @@ async def _do_convert_batch(
                         tip = getattr(converter, "output_cap_tip", None) or "Try WebP/AVIF"
                     raise BatchFileError(
                         f"{_output_too_large(output_disk_size, quota.output_cap_bytes)} "
-                        f"{tip}. {higher_cap_hint(tier)}"
+                        f"{tip}. {higher_cap_hint(tier)}",
+                        code="output_cap_exceeded",
                     )
 
                 content = output_path.read_bytes()
@@ -553,7 +566,11 @@ async def _do_convert_batch(
         except UnsupportedConversionError as e:
             results.append(
                 BatchFileResult(
-                    name=out_name, status="error", size_in=size_in, error_message=str(e)
+                    name=out_name,
+                    status="error",
+                    size_in=size_in,
+                    error_message=str(e),
+                    error_code="unsupported_format",
                 )
             )
             metric_counts["failures.convert"] = metric_counts.get("failures.convert", 0) + 1
@@ -565,7 +582,12 @@ async def _do_convert_batch(
             # internals, so they take the generic branch below (CWE-209).
             results.append(
                 BatchFileResult(
-                    name=out_name, status="error", size_in=size_in, error_message=str(e)
+                    name=out_name,
+                    status="error",
+                    size_in=size_in,
+                    error_message=str(e),
+                    error_code=getattr(e, "error_code", "invalid_input"),
+                    error_values=e.values,
                 )
             )
             metric_counts["failures.convert"] = metric_counts.get("failures.convert", 0) + 1
@@ -578,6 +600,7 @@ async def _do_convert_batch(
                     status="error",
                     size_in=size_in,
                     error_message="Conversion failed. Verify the file is valid.",
+                    error_code="convert_failed",
                 )
             )
             metric_counts["failures.convert"] = metric_counts.get("failures.convert", 0) + 1

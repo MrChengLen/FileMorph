@@ -6,7 +6,7 @@ The image converters and compressors open uploads through
 ``Image.open``: Pillow tries only the readers in ``IMAGE_INPUT_FORMATS``
 (JPEG, PNG, WebP, GIF, BMP, TIFF, ICO, HEIF, AVIF), not the others it ships.
 A file none of them reads is an ``InvalidInputError``. The upload routes
-answer it with 400 ``invalid_input`` and one fixed message, whether the file
+answer it with 400 ``image_unreadable`` and one fixed message, whether the file
 is damaged, not an image, or in another format.
 
 Pinned here:
@@ -169,9 +169,9 @@ _UNREADABLE_UPLOADS = [
 ]
 
 
-def _assert_invalid_input(r) -> None:
+def _assert_unreadable(r) -> None:
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_input"
+    assert r.headers.get("X-FileMorph-Error-Code") == "image_unreadable"
     assert r.json()["detail"] == _UNREADABLE_IMAGE
 
 
@@ -184,7 +184,7 @@ def test_convert_answers_400(client, auth_headers, payload, target):
         files={"file": ("photo.png", payload, "image/png")},
         data={"target_format": target},
     )
-    _assert_invalid_input(r)
+    _assert_unreadable(r)
 
 
 @pytest.mark.parametrize("form", [{"quality": "70"}, {"target_size_kb": "20"}], ids=["q", "kb"])
@@ -196,7 +196,7 @@ def test_compress_answers_400(client, auth_headers, payload, form):
         files={"file": ("photo.jpg", payload, "image/jpeg")},
         data=form,
     )
-    _assert_invalid_input(r)
+    _assert_unreadable(r)
 
 
 def test_convert_batch_reports_the_message(client, auth_headers):

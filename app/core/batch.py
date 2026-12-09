@@ -8,6 +8,7 @@ import json
 import zipfile
 from dataclasses import dataclass, field
 from typing import Literal
+from urllib.parse import urlencode
 
 # The download name of every batch's ZIP; app/static/js/app.js falls back to
 # it when a response names none.
@@ -17,9 +18,16 @@ BATCH_ZIP_NAME = "filemorph-batch.zip"
 class BatchFileError(Exception):
     """A per-file batch rejection written for the client (e.g. size, magic bytes).
 
-    Batch routes report ``str(exc)`` for it; any other exception is logged and
-    reported generically, since library errors carry internals (CWE-209).
+    Batch routes report ``str(exc)`` for it, with its ``code`` and the
+    ``values`` its message names, as for an ``InvalidInputError``; any other
+    exception is logged and reported generically, since library errors carry
+    internals (CWE-209).
     """
+
+    def __init__(self, message: str, *, code: str, values: dict[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.error_code = code
+        self.values = dict(values or {})
 
 
 @dataclass
@@ -32,6 +40,11 @@ class BatchFileResult:
     size_out: int = 0
     content: bytes | None = None
     error_message: str = ""
+    # The code of ``error_message`` and the numbers it names, for a page to
+    # word the failure in its language (``X-FileMorph-Error-Code`` and the
+    # JSON body's values of a single file's refusal).
+    error_code: str = ""
+    error_values: dict[str, int] = field(default_factory=dict)
     # ``X-FileMorph-Warnings`` tokens for an output the user should know
     # about, e.g. ``resized=2400x1600`` (see compress.py::target_notes) or
     # ``original=kept`` (compress.py::keep_original).
@@ -89,6 +102,8 @@ def build_batch_zip(
                         "size_in": r.size_in,
                         "size_out": r.size_out if r.status == "ok" else 0,
                         "error_message": r.error_message if r.status == "error" else "",
+                        "error_code": r.error_code if r.status == "error" else "",
+                        "error_values": r.error_values if r.status == "error" else {},
                         "notes": r.notes,
                     }
                     for r in results
@@ -121,6 +136,8 @@ def batch_error_response(results: list[BatchFileResult], summary: dict) -> dict:
                 "status": r.status,
                 "size_in": r.size_in,
                 "error_message": r.error_message,
+                "error_code": r.error_code,
+                "error_values": r.error_values,
                 "notes": r.notes,
             }
             for r in results
@@ -133,7 +150,8 @@ def batch_error_response(results: list[BatchFileResult], summary: dict) -> dict:
 # manifest.json inside the ZIP remains the structured source of
 # truth for callers who want full detail; this surface is for the
 # common interactive flow.
-# Conservative 4 KB across proxies, shared by the Failures and Notes lists.
+# Conservative 4 KB across proxies, shared by the Failures, Failure-Codes and
+# Notes lists.
 _LIST_HEADERS_MAX_BYTES = 4 * 1024
 
 
@@ -150,14 +168,14 @@ def _quote_field(value: str) -> str:
     return quote(value, safe="")
 
 
-def _pair_list(pairs: list[tuple[str, str]], max_bytes: int) -> str:
-    """``<name>|<value>;…`` with both fields URL-encoded, capped at
+def _pair_list(pairs: list[tuple[str, ...]], max_bytes: int) -> str:
+    """``<name>|<value>;…`` with every field URL-encoded, capped at
     ``max_bytes`` with a trailing ``...`` sentinel."""
     entries: list[str] = []
     running_bytes = 0
     truncated = False
-    for name, value in pairs:
-        entry = f"{_quote_field(name)}|{_quote_field(value)}"
+    for fields in pairs:
+        entry = "|".join(_quote_field(field) for field in fields)
         # +1 for the join separator if this isn't the first entry.
         cost = len(entry.encode("ascii")) + (1 if entries else 0)
         if running_bytes + cost > max_bytes:
@@ -176,9 +194,13 @@ def batch_summary_headers(results: list[BatchFileResult], summary: dict) -> dict
     Always emits the three count headers. ``Failures`` lists the
     failed files in ``<name>|<reason>;<name>|<reason>...`` form,
     URL-encoded so a name with spaces or non-ASCII characters
-    transports safely. ``Notes`` lists the files with notes the same
+    transports safely. ``Failure-Codes`` lists them with their codes
+    instead, ``<name>|<code>`` or ``<name>|<code>|<values>`` (the numbers
+    the reason names, ``max_size_mb=20``), for a page to word each reason
+    in its language. ``Notes`` lists the files with notes the same
     way, the value being the comma-joined tokens (``resized=2400x1600``).
-    The two lists share ``_LIST_HEADERS_MAX_BYTES``, the failures first;
+    The lists share ``_LIST_HEADERS_MAX_BYTES``: ``Failure-Codes`` first,
+    then ``Failures``, then ``Notes``;
     a list that would exceed what is left (large batches) is truncated,
     and a ``…`` sentinel signals the
     UI to point at the manifest.json inside the ZIP for the full
@@ -191,8 +213,16 @@ def batch_summary_headers(results: list[BatchFileResult], summary: dict) -> dict
         "X-FileMorph-Batch-Failed": str(summary.get("failed", 0)),
     }
     budget = _LIST_HEADERS_MAX_BYTES
-    failures = [(r.name, r.error_message or "unknown") for r in results if r.status == "error"]
-    if failures:
+    failed = [r for r in results if r.status == "error"]
+    if failed:
+        # The codes first: the web UI words its list from them.
+        codes = [
+            (r.name, r.error_code, *((urlencode(r.error_values),) if r.error_values else ()))
+            for r in failed
+        ]
+        headers["X-FileMorph-Batch-Failure-Codes"] = _pair_list(codes, budget)
+        budget -= len(headers["X-FileMorph-Batch-Failure-Codes"])
+        failures = [(r.name, r.error_message or "unknown") for r in failed]
         headers["X-FileMorph-Batch-Failures"] = _pair_list(failures, budget)
         budget -= len(headers["X-FileMorph-Batch-Failures"])
     notes = [(r.name, ",".join(r.notes)) for r in results if r.status == "ok" and r.notes]

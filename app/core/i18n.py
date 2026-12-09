@@ -435,15 +435,18 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         # self-hosting for everyone and the free account for visitors without one
         # (the server's own messages pick one path per tier) — the account only
         # where accounts exist: a Community Edition instance has none.
+        # {max_size_mb} is the caller's limit, from the body of the refusal (or
+        # a batch file's values).
         "errorInputTooLarge": (
             _(
-                "File too large. Use a smaller file or self-host FileMorph — there you "
-                "set the limits. No account yet? Register free for larger files."
+                "File too large: at most {max_size_mb} MB per file. Use a smaller file or "
+                "self-host FileMorph — there you set the limits. No account yet? Register free "
+                "for larger files."
             )
             if accounts
             else _(
-                "File too large. Use a smaller file or self-host FileMorph — there you "
-                "set the limits."
+                "File too large: at most {max_size_mb} MB per file. Use a smaller file or "
+                "self-host FileMorph — there you set the limits."
             )
         ),
         # The same code in convert mode: a conversion is saved at the server's
@@ -542,12 +545,82 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
             "This TIFF has more pages or pixels than one file may have. Split it into "
             "smaller files (a few pages each) and try again."
         ),
-        # Other failed requests; {status} is the HTTP status, {detail} the
-        # browser's own error text.
+        # X-FileMorph-Error-Code for a file the converter or compressor can't
+        # take, read by app.js (tiff_damaged also by pdf-tools.js): the
+        # server's own texts (app/converters, app/core/image_hardening.py; a
+        # test keeps them equal), so English pages read as before. A code the
+        # server sends with other texts too (file_too_complex) gets this one.
+        # {seconds} comes from the body, as {max_size_mb} does above.
+        "errorFileTooComplex": _(
+            "This file is too large or complex to convert in one go. Split it into smaller "
+            "files and convert them one by one."
+        ),
+        "errorImageUnreadable": _(
+            "Could not read the image: it is damaged or not in a supported image format. "
+            "Save it as PNG or JPEG (e.g. in an image editor) and try again."
+        ),
+        "errorJsonNotTable": _("JSON must be a non-empty array of objects for CSV conversion."),
+        "errorMediaOutOfTime": _(
+            "Not converted: the {seconds} seconds this request may take ran out before this "
+            "file was done. Send it again on its own."
+        ),
+        "errorMediaTooComplex": _(
+            "This file is too large or complex to convert here. Convert a shorter part of it "
+            "or a version with a lower resolution, and try again."
+        ),
+        "errorMediaTooLong": _(
+            "This file takes longer to convert than the {seconds} seconds a request may take "
+            "here. Convert a shorter part of it or a version with a lower resolution, or "
+            "self-host FileMorph and set a longer limit."
+        ),
+        "errorMediaUnsupported": _(
+            "Could not read this file: it is not in one of the audio or video formats "
+            "FileMorph supports. Save it as MP4 (video) or MP3 (audio) and try again."
+        ),
+        "errorNoVideoPicture": _(
+            "This file has no video picture, so it can't become a GIF. Choose a video file "
+            "and try again."
+        ),
+        "errorTextNotUtf8": _(
+            "The file is not UTF-8 text. Re-save it as UTF-8 (in Excel: Save As → CSV UTF-8; "
+            "in text editors: Save As → Encoding) and try again."
+        ),
+        "errorTiffDamaged": _(
+            "A page of this TIFF is damaged and can't be read. Save the file again (for "
+            "example in your scanning app or an image editor) and try again."
+        ),
+        "errorVideoTooLarge": _(
+            "This video is larger than 4K (more than 4096 × 2160 pixels per frame), the most "
+            "FileMorph converts. Export it at 4K or lower and try again."
+        ),
+        "errorWorkbookEmpty": _(
+            "This workbook has no worksheet with cells to export. Add a worksheet with the "
+            "data, save, and try again."
+        ),
+        # The same codes in the page's own words where the server's text names
+        # an API path or an API field (pdf_too_many_pages from a PDF → text
+        # conversion, target_size_unsupported), or differs by format
+        # (unsupported_format).
+        "errorPdfTooManyPages": _(
+            "This PDF has more than 10,000 pages, the most FileMorph converts at once. Extract "
+            "up to 10,000 pages at a time with “Extract PDF pages”, then convert each part."
+        ),
+        "errorTargetSizeUnsupported": _(
+            "A target size works only for JPEG, WebP and AVIF. Compress this file by quality "
+            "instead."
+        ),
+        "errorUnsupportedFormat": _(
+            "FileMorph can't process this file type here. Choose a file in one of the "
+            "supported formats."
+        ),
+        # Other failed requests; {status} is the HTTP status. A lost connection
+        # is worded here: the browser's own error text is English.
         "errorConversionFailed": _("Conversion failed (status {status})."),
         "errorFileTooLarge": _("File too large."),
         "errorInvalidApiKey": _("Invalid API key. Check your key and try again."),
-        "errorNetwork": _("Network error: {detail}"),
+        "errorNetwork": _(
+            "Could not reach FileMorph. Check your internet connection and try again."
+        ),
         "errorTooManyRequests": _("Too many requests. Please wait a moment and try again."),
         # X-FileMorph-Error-Code for the server's own English texts, read by
         # app.js and pdf-tools.js (decompression_bomb: pdfImageTooLarge below).
@@ -589,10 +662,10 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         # Stand-ins in the per-file lists when the server's list is cut short
         # or a file name can't be read.
         "batchMoreInManifest": _("(more — see manifest.json inside the ZIP)"),
-        "batchUnknownName": _("(unknown)"),
         "batchUnparseable": _("(unparseable)"),
         # dashboard.js — API-key management and the question before the
-        # account-deletion form opens
+        # account-deletion form opens; a new key is named in the page's language.
+        "apiKeyDefaultLabel": _("My API Key"),
         "copied": _("Copied!"),
         "copy": _("Copy"),
         "created": _("Created"),
@@ -639,6 +712,7 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         "redactApplying": _("Redacting…"),
         "redactNoFindings": _("No PII detected in this file."),
         "redactFindings": _("{count} item(s) found"),
+        "redactRedacted": _("{count} item(s) redacted"),
         "redactCreditCost": _("Costs {n} credit per file"),
         "redactCreditsRemaining": _("{n} credits remaining"),
         "redactPaidTitle": _("Downloading the redacted file needs a paid plan"),
@@ -653,6 +727,14 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
             "Redaction could not be verified — no file was produced. Please try again."
         ),
         "redactUnsupported": _("Unsupported file. Supported: TXT, DOCX, XLSX."),
+        "redactDocumentUnreadable": _(
+            "Could not read the document — it may be damaged or not a real Office file. "
+            "Open it in Word or Excel, save it again and try again."
+        ),
+        "redactOutputTooLarge": _(
+            "The redacted file would be larger than your plan allows. Split the document "
+            "into smaller files and redact each one."
+        ),
         "redactUnavailable": _("Redaction is not available on this deployment."),
         "redactError": _("Redaction failed. Please try again."),
         "redactPhoneReview": _("Phone numbers are lower-confidence — review before redacting."),

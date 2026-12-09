@@ -85,7 +85,7 @@ def image_to_pdf(input_path: Path, output_path: Path) -> None:
         raise
     except Exception as exc:
         logger.info("image for insertion unreadable: %s", type(exc).__name__)
-        raise InvalidInputError(_UNREADABLE_IMAGE) from None
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable") from None
 
 
 def _is_docx(path: Path) -> bool:
