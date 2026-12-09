@@ -29,6 +29,7 @@ from app.core.quotas import (
 )
 from app.core.templates import templates
 from app.db.base import accounts_enabled
+from tests.support.app_js import error_texts
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -206,13 +207,14 @@ def test_ui_batch_text_spells_out_the_batch_sizes(client, accounts, locale):
 
 def test_web_ui_shows_the_localized_batch_text():
     js = (ROOT / "app/static/js/app.js").read_text(encoding="utf-8")
-    assert "errCode === 'batch_too_large'" in js, "app.js ignores the batch_too_large code"
-    assert "i18n.errorBatchTooLarge" in js, "app.js never shows the localized batch text"
+    assert error_texts(js).get("batch_too_large") == "errorBatchTooLarge", (
+        "app.js never shows the localized batch text"
+    )
     upsell = re.search(r"const UPSELL_ERROR_CODES = \[(.*?)\];", js)
     assert upsell, "UPSELL_ERROR_CODES not found in app.js"
     assert "'batch_too_large'" in upsell.group(1), "no limits link next to the batch text"
-    branch = js[js.index("res.status === 400 && data.detail") : js.index("res.status === 401")]
-    assert "showError(msg, errCode)" in branch, "the 400 branch never passes the code on"
+    passed_on = re.search(r"showError\(errorText\(errCode, data\b[^;]*\), errCode\);", js)
+    assert passed_on, "a refusal with a code never passes the code on"
 
 
 @pytest.mark.parametrize("path", ["/en/", "/en/pdf/split"])

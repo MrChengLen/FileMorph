@@ -195,7 +195,7 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
         nonlocal budget
         budget -= count
         if budget < 0:
-            raise InvalidInputError(_TOO_MANY_OBJECTS)
+            raise InvalidInputError(_TOO_MANY_OBJECTS, code="file_too_complex")
 
     def walk(first_items, children_keys: tuple[str, ...]):
         """Yield the dictionaries reachable through ``children_keys``, each once."""
@@ -418,7 +418,8 @@ class PdfToPdfaConverter(BaseConverter):
         if not _has_pdf_header(input_path):
             raise InvalidInputError(
                 "This file is not a PDF. Convert it to PDF first, then upload "
-                "the PDF to create a PDF/A."
+                "the PDF to create a PDF/A.",
+                code="invalid_pdf",
             )
 
         # Stage 1: optional ghostscript re-render. The gs binary is

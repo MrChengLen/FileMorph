@@ -110,7 +110,7 @@ def test_the_convert_route_names_the_next_step_past_the_limits(client, auth_head
         data={"target_format": "json"},
     )
     assert res.status_code == 400
-    assert res.headers["X-FileMorph-Error-Code"] == "invalid_input"
+    assert res.headers["X-FileMorph-Error-Code"] == "file_too_complex"
     assert "Split it into smaller files" in res.json()["detail"]
 
 

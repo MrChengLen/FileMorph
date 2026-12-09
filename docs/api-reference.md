@@ -128,7 +128,8 @@ Supported inputs: UTF-8 text (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xml`,
 XLSX. Responses are credit-denominated only —
 no model id, token count, or euro cost. Error codes (`X-FileMorph-Error-Code`):
 `ai_unavailable` (503), `ai_plan_required` (403), `ai_credits_exhausted` (402),
-`unsupported_format` (415, incl. PDF by design), `input_too_large` (413),
+`unsupported_format` (415, incl. PDF by design), `input_too_large` (413, the
+limit as `max_size_mb` in the body),
 `file_type_not_permitted` (400), `unknown_entity_type` (400),
 `document_unreadable` (400),
 `redaction_verification_failed` (500, fail-closed — no file returned),
@@ -467,7 +468,8 @@ the two files or the position carries `X-FileMorph-Error-Field: file`,
   engine), a file named `.docx` that isn't one, or one LibreOffice can't
   convert, is a `400` with `word_not_converted`: save it as a PDF in Word and
   insert the PDF. An image that can't be decoded is a `400` with
-  `invalid_input`, one over the size limit `decompression_bomb`.
+  `image_unreadable`, a damaged page of a multi-page TIFF one with
+  `tiff_damaged`, one over the size limit `decompression_bomb`.
 - An unreadable or locked PDF is a `400` with `invalid_pdf`, `pdf_encrypted` or
   `pdf_encryption_unsupported`.
 
@@ -621,6 +623,7 @@ Every successful conversion / compression carries integrity and classification m
 | `X-FileMorph-Converged` | `true` if the output is at most the target size, else `false` | on `/compress` calls with `target_size_kb`, and on `/pdf/compress` |
 | `X-FileMorph-Batch-Total`, `X-FileMorph-Batch-Succeeded`, `X-FileMorph-Batch-Failed` | File counts of the batch | every `200` from `/convert/batch` and `/compress/batch` |
 | `X-FileMorph-Batch-Failures` | The failed files and why (see [Batch headers](#batch-headers)) | batch `200` responses in which at least one file failed |
+| `X-FileMorph-Batch-Failure-Codes` | The failed files with the code of each failure (see [Batch headers](#batch-headers)) | the same responses |
 | `X-FileMorph-Batch-Notes` | The files with notes, e.g. scaled down to fit (see [Batch headers](#batch-headers)) | `/compress/batch` and `/convert/batch` `200` responses in which at least one file has notes |
 | `X-FileMorph-Error-Code` | A fixed code for the reason of an error (see [Error codes](#error-codes)) | the error responses listed there |
 | `X-FileMorph-Error-Field` | The form field an error is about: `file`, `insert_file` or `after_page` | `/pdf/insert` errors about one of its inputs |
@@ -641,8 +644,19 @@ while `manifest.json` in the ZIP always lists every file. The three count
 headers always carry the full totals. A batch in which every file failed
 returns the `422` JSON body instead, without these headers.
 
+`X-FileMorph-Batch-Failure-Codes` lists the same files with the
+[code](#error-codes) of each failure instead of its text, as
+`<name>|<code>` or, for a code that carries numbers (see
+[Error codes](#error-codes)), `<name>|<code>|<values>`
+— the values form-encoded, then percent-encoded like every field, for
+example `big.jpg|input_too_large|max_size_mb%3D20`. A client can word each
+failure in its own language from it; the web UI does. It comes before
+`X-FileMorph-Batch-Failures` within the same 4 KB, and is cut the same way.
+`manifest.json` and the `422` body carry the code and the numbers per file as
+`error_code` and `error_values`.
+
 `X-FileMorph-Batch-Notes` lists, in the same form, each file that has notes,
-within what the failures leave of the same 4 KB; the value is its comma-joined
+within what the failure lists leave of the same 4 KB; the value is its comma-joined
 [target-size notes](#target-size-notes) (`/convert/batch`: `pages=first`, see
 [Conversion warnings](#conversion-warnings)), for example
 `photo_compressed.jpg|resized%3D2400x1600`. The ZIP then contains
@@ -655,7 +669,7 @@ can branch on (the `detail` text may change):
 
 | Code | Status | Meaning |
 |---|---|---|
-| `input_too_large` | `413` | A file is larger than your tier allows per file |
+| `input_too_large` | `413` | A file is larger than your tier allows per file. The JSON body adds `max_size_mb`, that limit in MB |
 | `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it |
 | `request_too_large` | `413` | The request is larger than this server takes: `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint, 1 MB on any other — refused before any work. The JSON body adds `max_size_mb`, that limit in MB |
 | `target_size_exceeds_cap` | `413` | `target_size_kb` (`/compress`, `/compress/batch`) or `target_kb` (`/pdf/compress`) is above your tier's output cap — rejected before any work |
@@ -663,25 +677,45 @@ can branch on (the `detail` text may change):
 | `compress_failed` | `500` | `/compress`: the compression failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `convert_failed` | `500` | `/convert`: the conversion failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `decompression_bomb` | `400` | The image's dimensions exceed the decoder's safety limit (`/convert`, `/compress`, an image for `/pdf/insert`) |
+| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV) or a PDF → PDF; a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files |
 | `file_type_not_permitted` | `400` | The file starts like a program or script (PE, ELF, shell, PHP), whatever its extension — refused on every upload route before any decoder runs. In a batch only that file fails, as a per-file error without the header |
-| `invalid_input` | `400` | A problem you can fix, named in `detail` — e.g. a Markdown, CSV or JSON file that isn't UTF-8, a PDF that can't be read, a PDF → PDF or PDF → TXT conversion of a document over 10 000 pages, a PDF too large or complex to extract its text within 30 seconds, or a table or a PDF (PDF → PDF) too large or complex to convert within the memory, time and file size limits, or a file without a video picture converted to GIF (`/convert`); an image that isn't in a supported format or is too damaged to be recognised (`/convert`, `/compress`, `/pdf/insert`) |
+| `image_unreadable` | `400` | An image that isn't in a supported format or is too damaged to be recognised (`/convert`, `/compress`, `/pdf/insert`) |
+| `invalid_input` | `400` | A problem you can fix that has no code of its own, named in `detail`. The problems this table lists have their own codes; treat it as the general case |
 | `invalid_page_selection` | `400` | `/pdf/extract`: the `pages` selection is malformed, out of range or longer than 65 536 characters |
-| `invalid_pdf` | `400` | `/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`: the PDF can't be read; `/pdf/extract`, `/pdf/split` and `/pdf/insert` also for a PDF with no pages |
+| `invalid_pdf` | `400` | `/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`: the PDF can't be read; `/pdf/extract`, `/pdf/split` and `/pdf/insert` also for a PDF with no pages. `/convert`: a PDF converted to TXT, PDF or PDF/A that can't be read |
 | `invalid_position` | `400` | `/pdf/insert`: `after_page` is past the PDF's last page; `X-FileMorph-Page-Count` carries its page count |
+| `json_not_table` | `400` | `/convert` JSON → CSV: the JSON is not a non-empty array of objects |
+| `media_out_of_time` | `400` | `/convert`, `/compress` and their batch routes: the time a request has for its audio and video work (`MEDIA_SUBPROCESS_TIMEOUT_SECONDS`, 85 s by default, shared by a batch's files) ran out before this file was done — in a batch, the files before it took it. Send it again on its own. The JSON body adds `seconds`, that limit |
+| `media_too_complex` | `400` | `/convert`, `/compress`: the audio or video file is too large or complex to convert within the memory and CPU time limits. Convert a shorter part or a lower resolution |
+| `media_too_long` | `400` | `/convert`, `/compress`: the audio or video file takes longer than `MEDIA_SUBPROCESS_TIMEOUT_SECONDS` (85 s by default) to convert (video → GIF: `video_too_complex`). The JSON body adds `seconds`, that limit |
+| `media_unsupported` | `400` | `/convert`, `/compress`: the file isn't in one of the audio or video formats FileMorph reads, or has a stream in a codec outside them |
 | `no_audio_track` | `400` | `/convert` video → audio (MP3, M4A, WAV, …): the video has no sound to save. Choose a video with sound |
+| `no_video_picture` | `400` | `/convert` video → GIF: the file has no video picture, e.g. an audio file. Choose a video file |
 | `pdf_encrypted` | `400` | The PDF needs a password to open (`/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`, `/convert`); remove the password and upload it again |
 | `pdf_encryption_unsupported` | `400` | The PDF is encrypted with a certificate or a method FileMorph can't open, so no password would help (`/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`, `/convert`); remove the protection, e.g. by asking the sender for an unprotected copy |
 | `pdf_too_complex` | `400` | `/pdf/compress`: the PDF is too large or complex to compress within the memory, time and file size limits. Extract fewer pages with `/pdf/extract` and compress them in parts. `/pdf/split`: the same for splitting — extract fewer pages, then split them in parts. `/pdf/extract`: the PDF is too large or complex to extract the selected pages within those limits; select fewer pages. `/pdf/insert`: the files are too large or complex to combine within those limits |
-| `pdf_too_many_pages` | `400` | Over the 10 000-page cap: `/pdf/split` for a PDF with more pages, `/pdf/extract` for a selection that covers more, `/pdf/insert` for both files together. Extract in parts of up to 10 000 pages; for `/pdf/split`, then split each part |
+| `pdf_too_many_pages` | `400` | Over the 10 000-page cap: `/pdf/split` for a PDF with more pages, `/pdf/extract` for a selection that covers more, `/pdf/insert` for both files together, `/convert` PDF → PDF and PDF → TXT for a PDF with more. Extract in parts of up to 10 000 pages; for `/pdf/split`, then split each part |
 | `server_busy` | `503` | The server is at its global concurrency cap (`MAX_GLOBAL_CONCURRENCY`) and did not process the request; retry after `Retry-After` seconds |
+| `target_size_unsupported` | `415` | `/compress`, `/compress/batch`: `target_size_kb` with a format other than JPEG, WebP or AVIF. Leave it out: video then compresses by quality, PNG and TIFF losslessly |
+| `text_not_utf8` | `400` | `/convert`: a Markdown, CSV or JSON file that isn't UTF-8 text. Save it as UTF-8 |
+| `tiff_damaged` | `400` | `/convert`, `/compress`, `/pdf/insert`: a page of a multi-page TIFF is damaged and can't be read. Save the file again |
 | `tiff_too_large` | `400` | `/compress`, `/convert` to PDF or TIFF, `/pdf/insert` (field `insert_file`): a multi-page TIFF with more than 1 000 pages, or whose pages together take more memory than one colour image at the size limit (`FILEMORPH_IMAGE_MAX_MEGAPIXELS`, 89 by default; a black-and-white or grey page takes a quarter of a colour one), or whose pages take longer than 15 seconds to read — its pages are decoded at once. Split it into smaller files |
-| `unsupported_format` | `415` | `/pdf/insert`: the file to insert is not a PDF, a `.docx` or a supported image |
+| `unsupported_format` | `415` | `/pdf/insert`: the file to insert is not a PDF, a `.docx` or a supported image. Also `/convert` (`400` for a file name without an extension, `422` for a pair FileMorph doesn't convert) and `/compress` (`422` for a format it doesn't compress) |
 | `video_too_complex` | `400` | `/convert` video → GIF: the video has more than 4096 × 2160 pixels, or can't be turned into a GIF within 85 seconds. Use a shorter clip or a lower resolution |
+| `video_too_large` | `400` | `/convert`, `/compress`: the video has more than 4096 × 2160 pixels per frame (video → GIF: `video_too_complex`). Export it at 4K or lower |
 | `video_too_long` | `400` | `/convert` video → GIF: the video is longer than 30 seconds. It is refused, not cut short; shorten it first, or convert it to MP4 or WebM |
 | `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
+| `workbook_empty` | `400` | `/convert` XLSX → CSV: the workbook has no worksheet with cells, e.g. only chart sheets. Add a worksheet with the data |
 
 The redaction endpoints add codes of their own, listed under
 [AI operations](#ai-operations--pii-redaction-enterprise-edition-add-on).
+These refusals carry the number their `detail` names in the JSON body too,
+next to `detail`, so a client can word the refusal itself: `max_size_mb`
+(`input_too_large`, `request_too_large`) and `seconds` (`media_too_long`,
+`media_out_of_time`). Other refusals, such as `output_cap_exceeded`, name
+their numbers only in `detail`. In a batch each failed file has its code and
+these numbers as `error_code` and `error_values` (see
+[Batch headers](#batch-headers)).
 Errors without the header — for example validation errors (`422`), rate
 limits (`429`), the catch-all `500` `"Internal server error."` and the PDF
 tools' `500`s — are identified by status and `detail`.
@@ -777,7 +811,7 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 
 | HTTP Status | Meaning |
 |---|---|
-| `400 Bad Request` | Missing or malformed request data (e.g. filename without extension), a batch with more files than your tier allows (`X-FileMorph-Error-Code: batch_too_large`), or file content that has to be fixed first — e.g. a Markdown, CSV or JSON file that isn't UTF-8 or an image that can't be recognised (`X-FileMorph-Error-Code: invalid_input`; `detail` names the fix), a password-protected PDF (`pdf_encrypted`) or a certificate-encrypted one (`pdf_encryption_unsupported`), or a video too long or too large for a GIF (`video_too_long`, `video_too_complex`), or a video without sound saved as audio (`no_audio_track`), or a file that starts like a program or script (`file_type_not_permitted`) |
+| `400 Bad Request` | Missing or malformed request data (e.g. filename without extension), a batch with more files than your tier allows (`X-FileMorph-Error-Code: batch_too_large`), or file content that has to be fixed first — e.g. a Markdown, CSV or JSON file that isn't UTF-8 (`X-FileMorph-Error-Code: text_not_utf8`) or an image that can't be recognised (`image_unreadable`; `detail` names the fix), a password-protected PDF (`pdf_encrypted`) or a certificate-encrypted one (`pdf_encryption_unsupported`), or a video too long or too large for a GIF (`video_too_long`, `video_too_complex`), or a video without sound saved as audio (`no_audio_track`), or a file that starts like a program or script (`file_type_not_permitted`) |
 | `401 Unauthorized` | An `X-API-Key` was sent but is not valid, or an endpoint that needs an account (`/auth/me`, `/keys`, `/billing/*`, …) got no valid `Authorization: Bearer` token. The file endpoints need no credentials: without them — or with an expired Bearer token — they run on the anonymous tier (see [Authentication](#authentication)) |
 | `403 Forbidden` | Authenticated but role/tier doesn't permit the action (e.g. non-admin hitting `/cockpit/*`) |
 | `413 Content Too Large` | Request exceeds `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint or 1 MB on any other endpoint (`request_too_large`, the limit as `max_size_mb` in the body), a file exceeds your tier's size cap, or the output exceeds your tier's output cap |

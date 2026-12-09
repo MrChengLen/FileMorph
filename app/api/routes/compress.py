@@ -35,6 +35,7 @@ from app.core.batch import (
 )
 from app.core.concurrency import acquire_slot
 from app.core.data_classification import DEFAULT_CLASSIFICATION as DATA_CLASSIFICATION_DEFAULT
+from app.core.errors import CodedHTTPException
 from app.core.image_hardening import DECOMPRESSION_BOMB
 from app.core.metrics import increment as metric_increment
 from app.core.observability import record_conversion
@@ -159,6 +160,7 @@ async def _do_compress(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Compression not supported for '.{ext}'. Supported: {IMAGE_FMTS + VIDEO_FMTS}",
+            headers={"X-FileMorph-Error-Code": "unsupported_format"},
         )
 
     # Tier-based file size enforcement (per-tier limits: app/core/quotas.py).
@@ -168,10 +170,11 @@ async def _do_compress(
     quota = get_quota(tier)
     if file.size is not None and file.size > quota.max_file_size_bytes:
         detail = file_too_large_message(tier, quota.max_file_size_bytes)
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=detail,
-            headers={"X-FileMorph-Error-Code": "input_too_large"},
+        raise CodedHTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            detail,
+            code="input_too_large",
+            values={"max_size_mb": quota.max_file_size_bytes // _MB},
         )
 
     # PR-M: monthly API-call quota gate. See app/core/usage.py.
@@ -186,6 +189,7 @@ async def _do_compress(
                     "Leave out target_size_kb: video then compresses by quality, "
                     "PNG and TIFF losslessly."
                 ),
+                headers={"X-FileMorph-Error-Code": "target_size_unsupported"},
             )
         target_bytes = target_size_kb * 1024
         if target_bytes > quota.output_cap_bytes:
@@ -270,11 +274,12 @@ async def _do_compress(
             # A problem the user can fix, e.g. an image that can't be read in a
             # supported format. The message is caller-safe; same 400 as /convert.
             logger.info("invalid input rejected: compress %s (%s)", ext, exc)
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-                # A subclass with its own code (tiff_too_large), as in /convert.
-                headers={"X-FileMorph-Error-Code": getattr(exc, "error_code", "invalid_input")},
+            raise CodedHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                str(exc),
+                # Its code and the numbers it names, as in /convert.
+                code=getattr(exc, "error_code", "invalid_input"),
+                values=exc.values,
             )
         except Exception:
             # A-3: log the failure server-side (type and traceback; the text only
@@ -535,11 +540,19 @@ async def _do_compress_batch(
 
         try:
             if not ext:
-                raise BatchFileError("Cannot determine format from filename.")
+                raise BatchFileError(
+                    "Cannot determine format from filename.", code="unsupported_format"
+                )
             if ext not in IMAGE_FMTS and ext not in VIDEO_FMTS:
-                raise BatchFileError(f"Compression not supported for '.{ext}'.")
+                raise BatchFileError(
+                    f"Compression not supported for '.{ext}'.", code="unsupported_format"
+                )
             if size_in > quota.max_file_size_bytes:
-                raise BatchFileError(file_too_large_message(tier, quota.max_file_size_bytes))
+                raise BatchFileError(
+                    file_too_large_message(tier, quota.max_file_size_bytes),
+                    code="input_too_large",
+                    values={"max_size_mb": quota.max_file_size_bytes // _MB},
+                )
 
             tmp_dir = tempfile.mkdtemp(prefix="fm_")
             try:
@@ -554,7 +567,7 @@ async def _do_compress_batch(
                 with open(input_path, "rb") as f:
                     header = f.read(16)
                 if any(header.startswith(sig) for sig in BLOCKED_MAGIC):
-                    raise BatchFileError("File type not permitted.")
+                    raise BatchFileError("File type not permitted.", code="file_type_not_permitted")
 
                 notes: list[str] = []
                 if target_size_kb is not None:
@@ -562,7 +575,8 @@ async def _do_compress_batch(
                         raise BatchFileError(
                             "Target-size compression supports only JPEG, WebP and AVIF. "
                             "Leave out target_size_kb: video then compresses by quality, "
-                            "PNG and TIFF losslessly."
+                            "PNG and TIFF losslessly.",
+                            code="target_size_unsupported",
                         )
                     target_result = await asyncio.to_thread(
                         compress_image_to_target,
@@ -587,7 +601,8 @@ async def _do_compress_batch(
                     except OutputTooLargeError:  # ffmpeg stopped writing at the cap
                         raise BatchFileError(
                             f"Output too large (over the {quota.output_cap_bytes // _MB} MB "
-                            f"cap). Lower the quality. {higher_cap_hint(tier)}"
+                            f"cap). Lower the quality. {higher_cap_hint(tier)}",
+                            code="output_cap_exceeded",
                         ) from None
 
                 if ext in IMAGE_FMTS:
@@ -608,7 +623,8 @@ async def _do_compress_batch(
                     out_mb = output_disk_size // _MB
                     raise BatchFileError(
                         f"Output too large ({out_mb} MB > {cap_mb} MB cap). "
-                        f"Lower the quality. {higher_cap_hint(tier)}"
+                        f"Lower the quality. {higher_cap_hint(tier)}",
+                        code="output_cap_exceeded",
                     )
 
                 content = output_path.read_bytes()
@@ -633,7 +649,12 @@ async def _do_compress_batch(
             # logged and reported generically below.
             results.append(
                 BatchFileResult(
-                    name=out_name, status="error", size_in=size_in, error_message=str(e)
+                    name=out_name,
+                    status="error",
+                    size_in=size_in,
+                    error_message=str(e),
+                    error_code=getattr(e, "error_code", "invalid_input"),
+                    error_values=e.values,
                 )
             )
             metric_counts["failures.compress"] = metric_counts.get("failures.compress", 0) + 1
@@ -646,6 +667,7 @@ async def _do_compress_batch(
                     status="error",
                     size_in=size_in,
                     error_message="Compression failed. Verify the file is valid.",
+                    error_code="compress_failed",
                 )
             )
             metric_counts["failures.compress"] = metric_counts.get("failures.compress", 0) + 1

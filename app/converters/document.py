@@ -514,7 +514,7 @@ class PdfToTxtConverter(BaseConverter):
             )
         except subprocess.TimeoutExpired:
             logger.info("pdf to txt: stopped after %s s", _TEXT_TIME_LIMIT_SECONDS)
-            raise InvalidInputError(_TEXT_TOO_LARGE) from None
+            raise InvalidInputError(_TEXT_TOO_LARGE, code="file_too_complex") from None
         outcome, _, detail = (result.stdout.strip().splitlines() or [""])[-1].partition(" ")
         if outcome == "ok":
             return output_path
@@ -523,15 +523,17 @@ class PdfToTxtConverter(BaseConverter):
         if outcome == "unsupported_encryption":
             raise UnsupportedPdfEncryptionError()
         if outcome == "too_many_pages":
-            raise InvalidInputError(_TEXT_TOO_MANY_PAGES)
+            raise InvalidInputError(_TEXT_TOO_MANY_PAGES, code="pdf_too_many_pages")
         if outcome == "too_large":
-            raise InvalidInputError(_TEXT_TOO_LARGE)
+            raise InvalidInputError(_TEXT_TOO_LARGE, code="file_too_complex")
         if outcome == "unreadable":
             logger.info("unreadable PDF: %s", detail)
-            raise InvalidInputError("Could not read the PDF. Verify the file is valid.")
+            raise InvalidInputError(
+                "Could not read the PDF. Verify the file is valid.", code="invalid_pdf"
+            )
         if result.returncode < 0:  # stopped by a signal: memory, CPU time or file size
             logger.info("pdf to txt: stopped by a limit (status %s)", result.returncode)
-            raise InvalidInputError(_TEXT_TOO_LARGE)
+            raise InvalidInputError(_TEXT_TOO_LARGE, code="file_too_complex")
         # A logged error shows its type, not its text: name the child's here,
         # and nothing that isn't a name.
         failure = detail or outcome

@@ -567,10 +567,23 @@ def test_docs_quote_the_batch_size_message(client, sample_jpg, accounts):
     [
         ("compress_failed", 500),
         ("convert_failed", 500),
+        ("file_too_complex", 400),
         ("file_type_not_permitted", 400),
+        ("image_unreadable", 400),
+        ("json_not_table", 400),
+        ("media_out_of_time", 400),
+        ("media_too_complex", 400),
+        ("media_too_long", 400),
+        ("media_unsupported", 400),
+        ("no_video_picture", 400),
         ("request_too_large", 413),
         ("server_busy", 503),
+        ("target_size_unsupported", 415),
+        ("text_not_utf8", 400),
+        ("tiff_damaged", 400),
         ("tiff_too_large", 400),
+        ("video_too_large", 400),
+        ("workbook_empty", 400),
     ],
 )
 def test_api_reference_lists_the_codes_the_web_ui_words(code, status):
@@ -649,7 +662,7 @@ def test_docs_quote_the_magic_byte_rejection(client, auth_headers):
 
 def test_api_guide_quotes_the_unreadable_image_message(client, auth_headers):
     r = _upload(client, auth_headers, "/api/v1/convert", b"not an image", target_format="png")
-    assert (r.status_code, r.headers.get("X-FileMorph-Error-Code")) == (400, "invalid_input")
+    assert (r.status_code, r.headers.get("X-FileMorph-Error-Code")) == (400, "image_unreadable")
     first_sentence = r.json()["detail"].split(". ")[0]
     assert f'"{first_sentence}. …"' in _flat("api-usage-guide.md")
 

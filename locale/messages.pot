@@ -28,9 +28,6 @@ msgstr ""
 msgid "(more — see manifest.json inside the ZIP)"
 msgstr ""
 
-msgid "(unknown)"
-msgstr ""
-
 msgid "(unparseable)"
 msgstr ""
 
@@ -208,6 +205,16 @@ msgid ""
 msgstr ""
 
 msgid "A description of the vulnerability and its potential impact."
+msgstr ""
+
+msgid ""
+"A page of this TIFF is damaged and can't be read. Save the file again "
+"(for example in your scanning app or an image editor) and try again."
+msgstr ""
+
+msgid ""
+"A target size works only for JPEG, WebP and AVIF. Compress this file by "
+"quality instead."
 msgstr ""
 
 msgid "AGPLv3 for public authorities"
@@ -808,7 +815,25 @@ msgstr ""
 msgid "Could not open the billing portal. Please try again."
 msgstr ""
 
+msgid "Could not reach FileMorph. Check your internet connection and try again."
+msgstr ""
+
 msgid "Could not read the PDF. Verify the file is valid."
+msgstr ""
+
+msgid ""
+"Could not read the document — it may be damaged or not a real Office "
+"file. Open it in Word or Excel, save it again and try again."
+msgstr ""
+
+msgid ""
+"Could not read the image: it is damaged or not in a supported image "
+"format. Save it as PNG or JPEG (e.g. in an image editor) and try again."
+msgstr ""
+
+msgid ""
+"Could not read this file: it is not in one of the audio or video formats "
+"FileMorph supports. Save it as MP4 (video) or MP3 (audio) and try again."
 msgstr ""
 
 msgid "Could not revoke the key. Please try again."
@@ -1074,14 +1099,17 @@ msgstr ""
 msgid "File too large."
 msgstr ""
 
+#, python-brace-format
 msgid ""
-"File too large. Use a smaller file or self-host FileMorph — there you set"
-" the limits."
+"File too large: at most {max_size_mb} MB per file. Use a smaller file or "
+"self-host FileMorph — there you set the limits."
 msgstr ""
 
+#, python-brace-format
 msgid ""
-"File too large. Use a smaller file or self-host FileMorph — there you set"
-" the limits. No account yet? Register free for larger files."
+"File too large: at most {max_size_mb} MB per file. Use a smaller file or "
+"self-host FileMorph — there you set the limits. No account yet? Register "
+"free for larger files."
 msgstr ""
 
 #, python-brace-format
@@ -1104,6 +1132,11 @@ msgid ""
 "searches for the best quality that fits and, if even the lowest quality "
 "is too big, scales the image down and says so. PNG and TIFF below are "
 "compressed losslessly and video by quality, not to a target size."
+msgstr ""
+
+msgid ""
+"FileMorph can't process this file type here. Choose a file in one of the "
+"supported formats."
 msgstr ""
 
 msgid ""
@@ -1626,6 +1659,9 @@ msgstr ""
 msgid "JPEG, WebP and AVIF only."
 msgstr ""
 
+msgid "JSON must be a non-empty array of objects for CSV conversion."
+msgstr ""
+
 msgid "Joined"
 msgstr ""
 
@@ -1737,6 +1773,9 @@ msgstr ""
 msgid "Multi-section page layout was simplified"
 msgstr ""
 
+msgid "My API Key"
+msgstr ""
+
 msgid "Name (optional)"
 msgstr ""
 
@@ -1744,10 +1783,6 @@ msgid "Need a commercial license & SLA? Compliance Edition →"
 msgstr ""
 
 msgid "Need a format that isn't listed?"
-msgstr ""
-
-#, python-brace-format
-msgid "Network error: {detail}"
 msgstr ""
 
 msgid "Never used"
@@ -1798,6 +1833,12 @@ msgstr ""
 msgid ""
 "Not at the moment. If that changes, it will be announced here in advance "
 "— never as a surprise."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"Not converted: the {seconds} seconds this request may take ran out before"
+" this file was done. Send it again on its own."
 msgstr ""
 
 msgid "Not covered yet"
@@ -2796,6 +2837,11 @@ msgid "The email could not be sent right now. Please try again later."
 msgstr ""
 
 msgid ""
+"The file is not UTF-8 text. Re-save it as UTF-8 (in Excel: Save As → CSV "
+"UTF-8; in text editors: Save As → Encoding) and try again."
+msgstr ""
+
+msgid ""
 "The high-fidelity LibreOffice engine wasn't available on this deployment "
 "— output uses the pure-Python fallback pipeline, which simplifies complex"
 " Word features."
@@ -2850,6 +2896,11 @@ msgstr ""
 msgid ""
 "The per-minute rate limit is the same for every plan — for example 10 "
 "requests per minute to convert or compress a file."
+msgstr ""
+
+msgid ""
+"The redacted file would be larger than your plan allows. Split the "
+"document into smaller files and redact each one."
 msgstr ""
 
 msgid ""
@@ -2937,6 +2988,12 @@ msgid ""
 msgstr ""
 
 msgid ""
+"This PDF has more than 10,000 pages, the most FileMorph converts at once."
+" Extract up to 10,000 pages at a time with “Extract PDF pages”, then "
+"convert each part."
+msgstr ""
+
+msgid ""
 "This PDF is password-protected. Remove the password (e.g. open the file "
 "and print it to a new PDF) and try again."
 msgstr ""
@@ -2977,6 +3034,21 @@ msgid ""
 "image (JPG, PNG, HEIC …); save other documents as .docx or PDF first."
 msgstr ""
 
+msgid ""
+"This file has no video picture, so it can't become a GIF. Choose a video "
+"file and try again."
+msgstr ""
+
+msgid ""
+"This file is too large or complex to convert here. Convert a shorter part"
+" of it or a version with a lower resolution, and try again."
+msgstr ""
+
+msgid ""
+"This file is too large or complex to convert in one go. Split it into "
+"smaller files and convert them one by one."
+msgstr ""
+
 #, python-brace-format
 msgid "This file is {ext} and can't become {tgt}. Choose a target below."
 msgstr ""
@@ -2985,6 +3057,13 @@ msgstr ""
 msgid ""
 "This file is {ext}, but the preset is {src} to {tgt}. Choose a target "
 "below, or your {src} file."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"This file takes longer to convert than the {seconds} seconds a request "
+"may take here. Convert a shorter part of it or a version with a lower "
+"resolution, or self-host FileMorph and set a longer limit."
 msgstr ""
 
 msgid "This form needs JavaScript. Please enable it and reload the page."
@@ -3025,6 +3104,11 @@ msgid ""
 msgstr ""
 
 msgid ""
+"This video is larger than 4K (more than 4096 × 2160 pixels per frame), "
+"the most FileMorph converts. Export it at 4K or lower and try again."
+msgstr ""
+
+msgid ""
 "This video is longer than 30 seconds, the maximum for a GIF. Shorten it "
 "to 30 seconds or less (for example in your phone's gallery or a video "
 "editor), or convert it to MP4 or WebM instead."
@@ -3038,6 +3122,11 @@ msgstr ""
 msgid ""
 "This will permanently delete your account, API keys, and cancel any "
 "active subscription. Conversion-job records are anonymized. Continue?"
+msgstr ""
+
+msgid ""
+"This workbook has no worksheet with cells to export. Add a worksheet with"
+" the data, save, and try again."
 msgstr ""
 
 msgid ""
@@ -4013,6 +4102,10 @@ msgstr ""
 
 #, python-brace-format
 msgid "{count} item(s) found"
+msgstr ""
+
+#, python-brace-format
+msgid "{count} item(s) redacted"
 msgstr ""
 
 #, python-brace-format

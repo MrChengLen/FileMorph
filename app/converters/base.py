@@ -20,8 +20,21 @@ class UnsupportedConversionError(Exception):
 class InvalidInputError(Exception):
     """A problem with the upload the user can fix; routes show ``str(exc)``.
 
-    Raise it only with a message written for the user that names the fix.
+    Raise it only with a message written for the user that names the fix,
+    and with its ``code``: the routes send it as ``X-FileMorph-Error-Code``,
+    and the web pages show their own text for it, in the page's language.
+    ``values`` are the numbers the message names (``{"seconds": 85}``); the
+    routes add them to the JSON body, for the pages to fill in. A subclass
+    may name its code as the class attribute ``error_code`` instead.
     """
+
+    def __init__(
+        self, message: str = "", *, code: str | None = None, values: dict[str, int] | None = None
+    ) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.error_code = code
+        self.values = dict(values or {})
 
 
 class OutputTooLargeError(Exception):
@@ -198,7 +211,7 @@ def read_utf8_text(path: Path) -> str:
     try:
         return path.read_bytes().decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise InvalidInputError(_NOT_UTF8) from exc
+        raise InvalidInputError(_NOT_UTF8, code="text_not_utf8") from exc
 
 
 @contextmanager
@@ -216,7 +229,7 @@ def open_utf8_text(path: Path) -> Iterator[TextIO]:
             while f.read(65536):
                 pass
         except UnicodeDecodeError as exc:
-            raise InvalidInputError(_NOT_UTF8) from exc
+            raise InvalidInputError(_NOT_UTF8, code="text_not_utf8") from exc
         f.seek(0)
         yield f
 
