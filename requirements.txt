@@ -4,7 +4,7 @@
 # so we are not actually vulnerable, but pip-audit correctly flags the version
 # and blocks every CI run. Re-allow once the maintainers ship a clean release
 # (drop the "!= 0.136.3" once 0.136.4+ is on PyPI without the bad dep).
-fastapi!=0.136.3,>=0.165.1
+fastapi!=0.136.3,>=0.167.0
 # FastAPI pulls in Starlette, which FileMorph imports directly as well: the
 # engine mount (app/core/engine.py), the request limits, the middlewares and
 # the routes' cleanup tasks. Listed here so that Dependabot proposes its
@@ -14,7 +14,7 @@ fastapi!=0.136.3,>=0.165.1
 # tests/test_engine_delivery.py names the new value for
 # app/static/engine/delivery.js.
 starlette>=1.10.0
-uvicorn[standard]>=0.55.0
+uvicorn[standard]>=0.56.0
 python-multipart>=0.0.34
 jinja2>=3.1.6
 pydantic>=2.14.4
@@ -30,7 +30,7 @@ pillow-heif>=1.9.0
 # Registers the AVIF plugin with Pillow on import; see app/converters/image.py.
 pillow-avif-plugin>=1.6.0
 python-docx>=1.2.0
-mammoth>=1.13.0
+mammoth>=1.13.1
 # 6.21.1 is the first release with the fixes for the eight advisories published
 # 2026-10-21/22: infinite loops and unbounded memory on crafted PDFs (among them
 # GHSA-39mj-jf6j-2qj3, GHSA-cgf9-327m-v77c) and unvalidated JPEG image data
@@ -52,7 +52,7 @@ cryptography>=51.0.1
 # for PDF/A-2b output (NEU-C.1.a). Wheels bundle qpdf; no system
 # package required.
 # Lifting the cap also removes its ignore entry in .github/dependabot.yml.
-pikepdf>=10.18.3,<11
+pikepdf>=10.18.4,<11
 reportlab>=5.1.3
 # Capped below 71: the SSRF guard ``_deny_url_fetcher`` in
 # app/converters/document.py subclasses WeasyPrint's ``URLFetcher`` and
@@ -76,7 +76,7 @@ slowapi>=0.1.10
 Babel>=2.19.0
 
 # ── Auth / Database ───────────────────────────────────────────────
-sqlalchemy[asyncio]>=2.1.9
+sqlalchemy[asyncio]>=2.1.10
 alembic>=1.20.1
 # alembic pulls in Mako, which renders its migration template. Before 1.4.2 a
 # TemplateLookup URI with a Windows drive letter escapes the template directory
@@ -122,7 +122,7 @@ prometheus-client>=0.26.0
 # FastAPI pulls in opentelemetry-api. Before 1.45.1 it parses the W3C
 # tracestate header without bound (GHSA-xcq7-p3pf-p88h). A re-lock keeps
 # existing pins, so this floor is what moves it past the advisory.
-opentelemetry-api>=1.45.3
+opentelemetry-api>=1.46.1
 
 # ── Future: Storage ───────────────────────────────────────────────
 # boto3>=1.34
