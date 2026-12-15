@@ -601,7 +601,7 @@ def test_the_page_says_the_original_came_back():
 
 
 def test_the_note_box_does_not_say_compressed_for_the_original():
-    """No success that didn't happen (.claude/rules/product-ux.md)."""
+    """No success that didn't happen."""
     box = APP_JS.split("function showConversionWarnings(", 1)[1].split("\n}\n", 1)[0]
     kept = box.index("rawHeader.split(',').includes('original=kept')")
     assert (

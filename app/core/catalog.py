@@ -346,7 +346,7 @@ PAGES: tuple[Page, ...] = (
         footer=True,
     ),
     # Privacy: the redaction add-on of the Cloud Edition, never a quick action
-    # (a paid tool is not an idle-state teaser; product-ux.md #3).
+    # (a paid tool is not an idle-state teaser: the free path comes first).
     Page(
         "/redact",
         "tool",
@@ -413,7 +413,7 @@ assert all(
     if page.kind in ("tool", "convert")
 ), "a tool in the catalogue lacks its family, its German and English name or its card text"
 # The homepage's quick actions: at most twelve, one per position, free tools
-# only (a paid or gated tool is no idle-state teaser, product-ux.md #3), each
+# only (a paid or gated tool is no idle-state teaser: free path first), each
 # with an icon the macro draws. Grouped by /tools section, at most six to a
 # group (tests/test_homepage_quick_actions.py): two rows on a wide screen.
 _CHIPS = [page for page in PAGES if page.chip is not None]

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The menu button of the navigation bar (2026-10-29).
 
-docs-internal/navigation-suche-konzept-2026-10.md, item 3. Below 1024 px the
-links sit behind a button that says "Menu" in words, is 44 px high and tells
-screen readers whether the menu is open (aria-expanded, aria-controls). The
-full bar starts at 1024 px (lg:), because at 768 px its items wrapped onto two
-lines. nav.js keeps aria-expanded in step and closes the menu on Escape. There
-is no JS runner in the repo, so its guards are pinned on its source.
+Below 1024 px the links sit behind a button that says "Menu" in words, is
+44 px high and tells screen readers whether the menu is open (aria-expanded,
+aria-controls). The full bar starts at 1024 px (lg:), because at 768 px its
+items wrapped onto two lines. nav.js keeps aria-expanded in step and closes
+the menu on Escape. There is no JS runner in the repo, so its guards are
+pinned on its source.
 """
 
 from __future__ import annotations

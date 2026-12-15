@@ -56,13 +56,13 @@ def test_homepage_has_pdf_tools_hint(client):
 
 # ── /formats matrix chips: curated pairs are links, others stay spans ───────
 #
-# IA rework PR 2 (docs-internal/ia-navigation-konzept.md): a chip becomes a
-# clickable <a> to its /convert/<src>-to-<tgt> page ONLY when PAIR_CONTENT has
-# real hand-written content for it — everything else stays a plain <span>
-# (honest signal, same anti-thin-content policy this module's other tests
-# guard). png->jpg / jpg->bmp are both core Pillow formats with no optional
-# codec dependency, so they're always present in the registry regardless of
-# which optional converters (e.g. pillow-heif) are installed.
+# IA rework PR 2: a chip becomes a clickable <a> to its
+# /convert/<src>-to-<tgt> page ONLY when PAIR_CONTENT has real hand-written
+# content for it — everything else stays a plain <span> (honest signal, same
+# anti-thin-content policy this module's other tests guard). png->jpg /
+# jpg->bmp are both core Pillow formats with no optional codec dependency, so
+# they're always present in the registry regardless of which optional
+# converters (e.g. pillow-heif) are installed.
 
 
 def test_curated_pair_chip_is_a_link(client):

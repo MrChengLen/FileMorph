@@ -5,7 +5,7 @@ Run: ``python scripts/make_testdata_pdfa_header_gate.py``
 
 Writes four small files to ``docs-internal/testdata/pdfa-header-gate/`` (that
 folder is gitignored and must never be committed — only this script ships).
-Same call => identical files. Names are referenced by CHECKLISTE.md.
+Same call => identical files under the same names.
 
 The files cover the gate's decisions:
 - ``kein-echtes-pdf.pdf``       — bytes that are not a PDF, under a .pdf name.

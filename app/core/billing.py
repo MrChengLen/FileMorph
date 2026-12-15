@@ -12,7 +12,7 @@ the clean break — see ``docs/gdpr-account-deletion-design.md`` § 5.A
 The Stripe SDK is synchronous (blocking HTTP), so every call goes
 through :func:`asyncio.to_thread` to keep the event loop free — same
 discipline the rest of the codebase applies to ffmpeg / WeasyPrint /
-pikepdf (see CLAUDE.md "Event-Loop sauber halten").
+pikepdf: one blocking call would stall every other request.
 """
 
 from __future__ import annotations

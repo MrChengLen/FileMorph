@@ -98,7 +98,7 @@ def test_docs_page_exists_only_at_the_root(client, path):
 
 
 def test_docs_page_links_the_schema_if_the_explorer_cannot_load(client):
-    # product-ux: no dead end — the text Swagger UI replaces on render stays
+    # No dead end: the text Swagger UI replaces on render stays
     # visible when the bundle fails to load or JavaScript is off.
     html = client.get("/docs").text
     assert '<a href="/openapi.json">' in html
