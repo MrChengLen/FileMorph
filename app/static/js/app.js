@@ -28,10 +28,9 @@ let hashPresetActive = false;
 // Mirrors TARGET_SIZE_FORMATS in app/compressors/image.py — a parity test pins this.
 const TARGET_SIZE_FORMATS = ['jpg', 'jpeg', 'webp', 'avif'];
 
-// Upsell link (Upsell-Regeln, docs-internal/ia-navigation-konzept.md): only
-// next to the quota-error codes below, only when pricing_enabled —
-// #convert-error-upsell then doesn't exist in the DOM at all on a self-host
-// build without a pricing surface, hence the null-guard.
+// Upsell link: only next to the quota-error codes below, only when
+// pricing_enabled — #convert-error-upsell then doesn't exist in the DOM at
+// all on a self-host build without a pricing surface, hence the null-guard.
 const UPSELL_ERROR_CODES = ['input_too_large', 'output_cap_exceeded', 'target_size_exceeds_cap', 'batch_too_large'];
 
 function setConvertErrorUpsell(visible) {
@@ -608,8 +607,8 @@ function updateTargetFormats(filename) {
   // Pre-set page or link: pre-select its target if this file supports it
   // (/convert/jpg-to-pdf → "pdf", /convert/video-to-gif → "gif"). Not
   // disabled — the user may change it. A file that can't reach the target
-  // never gets another one silently (product-ux.md #1): the list starts at
-  // "choose a target", shown on a pair page too, and the notice says why.
+  // never gets another one silently: the list starts at "choose a target",
+  // shown on a pair page too, and the notice says why.
   if (presetTarget && targets.includes(presetTarget)) {
     select.value = presetTarget;
     resetPresetNotice();

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Landing-page content for ``/compress`` — the image/video target-size
-compression tool (IA rework PR 4, ``docs-internal/ia-navigation-konzept.md``).
+compression tool (IA rework PR 4).
 
 Like ``pdf_tools_content.PDF_TOOL_CONTENT`` and ``tools_content.TOOLS_CONTENT``,
 the prose lives as plain bilingual data (``de`` / ``en``), not gettext — only

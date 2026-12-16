@@ -4,10 +4,8 @@
 Like ``pdf_tools_content.PDF_TOOL_CONTENT`` and ``convert_pairs.PAIR_CONTENT``,
 the prose lives as plain bilingual data (``de`` / ``en``), not gettext — only
 the page *chrome* (section headings, the cross-link to ``/formats``) is
-translated via ``_()`` in the template. See
-``docs-internal/ia-navigation-konzept.md`` for the IA rationale: this hub is
-operations-first, as opposed to ``/formats``, the format-first reference
-matrix.
+translated via ``_()`` in the template. This hub is operations-first, as
+opposed to ``/formats``, the format-first reference matrix.
 
 The cards themselves come from the page catalogue (``app/core/catalog.py``):
 one per tool page, under the tool's name and ``blurb``. This module holds only

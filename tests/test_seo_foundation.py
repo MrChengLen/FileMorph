@@ -3,8 +3,6 @@
 
 Mirrors `scripts/audit_seo_basics.py` checks but as pytest assertions, so a
 regression that strips a meta tag or removes a JSON-LD block fails CI.
-Refer to `runbooks/claims-audit.md` §3 (seo-audit acceptance tests AT-1..12)
-for the upstream expected behaviour.
 """
 
 from __future__ import annotations
@@ -230,8 +228,7 @@ def test_jsonld_csp_hash_matches_rendered_block(client):
 # These tests pin the public OSS repo to deployment-agnostic content. A
 # self-hoster who runs the app behind their own domain must not see SaaS-
 # specific URLs leak into structured data, sitemaps, or static assets.
-# Reasoning behind these guards lives in CLAUDE.md ("Active Scope-Review
-# Before Commit"); the original drift was discovered post-S6 commit 8c5bdea.
+# The original drift was discovered post-S6 commit 8c5bdea.
 
 
 def test_jsonld_url_built_from_app_base_url_not_hardcoded_saas():
@@ -479,10 +476,9 @@ def test_og_image_carries_no_saas_specific_text():
 # ── Homepage self-hosting promotion ─────────────────────────────────────────
 #
 # The homepage Self-Hosted section is the canonical product-truth surface
-# (open-source AGPLv3 engine, runs on the operator's own infrastructure —
-# see docs-internal/pricing-overhaul-konzept.md §1). It must render on
-# every deployment (incl. self-host) so the OSS story is always visible;
-# only the Compliance-Edition CTA inside it is gated by
+# (open-source AGPLv3 engine, runs on the operator's own infrastructure).
+# It must render on every deployment (incl. self-host) so the OSS story is
+# always visible; only the Compliance-Edition CTA inside it is gated by
 # ``pricing_page_enabled`` because /enterprise 404s on self-host. The
 # navbar entry "Self-host" points at the section anchor and is ungated
 # for the same reason — the anchor target always exists.
@@ -629,8 +625,7 @@ def test_homepage_teaser_no_legacy_hardcoded_prices(client, monkeypatch):
 # improve organic + AI-answer-engine discovery: keyword-front titles within
 # SERP-truncation limits, a per-page meta-description block, an Organization
 # entity in the JSON-LD, an /llms.txt entry point + AI-bot allowances, and the
-# registry-driven /formats hub. Strategy/rationale lives in
-# docs-internal/seo-geo-strategie-2026.md (gitignored).
+# registry-driven /formats hub.
 
 
 # The SERP-limit check for every indexable page (title ≤60, meta ≤160) lives
@@ -707,8 +702,8 @@ def test_jsonld_includes_organization_with_github_sameas(client):
 def test_jsonld_webapplication_has_featurelist(client):
     """The WebApplication entity carries a featureList of real, shipping
     capabilities. Guards against it being dropped and against a future edit
-    advertising a non-feature (the list is hand-maintained, honesty-checked
-    against docs/claims-audit.md)."""
+    advertising a non-feature (the list is hand-maintained: no entry may
+    claim something the engine does not do)."""
     items = _jsonld_items(client.get("/").text)
     webapps = [i for i in items if i.get("@type") == "WebApplication"]
     assert webapps, "JSON-LD missing WebApplication"

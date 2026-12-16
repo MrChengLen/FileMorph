@@ -19,8 +19,8 @@ Pinned contracts:
    can verify what the server actually used.
 5. CORS surface: the response header is listed in
    ``CORSMiddleware.expose_headers`` so cross-origin client JS can
-   read it via ``response.headers.get(...)`` (see
-   "Network-layer changes quadruple-check" rule in CLAUDE.md).
+   read it via ``response.headers.get(...)`` (a browser hides a
+   non-safelisted response header from cross-origin scripts unless listed).
 6. Audit-log propagation: convert/compress ``audit_record`` calls
    include ``data_classification`` in their payload. That value is
    what later powers a "show me every restricted-tier conversion in

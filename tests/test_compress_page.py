@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """/compress — the image/video target-size compression landing page (IA
-rework PR 4, ``docs-internal/ia-navigation-konzept.md``).
+rework PR 4).
 
 Guards: the real, working tool is
 embedded (the shared ``partials/convert_tool.html``) pre-set to Compress mode
@@ -56,9 +56,9 @@ def test_homepage_unaffected_by_preset_mode_hook(client):
 
 
 def test_compress_page_title_and_meta_never_say_pdf(client):
-    """Cannibalization guard (docs-internal/ia-navigation-konzept.md): the
-    PDF slice of this query space is /pdf/compress, not /compress — the
-    title/meta here must never mention "pdf", in either locale."""
+    """Cannibalization guard: the PDF slice of this query space is
+    /pdf/compress, not /compress — the title/meta here must never mention
+    "pdf", in either locale."""
     for prefix in ("/en", "/de"):
         r = client.get(f"{prefix}/compress")
         title = re.search(r"<title[^>]*>([^<]+)</title>", r.text, re.IGNORECASE).group(1)

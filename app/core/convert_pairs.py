@@ -11,7 +11,7 @@ but reward pages that pair a genuinely useful tool with unique content. So the
 Content lives as plain bilingual data (``de`` / ``en``), not gettext, to keep
 the ``.po`` catalogue manageable — the page *chrome* (section headings) is
 translated via ``_()`` in the template. Start small (a curated batch); measure
-in Search Console before scaling, per docs-internal/seo-geo-strategie-2026.md.
+in Search Console before scaling.
 """
 
 from __future__ import annotations

@@ -1,14 +1,13 @@
-{# Homepage quick actions (docs-internal/operations-visibility-konzept.md,
-   section "Startseite"): secondary chip links shown before any file is
+{# Homepage quick actions: secondary chip links shown before any file is
    picked. The chips come from the page catalogue (app/core/catalog.py,
    ``chip``), grouped by their /tools section and under the same names the
    tools carry on /tools and in the footer, and every chip targets an
    existing page — IA rule "every promoted operation has a URL first".
    Server-rendered, no JS involved, so link visibility can never differ
    from the initial HTML (IA invariant G6).
-   Redact is a paid/gated operation and never a chip (product-ux.md #3 —
-   free path before any upsell); it stays in the footer and on /tools when
-   ai_operations_enabled is set. #}
+   Redact is a paid/gated operation and never a chip (free path before any
+   upsell); it stays in the footer and on /tools when ai_operations_enabled
+   is set. #}
 {% import "_components/icon.html" as icons %}
 {% import "_components/chip.html" as uchip %}
 {% import "partials/tool_sections.html" as ts with context %}
