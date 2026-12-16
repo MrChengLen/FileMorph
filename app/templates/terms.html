@@ -10,7 +10,8 @@
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('1. Acceptance') }}</h2>
-    <p>{{ _('By using FileMorph (the "Service"), you agree to these Terms of Use. If you do not agree, do not use the Service.') }} {{ _('These Terms apply to filemorph.io; if you run FileMorph yourself, you need terms of your own.') }}</p>
+    <p>{{ _('By using FileMorph (the "Service"), you agree to these Terms of Use. If you do not agree, do not use the Service.') }}</p>
+    <p>{{ _('These Terms apply to filemorph.io; if you run FileMorph yourself, you need terms of your own.') }}</p>
   </section>
 
   <section class="space-y-4">
@@ -20,9 +21,10 @@
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('3. Acceptable Use') }}</h2>
-    <p>{{ _('You are responsible for the files you upload. Only upload files you are allowed to use. If they contain data of other people, you must be entitled to upload it. You keep all rights to your files. We process them only to carry out your request and delete them afterwards.') }}</p>
+    <p>{{ _('You are responsible for the files you upload. Only upload files you are allowed to use. If they contain data of other people, you must be entitled to upload it.') }}</p>
+    <p>{{ _('You keep all rights to your files. We process them only to carry out your request and delete them afterwards.') }}</p>
     <p>{{ _('You may not use the Service to:') }}</p>
-    <ul class="list-disc list-outside ml-5 space-y-2 text-ink-muted">
+    <ul class="list-disc list-outside ml-5 space-y-2">
       <li>{{ _('Upload files that contain malware, exploits, or illegal content') }}</li>
       <li>{{ _('Attempt to circumvent rate limits or security controls') }}</li>
       <li>{{ _('Use the Service for automated large-scale processing without prior agreement') }}</li>
@@ -36,12 +38,22 @@
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('4. Availability and Results') }}</h2>
     <p>{{ _('We strive for uninterrupted operation but do not promise constant availability. Check the result before you use it, and keep your originals. We do not store your files.') }}</p>
-    {% if ai_operations_enabled %}<p>{{ _('Redaction — scope and no guarantee of anonymization. The redaction feature assists with removing certain structured personal data — currently email addresses, IBANs, phone numbers, IP addresses, and payment-card numbers — detected by deterministic pattern-and-checksum matching. It does not detect or remove free-text personal data such as names, addresses, dates of birth, or other identifiers, and it does not detect every possible format of the supported types. A redacted file is therefore not guaranteed to be fully anonymous or to satisfy any specific legal anonymization or pseudonymization standard. You remain the controller of your documents and are solely responsible for reviewing every redacted file before sharing or publishing it. PDF input is intentionally not supported for redaction.') }}</p>{% endif %}
+    {% if ai_operations_enabled %}
+    <div class="space-y-2 pt-4">
+      <h3 class="text-h-card text-ink">{{ _('Redaction — scope and no guarantee of anonymization') }}</h3>
+      <div class="space-y-4">
+        <p>{{ _('The redaction feature assists with removing certain structured personal data — currently email addresses, IBANs, phone numbers, IP addresses, and payment-card numbers — detected by deterministic pattern-and-checksum matching. It does not detect or remove free-text personal data such as names, addresses, dates of birth, or other identifiers, and it does not detect every possible format of the supported types.') }}</p>
+        <p>{{ _('A redacted file is therefore not guaranteed to be fully anonymous or to satisfy any specific legal anonymization or pseudonymization standard. You remain the controller of your documents and are solely responsible for reviewing every redacted file before sharing or publishing it.') }}</p>
+        <p>{{ _('PDF input is intentionally not supported for redaction.') }}</p>
+      </div>
+    </div>
+    {% endif %}
   </section>
 
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('5. Limitation of Liability') }}</h2>
-    <p>{{ _('We are liable without limitation for intent and gross negligence, including that of our legal representatives and vicarious agents, for damage resulting from injury to life, body or health, and under the German Product Liability Act. In cases of slight negligence, we are liable only if we breach an obligation without which the Service cannot work and on which you may rely, and then only for the typical, foreseeable damage. Otherwise, our liability is excluded.') }}</p>
+    <p>{{ _('We are liable without limitation for intent and gross negligence, including that of our legal representatives and vicarious agents, for damage resulting from injury to life, body or health, and under the German Product Liability Act.') }}</p>
+    <p>{{ _('In cases of slight negligence, we are liable only if we breach an obligation without which the Service cannot work and on which you may rely, and then only for the typical, foreseeable damage. Otherwise, our liability is excluded.') }}</p>
     {% if ai_operations_enabled %}<p>{{ _('FileMorph is a processing tool, not legal or compliance advice; you are responsible for verifying that any output (including redacted files) meets your own legal obligations before relying on or disclosing it.') }}</p>{% endif %}
   </section>
 
@@ -60,7 +72,8 @@
     {# Without Stripe no plan can be booked (the pricing page shows the free
        variant), so §8 and §9 have nothing to apply to yet. #}
     {% if not stripe_enabled %}<p>{{ _('We currently offer no paid plans. Sections 8 and 9 apply only once paid plans are offered.') }}</p>{% endif %}
-    <p>{{ _('Paid plans are billed monthly via Stripe, at the prices shown on the pricing page at the time of your order, and renew automatically until cancelled. You may cancel at any time, without logging in, through the “Cancel contracts here” link at the bottom of every page, or by emailing') }} <a href="mailto:legal@filemorph.io" class="text-brand-light underline hover:text-ink-strong">legal@filemorph.io</a>{{ _('; an ordinary cancellation takes effect at the end of the current billing period, or on a later date you name, and you retain access until then. A cancellation made through the link is confirmed to you by email immediately.') }}</p>
+    <p>{{ _('Paid plans are billed monthly via Stripe, at the prices shown on the pricing page at the time of your order, and renew automatically until cancelled.') }}</p>
+    <p>{{ _('You may cancel at any time, without logging in, through the “Cancel contracts here” link at the bottom of every page, or by emailing') }} <a href="mailto:legal@filemorph.io" class="text-brand-light underline hover:text-ink-strong">legal@filemorph.io</a>{{ _('; an ordinary cancellation takes effect at the end of the current billing period, or on a later date you name, and you retain access until then. A cancellation made through the link is confirmed to you by email immediately.') }}</p>
     <p>{{ _('Refunds are not issued for partial billing periods. In the event of a documented service outage exceeding 24 hours within a single billing period, you may request a discretionary credit by contacting:') }} <a href="mailto:legal@filemorph.io" class="text-brand-light underline hover:text-ink-strong">legal@filemorph.io</a>.</p>
     <p>{{ _("Payment processing is handled by Stripe Payments Europe Ltd.; Stripe's terms apply to the processing of your payment details.") }}</p>
   </section>
@@ -68,8 +81,16 @@
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('9. Right of Withdrawal (Consumers)') }}</h2>
     <p>{{ _('If you are a consumer (a natural person entering a contract for purposes outside your trade, business or profession) and reside in the European Union, you have the statutory right to withdraw from a paid subscription within fourteen (14) days of contract conclusion — the date your first Stripe payment is confirmed — without giving any reason.') }}</p>
-    <p>{{ _('To exercise the right of withdrawal, send an unambiguous statement to:') }} <a href="mailto:legal@filemorph.io" class="text-brand-light underline hover:text-ink-strong">legal@filemorph.io</a>{{ _(' — for example: "I hereby withdraw from the contract concluded on [date] for the FileMorph [Pro / Business] subscription." Including your registered email address speeds up identification of your account.') }}</p>
-    <p><strong class="text-ink">{{ _('Early expiration of the right of withdrawal:') }}</strong> {{ _('Pursuant to § 356 (5) BGB, the right of withdrawal expires when we begin executing the contract — i.e. when paid-tier API access becomes available — provided you (a) expressly consented to this and (b) acknowledged that you lose your right of withdrawal upon full performance. By ticking the dedicated waiver checkbox on the pricing page before being redirected to Stripe checkout, you give such consent. Without this acknowledgement, the standard 14-day withdrawal protection applies. The Community Edition (free of charge) is not subject to a right of withdrawal because no contract for paid services is concluded.') }}</p>
+    <p>{{ _('To exercise the right of withdrawal, send an unambiguous statement to:') }} <a href="mailto:legal@filemorph.io" class="text-brand-light underline hover:text-ink-strong">legal@filemorph.io</a>{{ _(' — for example: "I hereby withdraw from the contract concluded on [date] for the FileMorph [Pro / Business] subscription."') }}</p>
+    <p>{{ _('Including your registered email address speeds up identification of your account.') }}</p>
+    <div class="space-y-2 pt-4">
+      <h3 class="text-h-card text-ink">{{ _('Early expiration of the right of withdrawal') }}</h3>
+      <div class="space-y-4">
+        <p>{{ _('Pursuant to § 356 (5) BGB, the right of withdrawal expires when we begin executing the contract — i.e. when paid-tier API access becomes available — provided you (a) expressly consented to this and (b) acknowledged that you lose your right of withdrawal upon full performance.') }}</p>
+        <p>{{ _('By ticking the dedicated waiver checkbox on the pricing page before being redirected to Stripe checkout, you give such consent. Without this acknowledgement, the standard 14-day withdrawal protection applies.') }}</p>
+        <p>{{ _('The Community Edition (free of charge) is not subject to a right of withdrawal because no contract for paid services is concluded.') }}</p>
+      </div>
+    </div>
   </section>
 
   <section class="space-y-4">

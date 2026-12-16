@@ -439,12 +439,12 @@ def test_contact_message_stores_no_ip(ip_client, mail):
     [
         (
             "/en/privacy",
-            ["2h. Audit log (Cloud Edition):", "records no IP addresses", "kept for three years"],
+            ["2h. Audit log (Cloud Edition)", "records no IP addresses", "kept for three years"],
         ),
         (
             "/de/privacy",
             [
-                "2h. Audit-Log (Cloud Edition):",
+                "2h. Audit-Log (Cloud Edition)",
                 "speichert keine IP-Adressen",
                 "drei Jahre aufbewahrt",
             ],
