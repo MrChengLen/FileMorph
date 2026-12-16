@@ -163,11 +163,11 @@
     {% if tool in ('split', 'compress', 'insert') %}
     {{ ub.button(_('Extract PDF pages') ~ ' →', href=localized_url('/pdf/extract', current_prefix), variant='secondary', size='sm', id='pdf-error-extract', hidden=True) }}
     {% endif %}
-    {# Quota-error upsell (Upsell-Regeln, docs-internal/ia-navigation-konzept.md):
-       only next to a real limit, only when pricing_enabled, free alternative
-       named first in #pdf-error-text — this link is an addition, not a
-       replacement. Un-hidden by pdf-tools.js for input_too_large /
-       output_cap_exceeded / target_size_exceeds_cap only. #}
+    {# Quota-error upsell: only next to a real limit, only when
+       pricing_enabled, free alternative named first in #pdf-error-text —
+       this link is an addition, not a replacement. Un-hidden by pdf-tools.js
+       for input_too_large / output_cap_exceeded / target_size_exceeds_cap
+       only. #}
     {% if pricing_enabled %}
     {% if stripe_enabled %}{% set upsell_label = _('See plans and limits →') %}{% else %}{% set upsell_label = _('Costs and limits →') %}{% endif %}
     {{ ub.button(upsell_label, href=localized_url('/pricing', current_prefix), variant='secondary', size='sm', id='pdf-error-upsell', hidden=True) }}

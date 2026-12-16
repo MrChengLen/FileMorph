@@ -63,7 +63,7 @@ def test_security_txt_well_known_returns_required_rfc9116_fields(client) -> None
     # RFC 9116 § 2.5 — required fields
     assert "Contact:" in body, "security.txt missing required Contact field"
     assert "Expires:" in body, "security.txt missing required Expires field"
-    # Pinned by our /security page link consistency (`runbooks` reference)
+    # At least one of Canonical/Policy must be present (the route sets both).
     assert "Canonical:" in body or "Policy:" in body, (
         "security.txt should reference at least one of Canonical/Policy"
     )

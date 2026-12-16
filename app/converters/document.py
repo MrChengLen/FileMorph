@@ -596,7 +596,7 @@ def _html_source(raw: bytes) -> str | bytes:
         return raw
 
 
-# url_fetcher=_deny_url_fetcher() is MANDATORY (CLAUDE.md / security.md): a
+# url_fetcher=_deny_url_fetcher() is MANDATORY on every render: a
 # crafted HTML could otherwise pull internal URLs or file:// (SSRF / local
 # file read). WeasyPrint logs and skips each denied resource, so the render
 # still succeeds — it just never fetches anything external. ``.htm`` is the

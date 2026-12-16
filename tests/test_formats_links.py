@@ -7,8 +7,8 @@ converter pre-set by "#convert=<src>-to-<tgt>", a fragment the server never
 sees, so no thin pages appear for search engines. app.js applies the fragment
 only for a pair the live format list has, writes its notice as plain text, and
 never converts a file that can't reach a preset's target to another target
-without a word (product-ux.md #1). There is no JS runner in the repo, so the
-app.js guards are pinned on its source, like tests/test_homepage_quick_actions.py.
+without a word. There is no JS runner in the repo, so the app.js guards are
+pinned on its source, like tests/test_homepage_quick_actions.py.
 """
 
 from __future__ import annotations

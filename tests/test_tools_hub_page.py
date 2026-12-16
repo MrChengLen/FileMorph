@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""/tools — the operations-first hub page (IA rework PR 2,
-docs-internal/ia-navigation-konzept.md).
+"""/tools — the operations-first hub page (IA rework PR 2).
 
 Guards: content is plain bilingual data (not gettext, see
 app/core/tools_content.py), so DE vs EN must genuinely differ; every tool and

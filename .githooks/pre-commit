@@ -1,5 +1,5 @@
 #!/bin/sh
-# FileMorph pre-commit leak-blocker (CLAUDE.md "Pre-Commit Secret-Scan" + "Pre-Commit Scope-Check")
+# FileMorph pre-commit leak-blocker: secret scan and scope check before every commit
 # Install: git config core.hooksPath .githooks
 
 set -e

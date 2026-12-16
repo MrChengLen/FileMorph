@@ -3,7 +3,7 @@
 // application/json) into window.FM_I18N before any consumer script runs.
 // Lives in its own file rather than inline so the strict CSP
 // (script-src 'self' …) need not carry a second SHA-256 source-hash — see
-// app/main.py::_build_csp_header and CLAUDE.md (no inline executable scripts).
+// app/main.py::_build_csp_header (no inline executable scripts).
 try {
   const el = document.getElementById('fm-i18n-strings');
   window.FM_I18N = el ? JSON.parse(el.textContent) : {};
