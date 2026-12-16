@@ -289,10 +289,9 @@ async def index(request: Request):
         saas_prices_configured=pricing_mod.saas_prices_configured(),
         price_currency=pricing_mod.price_currency(),
         # Homepage-only quick actions inside the shared convert_tool.html
-        # partial (docs-internal/operations-visibility-konzept.md) — no other
-        # route sets this. They come from the page catalogue, grouped by their
-        # /tools section and under the same names the tools carry on /tools
-        # and in the footer.
+        # partial, shown before a file is picked — no other route sets this.
+        # They come from the page catalogue, grouped by their /tools section
+        # and under the same names the tools carry on /tools and in the footer.
         quick_action_groups=[
             (
                 family,
@@ -334,9 +333,9 @@ async def formats_page(request: Request):
 
 @router.get("/tools")
 async def tools_page(request: Request):
-    # Operations-first hub (IA rework PR 2, docs-internal/ia-navigation-konzept.md)
-    # — ungated and always-on. Every tool page of the catalogue gets a card,
-    # grouped by file type; a gated tool (/redact) drops out with its switch.
+    # Operations-first hub (IA rework PR 2) — ungated and always-on. Every
+    # tool page of the catalogue gets a card, grouped by file type; a gated
+    # tool (/redact) drops out with its switch.
     locale = normalize_locale(getattr(request.state, "locale", settings.lang_default))
     return _render(
         request,

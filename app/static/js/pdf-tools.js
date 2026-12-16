@@ -51,10 +51,9 @@
     return h;
   }
 
-  // Upsell link (Upsell-Regeln): only next to the three quota-error codes
-  // below, only when pricing_enabled — #pdf-error-upsell then doesn't exist
-  // in the DOM at all on a self-host build without a pricing surface, hence
-  // the null-guard.
+  // Upsell link: only next to the three quota-error codes below, only when
+  // pricing_enabled — #pdf-error-upsell then doesn't exist in the DOM at all
+  // on a self-host build without a pricing surface, hence the null-guard.
   const UPSELL_ERROR_CODES = ['input_too_large', 'output_cap_exceeded', 'target_size_exceeds_cap'];
 
   function setUpsellVisible(visible) {
@@ -484,7 +483,7 @@
       // Server rejects target_kb > 2 GB via form validation (a 422 that
       // lists its errors) — catch it here with the proper message instead.
       // No error code passed: this is a hard form ceiling no plan can lift,
-      // so the plans upsell must NOT appear (Upsell-Regeln).
+      // so the plans upsell must NOT appear.
       if (mb > 2048) {
         showError(t('errorTargetSizeTooHigh', 'The target size is above the allowed maximum of 2 GB.'));
         return;

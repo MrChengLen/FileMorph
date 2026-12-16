@@ -15,7 +15,7 @@ is a final "did you mean to ship this on the public OSS repo?" prompt.
 
 Each finding states the App-repo vs. Ops-repo routing rationale explicitly,
 so the user can answer "which repo should this go in?" at glance time, not
-hunt for the rule in CLAUDE.md.
+hunt for the rule elsewhere.
 
 Invoked from ``.githooks/pre-commit`` after the hard-gate checks pass.
 Run manually: ``python scripts/scope_review.py``.

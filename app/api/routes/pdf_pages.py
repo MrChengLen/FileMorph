@@ -582,8 +582,8 @@ async def _do_compress(
                 headers={"X-FileMorph-Error-Code": code},
             )
         except Exception:
-            # security.md: no pikepdf/Pillow internals to the client — a
-            # malformed PDF or undecodable image surfaces as a generic 400.
+            # No pikepdf/Pillow internals to the client — a malformed PDF or
+            # undecodable image surfaces as a generic 400.
             logger.exception("PDF compress error")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -642,11 +642,12 @@ async def _do_compress(
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
 
-    # Expose the size/convergence outcome so the cross-origin client can
-    # tell the user "shrunk to N KB" or "already optimal — no large images
-    # to compress" without re-measuring. (These are same-origin today; if
-    # /api ever moves cross-origin they must be added to expose_headers —
-    # see .claude/rules/workflow-lessons.md network-quadruple-check.)
+    # Expose the size/convergence outcome so the client can tell the user
+    # "shrunk to N KB" or "already optimal — no large images to compress"
+    # without re-measuring. When API_BASE_URL points at another origin the
+    # upload is cross-origin, so app/main.py lists these headers in
+    # expose_headers: a browser hides a non-safelisted response header from
+    # cross-origin scripts otherwise.
     response_headers = {
         "X-FileMorph-Achieved-Bytes": str(result["achieved_bytes"]),
         "X-FileMorph-Converged": "true" if result["converged"] else "false",
@@ -832,8 +833,8 @@ async def _do_insert(
                 headers={"X-FileMorph-Error-Code": code},
             ) from None
         except Exception:
-            # security.md: no pypdf internals to the client. Like
-            # /pdf/compress, a PDF that breaks the merge is a damaged one: 400.
+            # No pypdf internals to the client. Like /pdf/compress, a PDF that
+            # breaks the merge is a damaged one: 400.
             logger.exception("PDF insert error")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

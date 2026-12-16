@@ -31,8 +31,8 @@
            id="self-hosted" is the navbar anchor target. The Compliance link is
            gated by ``pricing_enabled`` so a self-host deployment doesn't link
            to its own 404 /enterprise; the GitHub guide stays always-on. Only
-           real features are listed (CLAUDE.md "Technology First" + honesty
-           guardrail). #}
+           real features are listed: every claim on this page must hold in
+           the code. #}
         {% call us.section(divided=True, id='self-hosted') %}
         <div class="flex items-center justify-between gap-4">
           {{ ue.eyebrow(_('Open Source · Self-Hosted')) }}
@@ -146,8 +146,8 @@
         </div>
         {% endcall %}
 
-        {# Comparison — only real, verifiable differentiators (CLAUDE.md honesty
-           guardrail; no AVIF-routing / size-preview claims). Plain HTML table,
+        {# Comparison — only real, verifiable differentiators (nothing the code
+           does not do; no AVIF-routing / size-preview claims). Plain HTML table,
            crawlable + AI-extractable (GEO). The first cell of a row stays a
            <td>: tests/test_public_claims.py reads the rows by it. #}
         {% call us.section(title=_('Why FileMorph instead of a typical online converter?'), divided=True) %}

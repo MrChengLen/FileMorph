@@ -471,8 +471,7 @@ def test_docs_quote_a_lockfile_as_the_pip_audit_target() -> None:
     When CI moved to the lockfile (2026-09-09), four docs — the DPA's TOM
     annex among them — kept quoting ``pip-audit -r requirements.txt`` for more
     than two weeks. Only tracked files count: a checkout can hold untracked
-    local notes (e.g. a gitignored CLAUDE.md). CHANGELOG.md records history
-    and is not checked.
+    local notes. CHANGELOG.md records history and is not checked.
     """
     lockfiles = _lockfile_names()
     stale = [

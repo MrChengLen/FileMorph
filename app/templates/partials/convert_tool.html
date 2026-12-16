@@ -296,11 +296,11 @@
 
   <div id="error-section" class="hidden space-y-2">
     {% call un.notice(tone='err', tag='div') %}<p id="error-text" role="alert"></p>{% endcall %}
-    {# Quota-error upsell (Upsell-Regeln, docs-internal/ia-navigation-konzept.md):
-       only next to a real limit, only when pricing_enabled, free alternative
-       named first in #error-text — this link is an addition, not a
-       replacement. Un-hidden by app.js for input_too_large /
-       output_cap_exceeded / target_size_exceeds_cap / batch_too_large only. #}
+    {# Quota-error upsell: only next to a real limit, only when
+       pricing_enabled, free alternative named first in #error-text — this
+       link is an addition, not a replacement. Un-hidden by app.js for
+       input_too_large / output_cap_exceeded / target_size_exceeds_cap /
+       batch_too_large only. #}
     {% if pricing_enabled %}
     {% if stripe_enabled %}{% set upsell_label = _('See plans and limits →') %}{% else %}{% set upsell_label = _('Costs and limits →') %}{% endif %}
     {{ ub.button(upsell_label, href=localized_url('/pricing', current_prefix), variant='secondary', size='sm', id='convert-error-upsell', hidden=True) }}

@@ -66,7 +66,7 @@ def test_the_original_size_is_read_before_the_upload():
 def test_what_arrives_for_a_reset_run_is_dropped():
     """Another file or mode mid-run resets the card; the old response, or its
     picture still decoding, must not bring back a stale result or a card whose
-    download link the reset already released (product-ux: no dead end)."""
+    download link the reset already released (no dead end)."""
     submit = _function("submitForm")
     assert submit.index("const run = ++currentRun;") < submit.index("showProgress(")
     # After the fetch, the error body, the result body and the picture.

@@ -202,7 +202,7 @@ def test_the_estimate_uploads_nothing():
 def test_every_wait_is_followed_by_a_check_for_a_newer_run():
     """A slider move, another file or another mode while the browser decodes
     or encodes starts a new run; the older one must stop at once, never show
-    its number (product-ux.md #1) or keep a picture of another file."""
+    its number or keep a picture of another file."""
     body = _function("runSizeEstimate")
     lines = [line.strip() for line in body.splitlines()]
     waits = [i for i, line in enumerate(lines) if "await " in line]

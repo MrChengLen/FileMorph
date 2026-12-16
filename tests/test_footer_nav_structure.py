@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Footer regroup, redact nav-slot removal, mobile nav order, and the
-quota-error upsell link — IA-rework PR 1 (docs-internal/ia-navigation-konzept.md).
+quota-error upsell link — IA-rework PR 1.
 
 Guards:
   - G2 (footer-pair-grid invariant): the 12-pair "Popular conversions" grid
@@ -10,10 +10,10 @@ Guards:
     links everywhere; a self-host build never links its own 404.
   - G6 (CSP): every nav/footer link is server-rendered in the raw HTML — the
     old client-side-hydrated #nav-ai-slot / #nav-ai-slot-mobile are gone.
-  - Upsell-Regeln: the quota-error upsell link only renders when
-    pricing_enabled, and pdf-tools.js/app.js only reveal it for the three
-    named limit codes (JS behaviour itself is out of pytest's reach — this
-    file pins the server-rendered DOM contract the JS depends on).
+  - Upsell: the quota-error upsell link only renders when pricing_enabled,
+    and pdf-tools.js/app.js only reveal it for their quota-error codes (JS
+    behaviour itself is out of pytest's reach — this file pins the
+    server-rendered DOM contract the JS depends on).
 """
 
 from __future__ import annotations
@@ -195,7 +195,7 @@ def test_mobile_nav_language_switcher_immediately_before_auth_block(client, acco
     )
 
 
-# ── quota-error upsell link (Upsell-Regeln) ──────────────────────────────────
+# ── quota-error upsell link ──────────────────────────────────────────────────
 
 
 def test_pdf_tool_upsell_link_present_when_pricing_enabled(client, pricing_enabled):
