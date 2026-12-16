@@ -43,7 +43,7 @@ jobs:
       # To move it, change the pin in requirements-browser.txt, recompile its
       # lockfile and take the new digest from
       #   docker buildx imagetools inspect mcr.microsoft.com/playwright/python:v<version>-resolute
-      image: mcr.microsoft.com/playwright/python:v1.65.3-resolute@sha256:2c0aa6ef525a62ef700fadf9265f9a38da60306cbfb8c9fe69815ec98f94d3db
+      image: mcr.microsoft.com/playwright/python:v1.66.0-resolute@sha256:73e83cde05efdacc086fca2b01b9b046ee52ad957c900e10586336d30a1d7cfd
       # Chromium needs more shared memory than Docker's 64 MB default.
       options: --ipc=host
     steps:
