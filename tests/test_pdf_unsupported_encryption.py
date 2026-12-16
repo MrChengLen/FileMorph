@@ -51,6 +51,7 @@ from app.converters.base import (
     UnsupportedPdfEncryptionError,
 )
 from app.converters.document import PdfToTxtConverter
+from tests.support.app_js import error_texts
 
 _UNSUPPORTED = (
     "This PDF is protected with a certificate or an unsupported encryption. "
@@ -350,5 +351,6 @@ def test_js_strings_carry_the_unsupported_encryption_message_in_each_language(
 @pytest.mark.parametrize("script", ["pdf-tools.js", "app.js"])
 def test_ui_script_maps_the_unsupported_encryption_code_to_the_localized_text(script):
     js = (_STATIC_JS / script).read_text(encoding="utf-8")
-    assert f"'{_CODE}'" in js, f"{script} ignores the {_CODE} error code"
+    handled = f"'{_CODE}'" in js or _CODE in error_texts(js)
+    assert handled, f"{script} ignores the {_CODE} error code"
     assert "pdfEncryptionUnsupported" in js, f"{script} never shows pdfEncryptionUnsupported"

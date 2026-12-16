@@ -98,11 +98,12 @@
   // 400 carries X-FileMorph-Error-Code (invalid_page_selection / invalid_pdf /
   // pdf_encrypted / pdf_encryption_unsupported / pdf_too_many_pages /
   // pdf_too_complex; /pdf/insert also invalid_position / word_not_converted /
-  // decompression_bomb / tiff_too_large / invalid_input, and 415
-  // unsupported_format); every
-  // route also file_type_not_permitted (400), request_too_large (413) and
-  // server_busy (503); 429 = rate limit / monthly quota. Anything else falls
-  // back to the server's own (already caller-safe) detail message.
+  // decompression_bomb / tiff_too_large / tiff_damaged / image_unreadable,
+  // and 415 unsupported_format); every route also file_type_not_permitted
+  // (400), input_too_large and request_too_large (413, the limit in the body
+  // as max_size_mb) and server_busy (503); 429 = rate limit / monthly quota.
+  // Anything else gets the general text: the server's English detail never
+  // reaches the page.
   function errorFromResponse(res, data) {
     const code = res.headers.get('X-FileMorph-Error-Code');
     if (code === 'invalid_page_selection') {
@@ -160,8 +161,11 @@
     if (code === 'tiff_too_large') {
       return t('errorTiffTooLarge', 'This TIFF has more pages or pixels than one file may have. Split it into smaller files (a few pages each) and try again.');
     }
-    if (code === 'invalid_input' && TOOL === 'insert') {
+    if (code === 'image_unreadable') {
       return t('pdfInsertUnreadable', "The image couldn't be read. Save it as PNG or JPG and try again.");
+    }
+    if (code === 'tiff_damaged') {
+      return t('errorTiffDamaged', "A page of this TIFF is damaged and can't be read. Save the file again (for example in your scanning app or an image editor) and try again.");
     }
     if (code === 'file_type_not_permitted') {
       return t('errorFileTypeNotPermitted', 'File type not permitted. This file starts like a program or script, whatever its name says. Choose a file in one of the supported formats.');
@@ -172,14 +176,19 @@
     if (code === 'server_busy') {
       return t('errorServerBusy', 'FileMorph is at capacity. The request was not processed; retry in a few seconds.');
     }
-    if (code === 'input_too_large') return t('errorInputTooLarge', 'File too large.');
+    if (code === 'input_too_large') {
+      return t('errorInputTooLarge', 'File too large: at most {max_size_mb} MB per file. Use a smaller file or self-host FileMorph — there you set the limits.', data);
+    }
     if (code === 'output_cap_exceeded') return t('errorOutputCapExceeded', 'The result would be larger than allowed.');
     if (code === 'target_size_exceeds_cap') return t('errorTargetSizeExceedsCap', 'The target size is above the output limit.');
-    const detail = data && data.detail;
-    // Pydantic validation 422s carry an array detail — not user-friendly text.
-    if (res.status === 422 && !Array.isArray(detail)) return t('pdfNotAPdf', 'Please select a PDF file.');
+    // A malformed request lists its errors (app/main.py); any other 422 is a
+    // file that isn't a PDF.
+    if (res.status === 422 && !(data && data.errors)) return t('pdfNotAPdf', 'Please select a PDF file.');
+    if (res.status === 401) return t('errorInvalidApiKey', 'Invalid API key. Check your key and try again.');
+    // Without a code: a proxy in front of the server refused the upload.
+    if (res.status === 413) return t('errorFileTooLarge', 'File too large.');
     if (res.status === 429) return t('pdfRateLimited', 'Too many requests. Please wait a moment and try again.');
-    return (typeof detail === 'string' && detail) || t('pdfToolError', 'Something went wrong. Please try again.');
+    return t('pdfToolError', 'Something went wrong. Please try again.');
   }
 
   // ── file selection ────────────────────────────────────────────────────────
@@ -472,8 +481,8 @@
         showError(t('alertNoTargetSize', 'Please enter a target size in MB.'));
         return;
       }
-      // Server rejects target_kb > 2 GB via form validation (422 with an
-      // array detail) — catch it here with the proper message instead.
+      // Server rejects target_kb > 2 GB via form validation (a 422 that
+      // lists its errors) — catch it here with the proper message instead.
       // No error code passed: this is a hard form ceiling no plan can lift,
       // so the plans upsell must NOT appear (Upsell-Regeln).
       if (mb > 2048) {

@@ -330,15 +330,15 @@ def strip_pages(img: Image.Image) -> list[Image.Image]:
         except Exception as exc:
             if next_page >= file_size(img):
                 return pages
-            raise InvalidInputError(_DAMAGED_PAGE) from exc
+            raise InvalidInputError(_DAMAGED_PAGE, code="tiff_damaged") from exc
         next_page = getattr(img.tag_v2, "next", 0) if hasattr(img, "tag_v2") else 0
         own_page_profile(img)
         try:
             read_in_rows(img)
         except InvalidInputError as exc:
-            raise InvalidInputError(_DAMAGED_PAGE) from exc
+            raise InvalidInputError(_DAMAGED_PAGE, code="tiff_damaged") from exc
         if not img.width or not img.height:
-            raise InvalidInputError(_DAMAGED_PAGE)
+            raise InvalidInputError(_DAMAGED_PAGE, code="tiff_damaged")
         size = 1 if img.mode in ("1", "L") else 4
         held += (img.width * size + 8) * img.height  # 8: Pillow's pointer to each row
         limit = 4 * Image.MAX_IMAGE_PIXELS if Image.MAX_IMAGE_PIXELS else None
@@ -349,4 +349,4 @@ def strip_pages(img: Image.Image) -> list[Image.Image]:
         try:
             pages.append(strip_metadata(img))
         except (OSError, SyntaxError, ValueError, TypeError, struct.error) as exc:
-            raise InvalidInputError(_DAMAGED_PAGE) from exc
+            raise InvalidInputError(_DAMAGED_PAGE, code="tiff_damaged") from exc

@@ -191,8 +191,9 @@ def media_time_left() -> float | None:
 
 def out_of_time() -> FFmpegTimeoutError:
     """The error for a file whose request ran out of time before it was done."""
+    seconds = settings.media_subprocess_timeout_seconds
     return FFmpegTimeoutError(
-        _OUT_OF_TIME.format(seconds=settings.media_subprocess_timeout_seconds)
+        _OUT_OF_TIME.format(seconds=seconds), code="media_out_of_time", values={"seconds": seconds}
     )
 
 
@@ -600,7 +601,9 @@ def _run(
         # own it may convert.
         if left is not None and left < 0.8 * limit:
             raise out_of_time() from None
-        raise FFmpegTimeoutError(_TOO_LONG.format(seconds=limit)) from None
+        raise FFmpegTimeoutError(
+            _TOO_LONG.format(seconds=limit), code="media_too_long", values={"seconds": limit}
+        ) from None
 
 
 def _raise_on_failure(tool: str, result: subprocess.CompletedProcess) -> None:
@@ -623,15 +626,15 @@ def _raise_on_failure(tool: str, result: subprocess.CompletedProcess) -> None:
             raise OutputTooLargeError
         if -result.returncode == signal.SIGKILL:  # the kernel: out of memory or CPU time
             logger.info("%s: stopped by a limit (status %s)", tool, result.returncode)
-            raise InvalidInputError(_TOO_COMPLEX)
+            raise InvalidInputError(_TOO_COMPLEX, code="media_too_complex")
     stderr = result.stderr.decode("utf-8", errors="replace")
     if "not on whitelist" in stderr:  # a container or codec media_input doesn't accept
-        raise InvalidInputError(_NOT_A_SUPPORTED_MEDIA_FORMAT)
+        raise InvalidInputError(_NOT_A_SUPPORTED_MEDIA_FORMAT, code="media_unsupported")
     if _TOO_MANY_PIXELS_LOGGED.search(stderr):
-        raise InvalidInputError(_TOO_MANY_PIXELS)
+        raise InvalidInputError(_TOO_MANY_PIXELS, code="video_too_large")
     if any(message in stderr for message in _OUT_OF_MEMORY):
         logger.info("%s: out of memory (status %s)", tool, result.returncode)
-        raise InvalidInputError(_TOO_COMPLEX)
+        raise InvalidInputError(_TOO_COMPLEX, code="media_too_complex")
     tail = stderr[-500:].strip()
     detail = f": {tail or '<no stderr>'}" if settings.app_debug else ""
     raise FFmpegError(f"{tool} exit {result.returncode}{detail}")

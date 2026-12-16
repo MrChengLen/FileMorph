@@ -40,6 +40,7 @@ from app.converters.base import InvalidInputError, NoAudioTrackError, OutputTooL
 from app.converters.registry import get_converter, get_supported_conversions
 from app.converters.video import _AUDIO_TARGETS, _VIDEO_FORMATS, VideoToAudioConverter
 from app.core.config import settings
+from tests.support.app_js import error_texts
 from tests.test_media_smoke import (
     _AUDIO_EXPECT,
     _PHONE_MARKERS,
@@ -325,7 +326,7 @@ def test_app_js_knows_the_code():
     # Converting sends no quality, so the sound gets the server's default:
     # tests/test_convert_without_quality.py.
     js = (ROOT / "app/static/js/app.js").read_text(encoding="utf-8")
-    assert "errCode === 'no_audio_track'" in js and "i18n.errorNoAudioTrack" in js
+    assert error_texts(js).get("no_audio_track") == "errorNoAudioTrack"
 
 
 def test_the_api_reference_lists_the_code():

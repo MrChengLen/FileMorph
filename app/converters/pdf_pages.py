@@ -79,8 +79,10 @@ class UnreadablePdfError(PageSelectionError):
     """The input PDF is the problem, not the page selection.
 
     pypdf could not read it (raised with ``_UNREADABLE_PDF``), or it has no
-    pages. ``/pdf/extract`` answers it with ``invalid_pdf``.
+    pages. ``/pdf/extract`` answers it with ``invalid_pdf``, ``/convert`` too.
     """
+
+    error_code = "invalid_pdf"
 
 
 class TooManyPagesError(PageSelectionError):
@@ -89,8 +91,10 @@ class TooManyPagesError(PageSelectionError):
     Neither the file nor the selection's syntax is wrong, so the page routes
     answer it with ``pdf_too_many_pages`` instead of ``invalid_pdf`` /
     ``invalid_page_selection``; the message names the cap and how to stay
-    under it.
+    under it. ``/convert`` (PDF → PDF) answers it the same way.
     """
+
+    error_code = "pdf_too_many_pages"
 
 
 _UNREADABLE_PDF = "Could not read the PDF. Verify the file is valid."
@@ -389,6 +393,6 @@ class PdfPageExtractConverter(BaseConverter):
             # extract path) rather than a byte-copy of the input.
             page_count = len(_open_reader(input_path).pages)
             if page_count > _MAX_SELECTION_PAGES:
-                raise InvalidInputError(_TOO_MANY_PAGES_TO_CONVERT)
+                raise InvalidInputError(_TOO_MANY_PAGES_TO_CONVERT, code="pdf_too_many_pages")
             spec = f"1-{page_count}"
         return extract_pages(input_path, output_path, str(spec))

@@ -86,7 +86,7 @@ def test_pdf_over_the_page_cap_gets_400(client, auth_headers, monkeypatch):
     res = _to_txt(client, auth_headers, _pdf(3))
     assert res.status_code == 400
     assert res.json()["detail"] == document._TEXT_TOO_MANY_PAGES
-    assert res.headers["X-FileMorph-Error-Code"] == "invalid_input"
+    assert res.headers["X-FileMorph-Error-Code"] == "pdf_too_many_pages"
 
 
 def test_pdf_at_the_page_cap_is_converted(client, auth_headers, monkeypatch):

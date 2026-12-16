@@ -56,13 +56,37 @@
     show($('redact-error'));
   }
 
+  // The server's code first (app/api/routes/ai.py, app/core/concurrency.py),
+  // the limit in the body as max_size_mb, then the HTTP status. Anything else
+  // gets the general text: the server's English detail never reaches the page.
   function errorFromResponse(res, data) {
     const code = res.headers.get('X-FileMorph-Error-Code');
     if (code === 'ai_unavailable') return t('redactUnavailable', 'Redaction is not available on this deployment.');
+    if (code === 'ai_plan_required') return t('redactPaidBody', "You've seen the findings above. Redacting and downloading the file requires a Pro or Business plan.");
     if (code === 'ai_credits_exhausted') return t('redactInsufficientCredits', 'Out of redaction credits — upgrade your plan or wait for the monthly reset.');
     if (code === 'redaction_verification_failed') return t('redactVerifyFailed', 'Redaction could not be verified — no file was produced. Please try again.');
     if (code === 'unsupported_format') return t('redactUnsupported', 'Unsupported file. Supported: TXT, DOCX, XLSX.');
-    return (data && data.detail) || t('redactError', 'Redaction failed. Please try again.');
+    if (code === 'document_unreadable') {
+      return t('redactDocumentUnreadable', 'Could not read the document — it may be damaged or not a real Office file. Open it in Word or Excel, save it again and try again.');
+    }
+    if (code === 'file_type_not_permitted') {
+      return t('errorFileTypeNotPermitted', 'File type not permitted. This file starts like a program or script, whatever its name says. Choose a file in one of the supported formats.');
+    }
+    if (code === 'input_too_large') {
+      return t('errorInputTooLarge', 'File too large: at most {max_size_mb} MB per file. Use a smaller file or self-host FileMorph — there you set the limits.', data);
+    }
+    if (code === 'request_too_large' && data && data.max_size_mb) {
+      return t('errorRequestTooLarge', 'File too large: this server takes at most {max} MB per upload. Use a smaller file or self-host FileMorph — there you set the limits.', { max: data.max_size_mb });
+    }
+    if (code === 'output_cap_exceeded') {
+      return t('redactOutputTooLarge', 'The redacted file would be larger than your plan allows. Split the document into smaller files and redact each one.');
+    }
+    if (code === 'server_busy') {
+      return t('errorServerBusy', 'FileMorph is at capacity. The request was not processed; retry in a few seconds.');
+    }
+    if (res.status === 401) return t('errorInvalidApiKey', 'Invalid API key. Check your key and try again.');
+    if (res.status === 429) return t('errorTooManyRequests', 'Too many requests. Please wait a moment and try again.');
+    return t('redactError', 'Redaction failed. Please try again.');
   }
 
   // ── file selection ────────────────────────────────────────────────────────
@@ -249,7 +273,7 @@
       link.download = name;
       const n = res.headers.get('X-FileMorph-AI-Entities-Redacted') || '0';
       const left = res.headers.get('X-FileMorph-AI-Credits-Remaining');
-      let summary = t('redactFindings', '{count} item(s) found', { count: n }).replace(/found/i, 'redacted');
+      let summary = t('redactRedacted', '{count} item(s) redacted', { count: n });
       if (left !== null && left !== '') summary += ' · ' + t('redactCreditsRemaining', '{n} credits remaining', { n: left });
       $('redact-result-summary').textContent = summary;
       hide($('redact-findings'));

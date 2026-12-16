@@ -48,6 +48,7 @@ from app.core.ai_credits import ai_credits_remaining, charge_ai_credits, enforce
 from app.core.audit import record_event as audit_record
 from app.core.concurrency import acquire_slot
 from app.core.config import settings
+from app.core.errors import CodedHTTPException
 from app.core.metrics import increment as metric_increment
 from app.core.processing import BLOCKED_MAGIC, actor_id
 from app.core.quotas import _MB, get_quota, tier_for
@@ -138,10 +139,11 @@ async def _read_validated_bytes(file: UploadFile, quota) -> bytes:
     await file.close()  # the framework's own copy (on disk above 1 MB) goes now
     if len(data) > quota.max_file_size_bytes:
         limit_mb = quota.max_file_size_bytes // _MB
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"File too large ({limit_mb} MB max for your plan).",
-            headers={"X-FileMorph-Error-Code": "input_too_large"},
+        raise CodedHTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"File too large ({limit_mb} MB max for your plan).",
+            code="input_too_large",
+            values={"max_size_mb": limit_mb},
         )
     if any(data[:16].startswith(sig) for sig in BLOCKED_MAGIC):
         raise HTTPException(

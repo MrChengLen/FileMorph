@@ -58,6 +58,7 @@ from app.converters.pdf_insert import image_to_pdf, word_to_pdf
 from app.converters.pdf_pages import _MAX_SELECTION_PAGES, page_file_names
 from app.core.batch import BatchFileResult, build_batch_zip
 from app.core.concurrency import acquire_slot
+from app.core.errors import CodedHTTPException
 from app.core.image_hardening import DECOMPRESSION_BOMB
 from app.core.metrics import increment as metric_increment
 from app.core.observability import record_conversion
@@ -106,11 +107,12 @@ def _write_upload_and_check_magic(
 def _enforce_input_size(file: UploadFile, quota, tier: str, field: str | None = None) -> None:
     """Tier-based input-size cap — identical semantics to /convert."""
     if file.size is not None and file.size > quota.max_file_size_bytes:
-        detail = file_too_large_message(tier, quota.max_file_size_bytes)
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=detail,
-            headers={"X-FileMorph-Error-Code": "input_too_large", **_field_header(field)},
+        raise CodedHTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            file_too_large_message(tier, quota.max_file_size_bytes),
+            code="input_too_large",
+            values={"max_size_mb": quota.max_file_size_bytes // _MB},
+            headers=_field_header(field),
         )
 
 

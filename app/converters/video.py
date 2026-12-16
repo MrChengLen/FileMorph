@@ -116,7 +116,7 @@ class VideoToGifConverter(BaseConverter):
         try:
             video = probe_video(input_path, timeout=_time_left(deadline))
             if video is None:
-                raise InvalidInputError(_NO_VIDEO_PICTURE)
+                raise InvalidInputError(_NO_VIDEO_PICTURE, code="no_video_picture")
             if video.width * video.height > GIF_MAX_SOURCE_PIXELS:
                 raise VideoTooComplexError()
             if video.duration is not None and video.duration > limit:

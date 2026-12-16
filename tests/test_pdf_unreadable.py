@@ -267,21 +267,21 @@ def test_reading_guard_answers_stream_filter_errors_as_unreadable(error):
 
 
 _ROUTES = [
-    ("/api/v1/pdf/extract", {"pages": "1"}, "invalid_pdf", "extract", _FOR_PAGES),
-    ("/api/v1/pdf/split", {}, "invalid_pdf", "split", _FOR_PAGES),
-    ("/api/v1/convert", {"target_format": "pdf"}, "invalid_input", "pdf", _FOR_PAGES),
-    ("/api/v1/convert", {"target_format": "txt"}, "invalid_input", "txt", _FOR_TEXT),
+    ("/api/v1/pdf/extract", {"pages": "1"}, "extract", _FOR_PAGES),
+    ("/api/v1/pdf/split", {}, "split", _FOR_PAGES),
+    ("/api/v1/convert", {"target_format": "pdf"}, "pdf", _FOR_PAGES),
+    ("/api/v1/convert", {"target_format": "txt"}, "txt", _FOR_TEXT),
 ]
 _ROUTE_CASES = [
-    pytest.param(path, data, build, code, id=f"{name}-{build.__name__}")
-    for path, data, code, name, builds in _ROUTES
+    pytest.param(path, data, build, id=f"{name}-{build.__name__}")
+    for path, data, name, builds in _ROUTES
     for build in builds
 ]
 
 
-@pytest.mark.parametrize(("path", "data", "build", "code"), _ROUTE_CASES)
+@pytest.mark.parametrize(("path", "data", "build"), _ROUTE_CASES)
 def test_route_answers_400_without_a_logged_traceback(
-    client, auth_headers, caplog, path, data, build, code
+    client, auth_headers, caplog, path, data, build
 ):
     with caplog.at_level(logging.INFO):
         r = client.post(
@@ -291,7 +291,7 @@ def test_route_answers_400_without_a_logged_traceback(
             data=data,
         )
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == code
+    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_pdf"
     assert r.json()["detail"] == _UNREADABLE
     assert [rec.getMessage() for rec in caplog.records if rec.exc_info] == []
 

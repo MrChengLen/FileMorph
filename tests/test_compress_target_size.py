@@ -296,6 +296,7 @@ def test_png_with_target_size_returns_415(client, auth_headers):
     )
 
     assert res.status_code == 415
+    assert res.headers["X-FileMorph-Error-Code"] == "target_size_unsupported"
     assert "JPEG, WebP and AVIF" in res.json()["detail"]
 
 
@@ -404,8 +405,9 @@ def test_batch_names_the_files_it_scaled_down(client, auth_headers, tmp_path):
 
 
 def test_batch_list_headers_share_one_budget():
-    """Failures and notes together stay within the 4 KB proxies tolerate,
-    the failures first; manifest.json keeps the full lists."""
+    """The three lists together stay within the 4 KB proxies tolerate: the
+    codes first, then the failures, then the notes; manifest.json keeps the
+    full lists."""
     from app.core.batch import _LIST_HEADERS_MAX_BYTES, BatchFileResult, batch_summary_headers
 
     failed = [
@@ -414,6 +416,7 @@ def test_batch_list_headers_share_one_budget():
             status="error",
             size_in=1,
             error_message="Conversion failed. Verify the file is valid.",
+            error_code="convert_failed",
         )
         for i in range(60)
     ]
@@ -430,10 +433,12 @@ def test_batch_list_headers_share_one_budget():
     ]
     headers = batch_summary_headers(failed + scaled, {"total": 120, "succeeded": 60, "failed": 60})
 
-    failures = headers["X-FileMorph-Batch-Failures"]
-    notes = headers["X-FileMorph-Batch-Notes"]
+    codes, failures, notes = (
+        headers[f"X-FileMorph-Batch-{name}"] for name in ("Failure-Codes", "Failures", "Notes")
+    )
+    assert not codes.endswith("...")
     assert failures.endswith("...") and notes.endswith("...")
-    assert len(failures) + len(notes) <= _LIST_HEADERS_MAX_BYTES + 2 * len(";...")
+    assert len(codes) + len(failures) + len(notes) <= _LIST_HEADERS_MAX_BYTES + 3 * len(";...")
 
 
 # ── Logging contract ───────────────────────────────────────────────────────────

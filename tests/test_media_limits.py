@@ -253,7 +253,7 @@ def test_a_file_out_of_time_gets_a_400_with_the_next_step(
     files = {"file": (name, b"\x00" * 64, "application/octet-stream")}
     res = client.post(route, headers=auth_headers, files=files, data=data)
     assert res.status_code == 400
-    assert res.headers["X-FileMorph-Error-Code"] == "invalid_input"
+    assert res.headers["X-FileMorph-Error-Code"] == "media_too_long"
     assert "Convert a shorter part of it" in res.json()["detail"]
 
 

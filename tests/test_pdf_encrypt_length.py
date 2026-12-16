@@ -87,22 +87,22 @@ _ENGINES = [
 
 
 _ROUTES = [
-    pytest.param("/api/v1/pdf/extract", {"pages": "1"}, "invalid_pdf", id="extract"),
-    pytest.param("/api/v1/pdf/split", {}, "invalid_pdf", id="split"),
-    pytest.param("/api/v1/convert", {"target_format": "pdf"}, "invalid_input", id="convert-pdf"),
-    pytest.param("/api/v1/convert", {"target_format": "txt"}, "invalid_input", id="convert-txt"),
+    pytest.param("/api/v1/pdf/extract", {"pages": "1"}, id="extract"),
+    pytest.param("/api/v1/pdf/split", {}, id="split"),
+    pytest.param("/api/v1/convert", {"target_format": "pdf"}, id="convert-pdf"),
+    pytest.param("/api/v1/convert", {"target_format": "txt"}, id="convert-txt"),
 ]
 
 
 @pytest.mark.parametrize("data", _KEY_LENGTHS)
-@pytest.mark.parametrize(("path", "form", "code"), _ROUTES)
+@pytest.mark.parametrize(("path", "form"), _ROUTES)
 def test_route_answers_a_key_length_cryptography_refuses_with_400(
-    client, auth_headers, caplog, path, form, code, data
+    client, auth_headers, caplog, path, form, data
 ):
     with caplog.at_level(logging.INFO):
         r = _post(client, auth_headers, path, form, data)
     assert r.status_code == 400, r.text
-    assert r.headers.get("X-FileMorph-Error-Code") == code
+    assert r.headers.get("X-FileMorph-Error-Code") == "invalid_pdf"
     assert r.json()["detail"] == _UNREADABLE
     assert [rec.getMessage() for rec in caplog.records if rec.exc_info] == []
 

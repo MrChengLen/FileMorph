@@ -68,14 +68,13 @@ A complete reference of all supported input and output formats, with notes on qu
 > no system package is needed. There are wheels for 64-bit x86 and ARM on Linux,
 > macOS and Windows. Only if pip has to build `pillow-heif` from source (no wheel
 > for your platform) does it need libheif from the system, and `pillow-heif`
-> 1.8.1, the version FileMorph pins, requires libheif 1.23.4 or newer — against
+> 1.9.0, the version FileMorph pins, requires libheif 1.23.7 or newer — against
 > an older one the build stops with an error. Many distributions package an
 > older libheif (check with `apt-cache policy libheif-dev` on Debian/Ubuntu):
-> Debian 13 shipped 1.19.8, and 1.23.4 came as a security update (DSA-6523-1,
-> 2026-09-28) that a default apt setup installs. Where yours is older, build
-> libheif from source first, and keep that build patched yourself: it parses
-> every uploaded HEIC file. Without `pillow-heif`, HEIC/HEIF are not offered as
-> input formats.
+> Debian 13 has 1.23.6 from a security update (DSA-6583-1, 2026-10-24), below
+> that minimum. Where yours is older, build libheif from source first, and
+> keep that build patched yourself: it parses every uploaded HEIC file.
+> Without `pillow-heif`, HEIC/HEIF are not offered as input formats.
 
 > **Quality of a conversion (Web UI)**: converting has no quality setting in
 > the web UI. JPG, WebP and AVIF (and video, see below) are saved at quality
@@ -151,7 +150,7 @@ get a pointer to target-size mode instead), and only up to 16 megapixels
 | **DOCX** | TXT | Extracts plain text from all paragraphs. Formatting (bold, tables) is lost. |
 | **TXT** | PDF | Creates a clean PDF with Helvetica font, A4 page size. |
 | **PDF** | TXT | Extracts text from each page using PyPDF. Complex layouts (columns, forms) may not extract cleanly. Up to 10 000 pages; the extraction runs in its own process and is stopped after 30 seconds — a PDF too large or complex for that gets a `400`: extract fewer pages with `/api/v1/pdf/extract` and convert them in parts. |
-| **PDF** | PDF/A-2b | Archival PDF (`target_format=pdfa`; the result is still a `.pdf`, named `<name>_pdfa.pdf`). Full conformance (passes [veraPDF](https://verapdf.org/) validation) needs Ghostscript, which the Docker image bundles; without it, output from the markup-only fallback can fail veraPDF, e.g. when the source PDF has unembedded fonts. Either way the conversion removes the active content PDF/A-2 forbids: JavaScript and the other forbidden action types on the document, its links and bookmarks, every action of form fields, additional actions (`/AA`) and presentation steps, XFA forms, files attached to the document, its pages and annotations, and the file-attachment, sound, movie, screen, 3D and rich-media annotations on its pages. Links and page navigation stay, without actions chained after them. A PDF with an extreme number of annotations, form fields and bookmarks gets a `400` (`invalid_input`) instead of a half-checked PDF/A. |
+| **PDF** | PDF/A-2b | Archival PDF (`target_format=pdfa`; the result is still a `.pdf`, named `<name>_pdfa.pdf`). Full conformance (passes [veraPDF](https://verapdf.org/) validation) needs Ghostscript, which the Docker image bundles; without it, output from the markup-only fallback can fail veraPDF, e.g. when the source PDF has unembedded fonts. Either way the conversion removes the active content PDF/A-2 forbids: JavaScript and the other forbidden action types on the document, its links and bookmarks, every action of form fields, additional actions (`/AA`) and presentation steps, XFA forms, files attached to the document, its pages and annotations, and the file-attachment, sound, movie, screen, 3D and rich-media annotations on its pages. Links and page navigation stay, without actions chained after them. A PDF with an extreme number of annotations, form fields and bookmarks gets a `400` (`file_too_complex`) instead of a half-checked PDF/A. |
 | **Markdown (.md)** | HTML | Converts Markdown to a complete HTML document. Supports tables and fenced code blocks. The file must be UTF-8 text. |
 | **Markdown (.md)** | PDF | Renders Markdown via HTML to PDF using WeasyPrint. Styled with a clean sans-serif font. The file must be UTF-8 text. |
 | **HTML / HTM** | PDF | Renders an HTML file to PDF via WeasyPrint. External resources (remote CSS/images, `file://`) are **never fetched** (`url_fetcher` SSRF guard). |
@@ -280,7 +279,7 @@ formats page — it is plumbing, not a conversion a user picks.
 - **Extract, split and PDF → PDF** run in their own process with memory, time
   and file size limits. A PDF too large or complex for them gets a `400` that
   names the next step: `pdf_too_complex` for extract (select fewer pages) and
-  split (extract fewer pages, then split them), `invalid_input` for PDF → PDF.
+  split (extract fewer pages, then split them), `file_too_complex` for PDF → PDF.
 - **No password-protected PDFs.** FileMorph never asks for a password, so a
   PDF that needs one to open is rejected with a `400` and
   `X-FileMorph-Error-Code: pdf_encrypted` here and on PDF → TXT / PDF/A;
@@ -312,7 +311,7 @@ formats page — it is plumbing, not a conversion a user picks.
 | **JSON** | CSV | Input must be a JSON array of objects with consistent keys. Nested values are flattened as strings. The file must be UTF-8 text. Stops at your tier's output cap (`413`). |
 
 All four run in their own process with memory, time and file size limits; a
-table too large or complex for them gets a `400` (`invalid_input`): split it
+table too large or complex for them gets a `400` (`file_too_complex`): split it
 into smaller files.
 
 **Common use cases**:
@@ -426,7 +425,7 @@ These are answered with `400` and a `detail` that names the next step:
 - a video of more than 4096 × 2160 pixels, or one that can't be turned into a
   GIF within 85 seconds (`video_too_complex`) — use a shorter clip or a lower
   resolution;
-- a file without a video picture (`invalid_input`).
+- a file without a video picture (`no_video_picture`).
 
 A GIF over your tier's output cap is answered with `413`
 (`output_cap_exceeded`); a shorter clip makes it smaller. The 85 seconds cover

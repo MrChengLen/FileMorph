@@ -51,6 +51,7 @@ from app.converters.base import (
 )
 from app.converters.registry import get_converter
 from app.converters.video import _VIDEO_FORMATS, VideoToGifConverter
+from tests.support.app_js import error_texts
 
 ROOT = Path(__file__).resolve().parents[1]
 FFMPEG = shutil.which("ffmpeg")
@@ -266,11 +267,11 @@ def test_more_pixels_than_4k_is_too_complex(tmp_path, monkeypatch):
     assert media.steps == ["probe"]
 
 
-def test_a_file_without_a_video_picture_is_plain_invalid_input(tmp_path, monkeypatch):
+def test_a_file_without_a_video_picture_names_its_code(tmp_path, monkeypatch):
     _FakeMedia(monkeypatch, None)
     with pytest.raises(InvalidInputError) as exc:
         _convert(tmp_path)
-    assert not hasattr(exc.value, "error_code")
+    assert exc.value.error_code == "no_video_picture"
     assert "no video picture" in str(exc.value)
 
 
@@ -493,8 +494,8 @@ def test_app_js_knows_the_video_formats_and_the_gif_codes():
         ("video_too_long", "errorVideoTooLong"),
         ("video_too_complex", "errorVideoTooComplex"),
     ):
-        assert f"errCode === '{code}'" in js and f"i18n.{key}" in js, code
-    assert "i18n.errorOutputCapGif" in js
+        assert error_texts(js).get(code) == key, code
+    assert "i18nText('errorOutputCapGif'" in js
     # No quality slider for a GIF target: converting has none at all
     # (tests/test_convert_without_quality.py). Nor a pointer to Compress,
     # which doesn't take GIFs: compressMakesSmaller goes by these two lists.

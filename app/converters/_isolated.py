@@ -22,6 +22,7 @@ import importlib
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 _APP_ROOT = Path(__file__).resolve().parents[2]  # the directory holding the ``app`` package
 _GIB = 1024 * 1024 * 1024
+# The form of an error code (``workbook_empty``): a child's code goes into a
+# header, so it must be short and ASCII, or it is dropped.
+_ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 
 # What a child may run: step → (module, function, memory limit, time limit in
 # s, size limit of each file it writes). 90 s stays under the 100 s a CDN in
@@ -77,7 +81,9 @@ _STEPS: dict[str, tuple[str, str, int, float, int]] = {
 class TooComplexError(InvalidInputError):
     """The child ran out of memory or time, or wrote a file past its limit;
     the message is the caller's ``too_large``. The PDF routes answer it with
-    ``pdf_too_complex``, ``/convert`` like any other ``InvalidInputError``."""
+    ``pdf_too_complex``, ``/convert`` with ``file_too_complex``."""
+
+    error_code = "file_too_complex"
 
 
 def limit_resources(memory_bytes: int, cpu_seconds: int, file_bytes: int) -> None:
@@ -208,7 +214,11 @@ def run_isolated(step: str, *, too_large: str, tmp_dir: Path, **kwargs):
     if error == "encrypted":
         raise EncryptedPdfError()
     if error == "invalid":
-        raise InvalidInputError(str(outcome.get("message", "")))
+        code = outcome.get("code")
+        raise InvalidInputError(
+            str(outcome.get("message", "")),
+            code=code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else None,
+        )
     # Out of memory, or stopped by a limit (a signal: negative status): CPU
     # time, file size, or the kernel's OOM killer.
     if error == "out_of_memory" or result.returncode < 0:
@@ -253,7 +263,7 @@ def _main(argv: list[str]) -> dict:
     except EncryptedPdfError:
         return {"error": "encrypted"}
     except InvalidInputError as exc:  # its message is written for the user
-        return {"error": "invalid", "message": str(exc)}
+        return {"error": "invalid", "message": str(exc), "code": getattr(exc, "error_code", None)}
     except MemoryError:
         return {"error": "out_of_memory"}
     except Exception as exc:  # the parent logs the class only: messages can quote the file

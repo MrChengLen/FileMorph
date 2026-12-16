@@ -241,8 +241,9 @@ def test_a_conversion_over_the_limit_suggests_no_lower_quality(client, accounts,
 
 
 def test_the_script_picks_the_text_by_mode():
-    submit = _function("submitForm")
-    gif = submit.index("if (videoToGif) msg = i18n.errorOutputCapGif;")
-    convert = submit.index("else if (currentMode === 'convert') msg = i18n.errorOutputCapConvert;")
-    rest = submit.index("else msg = i18n.errorOutputCapExceeded;")
+    text = _function("errorText")
+    gif = text.index("if (gif) return i18nText('errorOutputCapGif'")
+    convert = text.index("if (currentMode === 'convert') return i18nText('errorOutputCapConvert'")
+    rest = text.index("return i18nText('errorOutputCapExceeded'")
     assert gif < convert < rest
+    assert "gif: videoToGif" in _function("submitForm")

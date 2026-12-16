@@ -41,7 +41,7 @@ supports (``IMAGE_INPUT_FORMATS``), and reads the pixels instead of mapping
 the file into memory — an uncompressed picture half a row at a time at least
 (``read_in_rows``). A file none of them recognises becomes an
 ``InvalidInputError`` with a fixed message, which the routes answer with
-HTTP 400 and ``X-FileMorph-Error-Code: invalid_input``; so does an icon
+HTTP 400 and ``X-FileMorph-Error-Code: image_unreadable``; so does an icon
 whose BMP picture is wider than an icon can be.
 
 Pillow reads EPS by running Ghostscript, an external PostScript
@@ -172,11 +172,11 @@ def open_image(fp: str | os.PathLike[str] | IO[bytes]) -> ImageFile.ImageFile:
     # Image.ID lists the registered readers in Pillow's own detection order.
     formats = [fmt for fmt in Image.ID if fmt in IMAGE_INPUT_FORMATS]
     if _wide_icon(fp):
-        raise InvalidInputError(_UNREADABLE_IMAGE)
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable")
     try:
         img = Image.open(fp, formats=formats)
     except UnidentifiedImageError as exc:
-        raise InvalidInputError(_UNREADABLE_IMAGE) from exc
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable") from exc
     img.filename = ""
     try:
         read_in_rows(img)
@@ -223,7 +223,7 @@ def read_in_rows(img: ImageFile.ImageFile) -> None:
         return
     row, stride = max(widths), max(strides)
     if stride > max(2 * row, ImageFile.MAXBLOCK):
-        raise InvalidInputError(_UNREADABLE_IMAGE)
+        raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable")
     block = min(max(row, stride), file_size(img))
     image = weakref.ref(img)  # the image holds the hook: no cycle
 
