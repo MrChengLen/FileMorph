@@ -15,6 +15,7 @@ from app.core.account_deletion import deletion_mode_for, perform_account_deletio
 from app.core.audit import record_event as audit_record
 from app.core.auth import DUMMY_PASSWORD_HASH, hash_password, verify_password
 from app.core.i18n import SUPPORTED_LOCALES, get_locale
+from app.core.login_budget import clear_login_budget, require_login_budget
 from app.core.mail_budget import require_mail_budget, spend_mail_budget
 from app.core.tokens import (
     create_access_token,
@@ -28,7 +29,7 @@ from app.core.tokens import (
 )
 from app.core.config import settings
 from app.core.metrics import increment as metric_increment
-from app.core.rate_limit import account_or_ip, limiter
+from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
 from app.core.security import find_active_api_key
 from app.db.base import get_db
 from app.db.models import RoleEnum, User
@@ -300,6 +301,7 @@ def _support_contact() -> str:
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/minute", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("5/minute")
 async def register(
     request: Request, body: RegisterRequest, db: AsyncSession | None = Depends(get_db)
@@ -367,9 +369,13 @@ async def register(
 
 
 @router.post("/login", response_model=TokenResponse)
+@limiter.limit("20/minute", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("5/minute")
 async def login(request: Request, body: LoginRequest, db: AsyncSession | None = Depends(get_db)):
     db = _db_required(db)
+    # Before the lookup and the password check, for an address with an
+    # account or without one alike (app/core/login_budget.py).
+    require_login_budget(body.email)
     # ``is_active`` already excludes a tax-retained row; the explicit
     # ``deleted_at IS NULL`` is belt-and-suspenders (and the right
     # predicate if the ``is_active`` filter is ever dropped) — and it
@@ -402,6 +408,7 @@ async def login(request: Request, body: LoginRequest, db: AsyncSession | None = 
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password."
         )
+    clear_login_budget(body.email)
     # NEU-B.3: successful authentication, with user identity. The
     # session-token issuance below is contingent on this audit row
     # under audit_fail_closed=True (Compliance edition).
@@ -560,6 +567,7 @@ async def _send_verify_email_safe(user: User, locale: str) -> bool:
 
 
 @router.post("/forgot-password", status_code=status.HTTP_200_OK)
+@limiter.limit("12/minute", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("3/minute")
 async def forgot_password(
     request: Request,
@@ -654,6 +662,9 @@ async def reset_password(
 
     user.password_hash = await asyncio.to_thread(hash_password, body.new_password)
     await db.commit()
+    # Whoever holds the reset link reads the account's mail: the new
+    # password signs in at once, even after a run of failed sign-ins.
+    clear_login_budget(user.email)
     logger.info("reset_password: password updated user=%s", user.id)
     # NEU-B.3: ISO/IEC 27001:2022 A.5.17 — credential changes are audit-relevant.
     # Order is "commit then audit" because the audit log uses its own

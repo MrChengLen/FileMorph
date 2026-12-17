@@ -180,6 +180,10 @@ regression guard in
   verification email, a password reset) are capped at 10 per
   address a day across the three routes, whatever the IP or
   account; the count is kept under a keyed hash of the address.
+  Failed sign-ins are capped the same way, at 10 per address in
+  15 minutes, and sign-in, registration, a password reset request
+  and the contact and cancellation forms also count an IPv6 client
+  per /48 network.
   The per-endpoint limits are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
 
@@ -793,10 +797,12 @@ to be effective. The following list is grouped by importance.
    `app/core/rate_limit.py`), the block one connection usually
    gets, so switching addresses inside it keeps the same budget;
    a connection with a larger block (/56, /48) still gets one
-   budget per /64 in it. IPv4 visitors who reach the app through
-   an inbound IPv4-to-IPv6 translator (SIIT-DC, NAT46) arrive from
-   one /64 and share one budget, unless a proxy in front passes on
-   their own address.
+   budget per /64 in it, except on sign-in, registration, a
+   password reset request and the contact and cancellation forms,
+   which also count per /48 (and sign-in per email address). IPv4
+   visitors who reach the app through an inbound IPv4-to-IPv6
+   translator (SIIT-DC, NAT46) arrive from one /64 and share one
+   budget, unless a proxy in front passes on their own address.
 4. **Use a strong `JWT_SECRET` (Cloud Edition).** Minimum 32
    bytes of cryptographic randomness. Rotation invalidates all
    active sessions, which is the desired behaviour after a
@@ -853,9 +859,11 @@ to be effective. The following list is grouped by importance.
    enforces per-tier caps, but a proxy-level cap (in Caddy:
    `request_body { max_size 100MB }`) trims malicious requests
    earlier and avoids the application even decoding them.
-8. **Throttle authentication endpoints.** fail2ban, Caddy's
-   rate-limit module, or nginx's `limit_req` against
-   `/auth/login` will dampen credential-stuffing.
+8. **Throttle authentication endpoints.** The app limits
+   `/auth/login` per IP, per IPv6 /48 and per email address, each
+   instance in its own memory; fail2ban, Caddy's rate-limit module,
+   or nginx's `limit_req` against `/auth/login` add a layer in front
+   of it that also spans several instances.
 9. **Encrypt Postgres backups at rest** (Cloud Edition).
    Backups contain bcrypt-hashed passwords and API-key hashes;
    neither is reversible, but both are sensitive in aggregate.
@@ -1091,6 +1099,7 @@ For readers who want to jump directly to the code:
 | Password hashing and JWT issuance | `app/core/auth.py` |
 | Rate limiter | `app/core/rate_limit.py` |
 | Account emails per address | `app/core/mail_budget.py` |
+| Failed sign-ins per address | `app/core/login_budget.py` |
 | Magic-byte deny-list | `app/core/processing.py` (`BLOCKED_MAGIC`); enforced in `app/api/routes/convert.py`, `compress.py`, `pdf_pages.py` + `ai.py` |
 | Image-format allow-list | `app/core/image_hardening.py` (`IMAGE_INPUT_FORMATS`, `open_image`) |
 | Audio/video demuxer and decoder allow-lists, frame size limit | `app/converters/_ffmpeg.py` (`INPUT_DEMUXERS`, `INPUT_DECODERS`, `MAX_PIXELS`, `media_input`) |

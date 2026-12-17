@@ -28,7 +28,7 @@
       {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
            'data-err-401': _('Invalid email or password.'),
            'data-err-422': _('Invalid email or password.'),
-           'data-err-429': _('Too many attempts. Please try again in a minute.'),
+           'data-err-429': _('Too many attempts. Please try again in a minute — or, if this address has had several failed sign-ins, in 15 minutes or after resetting your password.'),
            'data-err': _('Login failed.')}) }}
 
       {{ ub.button(_('Sign In'), id='login-btn', full_width=True) }}

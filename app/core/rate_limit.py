@@ -4,13 +4,15 @@
 Every limit is per route, set by an explicit ``@limiter.limit(...)`` on the
 route, and counted per client IP (an IPv6 client per /64 network, see
 ``ip_key``) — or per account on routes that need a signed-in user
-(``key_func=account_or_ip``). No ``SlowAPIMiddleware`` is
-installed, so a route without a decorator is not limited at all — which is
-why there are no ``default_limits`` here: without the middleware slowapi
-never applies them (they used to say 60/minute and limited nothing). A
-blanket default via the middleware would also throttle HTML pages for
-offices behind one IP. ``key_style="endpoint"`` counts per route, not per
-URL, so ``DELETE /keys/<a>`` and ``DELETE /keys/<b>`` share one budget.
+(``key_func=account_or_ip``). Five routes anyone can call also count an
+IPv6 client per /48 network on top (``client_site_key``). No
+``SlowAPIMiddleware`` is installed, so a route without a decorator is not
+limited at all — which is why there are no ``default_limits`` here: without
+the middleware slowapi never applies them (they used to say 60/minute and
+limited nothing). A blanket default via the middleware would also throttle
+HTML pages for offices behind one IP. ``key_style="endpoint"`` counts per
+route, not per URL, so ``DELETE /keys/<a>`` and ``DELETE /keys/<b>`` share
+one budget.
 """
 
 import ipaddress
@@ -27,6 +29,8 @@ from app.core.tokens import decode_token
 
 # An IPv6 connection usually gets a whole /64 network for its devices.
 _IPV6_CLIENT_PREFIX = 64
+# A site (a provider's customer, an office) usually gets a /48: 65,536 /64s.
+_IPV6_SITE_PREFIX = 48
 
 
 def ip_key(host: str) -> str:
@@ -54,6 +58,40 @@ def ip_key(host: str) -> str:
 def client_ip_key(request: Request) -> str:
     """Rate-limit key per client IP: ``ip_key`` of the address uvicorn reports."""
     return ip_key(get_remote_address(request))
+
+
+def _ipv6_site(request: Request) -> str | None:
+    """The /48 network of an IPv6 client; ``None`` for any other client.
+
+    An IPv4 address in IPv6 form (``::ffff:``) is an IPv4 client here too,
+    as in ``ip_key``."""
+    try:
+        address = ipaddress.ip_address(get_remote_address(request))
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv4Address) or address.ipv4_mapped is not None:
+        return None
+    return str(ipaddress.IPv6Network((int(address), _IPV6_SITE_PREFIX), strict=False))
+
+
+def not_ipv6_client(request: Request) -> bool:
+    """``exempt_when`` of every per-site limit: an IPv4 client has no site."""
+    return _ipv6_site(request) is None
+
+
+def client_site_key(request: Request) -> str:
+    """Rate-limit key per IPv6 site: the client's /48 network.
+
+    Counted per /64 alone, a client with a larger block gets one budget per
+    /64 in it: 256 for a /56, 65,536 for a /48. Where that pays — signing
+    in, registering, a password reset request, the contact and cancellation
+    forms — the route adds a limit per /48, with
+    ``exempt_when=not_ipv6_client`` (any other client counts per IP, as
+    without it). Its decorator goes above the route's own: slowapi checks
+    the bottom one first and stops at the first refusal, so a /64 past its
+    own budget adds nothing to its site's count.
+    """
+    return _ipv6_site(request) or client_ip_key(request)
 
 
 limiter = Limiter(key_func=client_ip_key, key_style="endpoint")

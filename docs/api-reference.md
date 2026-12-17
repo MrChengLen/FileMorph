@@ -73,7 +73,7 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | Method + Path | Auth | Purpose |
 |---|---|---|
 | `POST /api/v1/auth/register` | none | Create account; returns access + refresh tokens. Sends a verification email (fire-and-forget) in the request locale, and stores that locale as `preferred_lang`. `429`, and no account, when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). |
-| `POST /api/v1/auth/login` | none | Exchange email + password for access (15 min) + refresh (30 d) tokens. |
+| `POST /api/v1/auth/login` | none | Exchange email + password for access (15 min) + refresh (30 d) tokens. `429` after 10 failed sign-ins with the address in 15 minutes (see [Failed sign-ins per address](#failed-sign-ins-per-address)). |
 | `POST /api/v1/auth/refresh` | none (refresh-token in body) | Issue a new access token. The refresh token in the response is the one you sent, so a sign-in ends 30 d after login. |
 | `GET /api/v1/auth/me` | Bearer | Return the currently authenticated user (`id`, `email`, `tier`, `role`, `created_at`, `subscription_status`, `preferred_lang`, `email_verified`). |
 | `PUT /api/v1/auth/account/language` | Bearer | Set the language for this user's transactional email. Body: `{"preferred_lang": "de"\|"en"}` — an unsupported value is a `422`. Returns the updated user object. This is **email** locale only; the web-UI locale stays URL-prefix driven (no cookie). |
@@ -602,7 +602,7 @@ fails. It does not check ffmpeg — the startup log warns when ffmpeg is missing
 
 Public contact form, linked from the German Impressum as the second, fast-direct contact channel required by DDG §5 (ECJ C-298/07). Anonymous; works on the Community edition too — the message is emailed to the operator (recipient resolved from `CONTACT_FORM_RECIPIENT_EMAIL` → `SMTP_REPLY_TO` → `SMTP_FROM_EMAIL`), with `Reply-To` set to the submitter. **The message is not persisted server-side** — only an audit event with the visitor's locale is recorded, nothing derived from the email address.
 
-**Authentication**: Not required · **Rate limit**: 5 / hour per IP
+**Authentication**: Not required · **Rate limit**: 5 / hour per IP, 20 / hour per IPv6 /48
 
 **Request body** (JSON): `email` (required), `message` (required, 20–5000 chars), `name` (optional, ≤120), `subject` (optional, ≤160). Anti-spam: a hidden honeypot field plus the rate limit — automated-looking submissions receive a normal `200` and are silently dropped.
 
@@ -629,7 +629,7 @@ Every successful conversion / compression carries integrity and classification m
 | `X-FileMorph-Error-Field` | The form field an error is about: `file`, `insert_file` or `after_page` | `/pdf/insert` errors about one of its inputs |
 | `X-FileMorph-Inserted-Pages`, `X-FileMorph-Page-Count` | Pages inserted, and the result's page count | every `200` from `/pdf/insert`; `X-FileMorph-Page-Count` also carries the PDF's page count on `invalid_position` |
 | `X-FileMorph-Warnings` | Comma-separated `key=value` tokens (see [Conversion warnings](#conversion-warnings) and [Target-size notes](#target-size-notes)) | `/convert` DOCX → PDF, when the layout had to be simplified, and a multi-page TIFF converted to a picture format (`pages=first`); `/compress`, when the original came back (`original=kept`), and with `target_size_kb` when the image was scaled down or the target can't be reached; `/pdf/compress`, when the images were scaled down |
-| `Retry-After` | Seconds the client should wait before retrying | on `503 Service Unavailable` (global concurrency cap) and on every `429` except the rate limiter's (slowapi, see Rate Limiting) and the per-address email budget's — e.g. the per-tier concurrency cap and the monthly call quota |
+| `Retry-After` | Seconds the client should wait before retrying | on `503 Service Unavailable` (global concurrency cap) and on every `429` except the rate limiter's (slowapi, see Rate Limiting) and the per-address budgets' (account emails, failed sign-ins) — e.g. the per-tier concurrency cap and the monthly call quota |
 
 The `X-Data-Classification` value is also written to the audit-log entry for the request, so a downstream auditor can answer "what classification of data was processed in this call" from the database alone (see `app/core/audit.py`).
 
@@ -817,7 +817,7 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 | `413 Content Too Large` | Request exceeds `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint or 1 MB on any other endpoint (`request_too_large`, the limit as `max_size_mb` in the body), a file exceeds your tier's size cap, or the output exceeds your tier's output cap |
 | `415 Unsupported Media Type` | `target_size_kb` set on a lossless format (PNG/TIFF), a form body whose `Content-Type` names a charset other than UTF-8, or otherwise incompatible request shape |
 | `422 Unprocessable Content` | Unsupported format combination, missing form field, `target_formats` count ≠ `files` count, or every file in a batch failed |
-| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (registering, a new verification email), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
+| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (registering, a new verification email), an address with too many failed sign-ins (see [Failed sign-ins per address](#failed-sign-ins-per-address)), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
 | `500 Internal Server Error` | Conversion failed (e.g. corrupt file, missing binary); `/convert` and `/compress` add `X-FileMorph-Error-Code: convert_failed` or `compress_failed` when the conversion or compression itself fails |
 | `503 Service Unavailable` | Global concurrency cap reached (`MAX_GLOBAL_CONCURRENCY`). Response carries `Retry-After` and `X-FileMorph-Error-Code: server_busy`. |
 
@@ -830,13 +830,17 @@ allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
 Most limits count per client IP address, an IPv6 client per /64 network:
 one IPv6 connection usually gets a whole /64 and can switch between its
-addresses at will. The account endpoints for API keys, billing, the email
-language and a new verification email count per signed-in account instead,
-so colleagues behind one office IP don't share a budget, and a new IP
-address is no new budget. Every API
-endpoint is listed, including the four that are deliberately not limited;
-there is no catch-all limit, so the HTML pages and `/static` are not
-rate-limited.
+addresses at will. Signing in, registering, asking for a password reset
+and the contact and cancellation forms also count an IPv6 client per /48
+network ("per /48" below), at four times the route's own limit, so a
+connection with a larger block (a /56, a /48) can't spread its requests
+over the many /64s in it; any other client counts per IP only. The
+account endpoints for API keys, billing, the email language and a new
+verification email count per signed-in account instead, so colleagues
+behind one office IP don't share a budget, and a new IP address is no new
+budget. Every API endpoint is listed, including the four that are
+deliberately not limited; there is no catch-all limit, so the HTML pages
+and `/static` are not rate-limited.
 
 The client IP is the address uvicorn sees. Behind a reverse proxy that is
 the visitor's address only when `FORWARDED_ALLOW_IPS` trusts the proxy —
@@ -855,8 +859,9 @@ item 3).
 | `POST /api/v1/ai/redact/apply` | 10 / minute | IP |
 | `GET /api/v1/formats` | 120 / minute | IP |
 | `GET /api/v1/health`, `GET /api/v1/ready` | 30 / minute | IP |
-| `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/reset-password` | 5 / minute | IP |
-| `POST /api/v1/auth/forgot-password` | 3 / minute | IP |
+| `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | 5 / minute, 20 / minute per /48 | IP |
+| `POST /api/v1/auth/reset-password` | 5 / minute | IP |
+| `POST /api/v1/auth/forgot-password` | 3 / minute, 12 / minute per /48 | IP |
 | `POST /api/v1/auth/verify-email` | 10 / minute | IP |
 | `DELETE /api/v1/auth/account` | 1 / minute | IP |
 | `POST /api/v1/auth/resend-verification` | 3 / minute, 5 / day | account |
@@ -865,20 +870,22 @@ item 3).
 | `GET /api/v1/keys` | 120 / minute | account |
 | `DELETE /api/v1/keys/{key_id}` | 30 / minute | account |
 | `POST /api/v1/billing/checkout/{tier}`, `POST /api/v1/billing/portal` | 5 / minute | account |
-| `POST /api/v1/billing/cancellation` | 10 / hour | IP |
+| `POST /api/v1/billing/cancellation` | 10 / hour, 40 / hour per /48 | IP |
 | `GET /api/v1/cockpit/stats`, `GET /api/v1/cockpit/users`, `GET /api/v1/cockpit/timeseries`, `GET /api/v1/cockpit/usage-summary` | 30 / minute | IP |
 | `PATCH /api/v1/cockpit/users/{user_id}`, `DELETE /api/v1/cockpit/users/{user_id}` | 10 / minute | IP |
-| `POST /api/v1/contact` | 5 / hour | IP |
+| `POST /api/v1/contact` | 5 / hour, 20 / hour per /48 | IP |
 | `POST /api/v1/auth/refresh` | not limited — a request costs one signature check, and a failed refresh signs the web user out, so a shared limit would let junk requests sign out everyone behind an IP | — |
 | `GET /api/v1/auth/me` | not limited — the token check does the work before any limit could apply, and the web UI calls it on every page view | — |
 | `POST /api/v1/billing/webhook` | not limited — Stripe signs every delivery and retries failed ones | — |
 | `GET /api/v1/metrics` | not limited — Prometheus scrape target; restrict it at your proxy (see [`security-overview.md`](./security-overview.md)) | — |
 
-A row with two limits enforces both. Its day is the 24 hours from the
+A row with two limits enforces both. A day is the 24 hours from the
 first request it counts, not a calendar day. A request the minute limit
 refuses does not count toward the day; one that ends in `503` (the
-verification email did not go out) does. These limits, like the
-per-address email budget and the failed-key budget below, count in the
+verification email did not go out) does. Likewise, a request refused by
+the limit per IP does not count toward the limit per /48, so one /64
+alone can't use up the budget of its /48. These limits, like the
+per-address budgets and the failed-key budget below, count in the
 server's memory, so a restart starts them afresh; the monthly quota
 further down is kept in the database.
 
@@ -920,6 +927,42 @@ confirmation of an account deletion is always sent and does not count.
 The server counts a keyed hash (HMAC) of the address, never the address
 itself, in memory like the limits above. The budget is set in
 `app/core/mail_budget.py`.
+
+### Failed sign-ins per address
+
+The limits above count per IP address, so on their own they don't bound
+how many passwords someone with many addresses (a botnet, a large IPv6
+block) can try for one account. `POST /api/v1/auth/login` therefore also
+counts the attempts with each email address, wherever they come from,
+and refuses the address after 10 failed attempts in the 15 minutes from
+the first. The address counts as the sign-in looks it up — the domain
+in any case, the part before the `@` as written — so each account has a
+count of its own. A successful sign-in, and a password reset
+(`POST /api/v1/auth/reset-password`), start the count afresh.
+
+Past the 10, every sign-in with the address answers `429` — with the
+right password too — until the 15 minutes are over. The answer has no
+`Retry-After` header — when the budget frees up depends on the first
+attempt with the address, which need not have been yours — and this
+body:
+
+```json
+{
+  "detail": "Too many failed sign-ins with this email address. Please try again in 15 minutes, or reset your password."
+}
+```
+
+An address without an account counts the same way and gets the same
+answers, so they don't tell whether it has one. Someone else's attempts
+can hold up a new sign-in with your address for as long as they go on and
+up to 15 minutes after they stop; sessions already signed in, their
+refresh tokens and API keys keep working. A password reset ends the wait
+at once, unless the attempts go on — or have also used up the address's
+account emails for the day (see
+[Account emails per address](#account-emails-per-address)), which holds
+back the reset email too. The server counts a keyed hash (HMAC) of the
+address, never the address itself, in memory like the limits above. The
+budget is set in `app/core/login_budget.py`.
 
 ### Failed API-key attempts
 

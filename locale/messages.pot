@@ -1098,8 +1098,9 @@ msgstr ""
 
 msgid ""
 "Emails with an account link (registration, a new verification email, a "
-"password reset) are also limited to 10 per address per day; for that we "
-"count a keyed checksum of the address, never the address itself."
+"password reset) are also limited to 10 per address per day, and failed "
+"sign-ins to 10 per address in 15 minutes; for that we count a keyed "
+"checksum of the address, never the address itself."
 msgstr ""
 
 msgid "Embedded objects (Excel charts, Visio diagrams) were simplified"
@@ -1789,7 +1790,7 @@ msgstr ""
 msgid "Last updated: 2026-12-05 · Community + Cloud Edition"
 msgstr ""
 
-msgid "Last updated: 2026-12-07 · Community + Cloud Edition"
+msgid "Last updated: 2026-12-17 · Community + Cloud Edition"
 msgstr ""
 
 msgid "Last used"
@@ -3360,6 +3361,12 @@ msgstr ""
 msgid ""
 "Too many attempts. Please try again in a minute — or tomorrow, if this "
 "address has already had several emails from us today."
+msgstr ""
+
+msgid ""
+"Too many attempts. Please try again in a minute — or, if this address has"
+" had several failed sign-ins, in 15 minutes or after resetting your "
+"password."
 msgstr ""
 
 msgid "Too many attempts. Please try again in a minute."
