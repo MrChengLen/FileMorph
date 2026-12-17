@@ -24,6 +24,10 @@
 # instead of passing silently, and so do a step of the check that fails and a
 # pushed ref to a tree or blob, which the check cannot read.
 
+# A trace (sh -x, or xtrace from the environment) prints every command with its
+# values, the list's entries among them: it stays off from here on.
+set +x
+
 # git replace works locally only: a push sends the original objects, so the
 # hook reads those.
 GIT_NO_REPLACE_OBJECTS=1
@@ -39,6 +43,9 @@ _private_failed() {
 
 PRIVATE_LIST="$(git rev-parse --git-common-dir)/info/scope-guard-private-patterns"
 PRIVATE_PATTERNS=''
+# Set below if there is a list. A hook that sets its own exit trap removes
+# this directory too.
+PRIVATE_TMP=''
 if [ -e "$PRIVATE_LIST" ]; then
   if [ ! -f "$PRIVATE_LIST" ] || [ ! -r "$PRIVATE_LIST" ]; then
     echo "BLOCK: $PRIVATE_LIST cannot be read." >&2

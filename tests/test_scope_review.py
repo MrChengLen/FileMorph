@@ -4,15 +4,22 @@
 Pins the rule semantics so that a pattern regression (or the rule list
 silently drifting) trips CI rather than disappearing into a dev's local
 hook output. The git-diff parser gets one check against a canned diff in the
-encoding test below: nothing in CI runs it on a real diff (only the local
-pre-commit hook does, with ``|| true``).
+encoding test below, and checks on real diffs in throwaway repositories: a
+moved file, a symlink that became a file, file names git quotes, the user's
+git config and added lines that look like headers. Otherwise only the local
+pre-commit hook runs it, with ``|| true``.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
+
+import pytest
+
+from tests.support.hook_repo import HookRepo, require
 
 # scripts/ isn't a package; import scope_review.py directly.
 _SPEC = importlib.util.spec_from_file_location(
@@ -157,3 +164,104 @@ def test_staged_added_lines_decodes_git_output_as_utf8(monkeypatch):
     assert captured["kwargs"].get("encoding") == "utf-8"
     assert captured["kwargs"].get("errors") == "replace"
     assert captured["kwargs"].get("text") is True
+
+
+URL_LINE = 'URL = "https://filemorph.io"'
+
+
+def _review_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> HookRepo:
+    """A throwaway repository, its git run as the hook runs it: with the
+    repository's config only."""
+    require("git")
+    repo = HookRepo.create(tmp_path / "repo", "sh")
+    for key in [key for key in os.environ if key.startswith("GIT_")]:
+        monkeypatch.delenv(key)
+    for key in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+        monkeypatch.setenv(key, repo.env[key])
+    monkeypatch.chdir(repo.root)
+    return repo
+
+
+def test_staged_added_lines_include_a_moved_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git lists a moved file as a rename, which a list of added, copied and
+    modified files leaves out: none of its lines got a review."""
+    repo = _review_repo(tmp_path, monkeypatch)
+    repo.git("config", "diff.renames", "true")
+    repo.stage("docs/notes.md", f"{URL_LINE}\n")
+    repo.settle()
+    repo.git("rm", "-q", "--cached", "--", "docs/notes.md")
+    repo.stage("app/notes.py", f"{URL_LINE}\n")
+    assert scope_review._staged_added_lines() == [("app/notes.py", 1, URL_LINE)]
+
+
+def test_staged_added_lines_include_a_symlink_that_became_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git lists it as changed in type, which such a list leaves out too."""
+    repo = _review_repo(tmp_path, monkeypatch)
+    repo.stage("app/notes.py", "target", mode="120000")
+    repo.settle()
+    repo.stage("app/notes.py", f"{URL_LINE}\n")
+    assert scope_review._staged_added_lines() == [("app/notes.py", 1, URL_LINE)]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["my notes", "my\tnotes", 'my "notes"', "Übersicht"],
+    ids=["space", "tab", "quote", "umlaut"],
+)
+def test_staged_added_lines_name_the_file_as_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """git's diff header puts a name with a tab, a double quote or an umlaut in
+    quotes, with escape codes, and a tab after a name with a space. The review
+    gave the lines of such a file to the file before it, here an exempt one."""
+    repo = _review_repo(tmp_path, monkeypatch)
+    repo.stage("CHANGELOG.md", "x\n")
+    repo.stage(f"app/{name}.py", f"{URL_LINE}\n")
+    lines = scope_review._staged_added_lines()
+    assert lines == [("CHANGELOG.md", 1, "x"), (f"app/{name}.py", 1, URL_LINE)]
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        ("diff.noprefix", "true"),
+        ("diff.mnemonicPrefix", "true"),
+        ("diff.external", "cat"),
+        ("core.quotePath", "false"),
+    ],
+    ids=["no-prefix", "mnemonic-prefix", "external-diff", "umlauts-unquoted"],
+)
+def test_staged_added_lines_whatever_the_git_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: tuple[str, str]
+) -> None:
+    """Other prefixes than a/ and b/, or an external diff tool, left the review
+    no line it took for an added one; and with core.quotePath off, git puts
+    the umlaut of a name it quotes for its tab in the quotes as it is."""
+    repo = _review_repo(tmp_path, monkeypatch)
+    repo.git("config", *setting)
+    repo.stage("app/Über\tnotes.py", f"{URL_LINE}\n")
+    assert scope_review._staged_added_lines() == [("app/Über\tnotes.py", 1, URL_LINE)]
+
+
+def test_staged_added_lines_keep_a_line_that_starts_with_two_pluses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Shown as "+++", it looked like a file header and was left out."""
+    repo = _review_repo(tmp_path, monkeypatch)
+    line = f"++ {URL_LINE}"
+    repo.stage("app/notes.py", f"{line}\n")
+    assert scope_review._staged_added_lines() == [("app/notes.py", 1, line)]
+
+
+def test_staged_added_lines_keep_a_line_with_a_form_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Split there, the text after the form feed was no added line."""
+    repo = _review_repo(tmp_path, monkeypatch)
+    line = f"x = 1\f{URL_LINE}"
+    repo.stage("app/notes.py", f"{line}\n")
+    assert scope_review._staged_added_lines() == [("app/notes.py", 1, line)]
