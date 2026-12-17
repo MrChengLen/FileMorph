@@ -521,7 +521,11 @@ Regression guards in `tests/test_security_headers.py` and
   Emails with an account link (registration, a new verification
   email, a password reset) are capped at 10 per address a day,
   counted under a keyed hash of the address
-  (`app/core/mail_budget.py`).
+  (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
+  address in 15 minutes, counted the same way
+  (`app/core/login_budget.py`); sign-in, registration, a password
+  reset request and the contact and cancellation forms also count an
+  IPv6 client per /48 network.
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.
 - **Failed API keys** — rejected `X-API-Key` attempts have their own

@@ -24,13 +24,14 @@ un-throttled rather than merely forgotten, and check that
 docs/api-reference.md's table matches what the app actually enforces.
 
 Most budgets are per client IP (``client_ip_key``, an IPv6 client per /64
-network — section 9). Seven account-scoped routes (API keys, billing, the
-email-language setting, a new verification email) use
-``key_func=account_or_ip`` instead, so colleagues behind one office IP don't
-share a budget — a couple of tests below pin that two different signed-in
-users on the same ``TestClient`` (same IP) do NOT share one. The new
-verification email also has a daily cap; its test moves the limiter's clock
-instead of waiting a day.
+network — section 9); sign-in, registration, a password reset request and the
+contact and cancellation forms also count an IPv6 client per /48 network.
+Seven account-scoped routes (API keys, billing, the email-language setting, a
+new verification email) use ``key_func=account_or_ip`` instead, so colleagues
+behind one office IP don't share a budget — a couple of tests below pin that
+two different signed-in users on the same ``TestClient`` (same IP) do NOT
+share one. The new verification email also has a daily cap; its test moves
+the limiter's clock instead of waiting a day.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ from app.core import audit as audit_module
 from app.core import email as email_mod
 from app.core.auth import hash_password
 from app.core.config import settings
-from app.core.rate_limit import account_or_ip, limiter
+from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
 from app.core.tokens import create_access_token, create_refresh_token, password_hash_version
 from app.db.models import ApiKey, AuditEvent, TierEnum, User
 from app.main import app
@@ -788,8 +789,9 @@ def _app_rate_limit_map() -> dict[tuple[str, str], tuple[str, str]]:
     """Mirror of `_parse_rate_limit_table`, built from the live app: the
     (limit, counted-per) pair each /api/ route (HEAD ignored) is expected to
     carry in the docs. A route with several limits ("3/minute;5/day") lists
-    them all, in order: "3 / minute, 5 / day". "Counted per" is derived from
-    the actual key_func on the route's limits, so a route quietly switched
+    them all, in order: "3 / minute, 5 / day"; a limit per IPv6 /48 comes
+    last, as "20 / minute per /48". "Counted per" is derived from the actual
+    key_func on the route's other limits, so a route quietly switched
     between IP/account keying without a matching docs edit fails here."""
     mapping: dict[tuple[str, str], tuple[str, str]] = {}
     for route_context in _iter_api_route_contexts():
@@ -800,10 +802,21 @@ def _app_rate_limit_map() -> dict[tuple[str, str], tuple[str, str]]:
             value = ("not limited", _NOT_LIMITED_COUNTED_PER)
         elif name in limiter._route_limits:
             route_limits = limiter._route_limits[name]
-            key_funcs = {route_limit.key_func for route_limit in route_limits}
+            own = [rl for rl in route_limits if rl.key_func is not client_site_key]
+            per_site = [rl for rl in route_limits if rl.key_func is client_site_key]
+            # Checked last, so a client past its own limit adds nothing to
+            # its /48's count; and only for an IPv6 client.
+            assert route_limits == own + per_site, (
+                f"{path}: the limit per /48 goes above the route's own decorator"
+            )
+            assert all(rl.exempt_when is not_ipv6_client for rl in per_site), path
+            key_funcs = {route_limit.key_func for route_limit in own}
             assert len(key_funcs) == 1, f"{path}: one 'Counted per' cell, limits with two keys"
             counted_per = "account" if key_funcs == {account_or_ip} else "IP"
-            limits_cell = ", ".join(_limit_text(rl.limit) for rl in route_limits)
+            limits_cell = ", ".join(
+                [_limit_text(rl.limit) for rl in own]
+                + [f"{_limit_text(rl.limit)} per /48" for rl in per_site]
+            )
             value = (limits_cell, counted_per)
         else:
             pytest.fail(f"{path} ({name}) is neither limited nor exempt (see test 7)")
@@ -850,7 +863,7 @@ def test_docs_rate_limit_table_matches_app():
         )
 
 
-# ══ 9. IPv6: one budget per /64 ═══════════════════════════════════════════════
+# ══ 9. IPv6: one budget per /64, and one per /48 on five routes ═══════════════
 
 # An IPv6 connection usually gets a whole /64 and can switch between its
 # addresses at will, so ``client_ip_key`` counts an IPv6 client per /64.
@@ -866,9 +879,13 @@ def _client_at(host: str) -> TestClient:
     return TestClient(app, client=(host, 50000))
 
 
-def _logins_from(host: str, n: int) -> list[int]:
+def _posts_from(host: str, path: str, body: dict[str, str], n: int) -> list[int]:
     with _client_at(host) as c:
-        return [c.post("/api/v1/auth/login", json=_WRONG_LOGIN).status_code for _ in range(n)]
+        return [c.post(path, json=body).status_code for _ in range(n)]
+
+
+def _logins_from(host: str, n: int) -> list[int]:
+    return _posts_from(host, "/api/v1/auth/login", _WRONG_LOGIN, n)
 
 
 def _wrong_keys_from(host: str, sample_jpg: Path, n: int) -> list[int]:
@@ -889,3 +906,78 @@ def test_failed_api_key_budget_is_shared_within_one_ipv6_64(sample_jpg, rate_lim
     assert _wrong_keys_from(_IPV6_FIRST, sample_jpg, 30) == [401] * 30
     assert _wrong_keys_from(_IPV6_SAME_64, sample_jpg, 1) == [429]
     assert _wrong_keys_from(_IPV6_OTHER_64, sample_jpg, 1) == [401]
+
+
+# A connection with a larger block (a /56, a /48) holds many /64s, each with
+# its own budget. Where that pays — signing in, registering, asking for a
+# password reset, the contact and cancellation forms — an IPv6 client also
+# counts per /48: four times the route's own budget, so four /64s of one /48
+# use it up.
+_SITE_64S = [f"2001:db8:5:{i:x}::1" for i in range(1, 6)]  # five /64s of 2001:db8:5::/48
+_OTHER_SITE = "2001:db8:6:1::1"
+_SITE_PASSWORD = "rl-site-password-1"
+
+
+@pytest.mark.parametrize(
+    ("path", "per_64", "per_48", "window", "answer"),
+    [
+        ("/api/v1/auth/login", 5, 20, "minute", 200),
+        ("/api/v1/auth/register", 5, 20, "minute", 409),
+        ("/api/v1/auth/forgot-password", 3, 12, "minute", 200),
+        ("/api/v1/contact", 5, 20, "hour", 200),
+        ("/api/v1/billing/cancellation", 10, 40, "hour", 200),
+    ],
+)
+def test_five_routes_also_count_an_ipv6_client_per_48(
+    path, per_64, per_48, window, answer, rate_limiter_enabled
+):
+    """Requests that cost little: signing in with the right password, signing
+    up with a taken address, a reset link for an address without an account,
+    a contact message the honeypot drops, a cancellation it marks as spam.
+    Four /64s use up their own budgets and with them their /48's; a fifth /64
+    of it is refused at once, by the limit per /48. Another /48 is not."""
+    user = asyncio.run(
+        _insert_user(email=f"rl-site-{uuid4().hex}@example.com", password=_SITE_PASSWORD)
+    )
+    body = {
+        "/api/v1/auth/login": {"email": user.email, "password": _SITE_PASSWORD},
+        "/api/v1/auth/register": {"email": user.email, "password": _SITE_PASSWORD},
+        "/api/v1/auth/forgot-password": {"email": "rl-nobody@example.com"},
+        "/api/v1/contact": {
+            "email": "rl-nobody@example.com",
+            "message": "A message long enough to pass the form.",
+            "website": "https://spam.example",
+        },
+        "/api/v1/billing/cancellation": {
+            "email": "rl-nobody@example.com",
+            "contract": "pro",
+            "kind": "ordinary",
+            "reason": "",
+            "end": "earliest",
+            "end_date": None,
+            "website": "https://spam.example",
+        },
+    }[path]
+
+    for host in _SITE_64S[:4]:
+        assert _posts_from(host, path, body, per_64) == [answer] * per_64, host
+    with _client_at(_SITE_64S[4]) as c:
+        res = c.post(path, json=body)
+    assert res.status_code == 429, res.text
+    assert f"{per_48} per 1 {window}" in res.text, "refused by its /64's own limit"
+    assert _posts_from(_OTHER_SITE, path, body, 1) == [answer]
+
+
+def test_a_request_its_64_refuses_does_not_count_for_its_48(rate_limiter_enabled):
+    """slowapi checks the route's own limit first and stops at a refusal, so
+    the sixth sign-in from one /64 adds nothing to its /48's 20: three more
+    /64s still get their five each, and only then is the /48 used up."""
+    user = asyncio.run(
+        _insert_user(email=f"rl-site-{uuid4().hex}@example.com", password=_SITE_PASSWORD)
+    )
+    body = {"email": user.email, "password": _SITE_PASSWORD}
+    login = "/api/v1/auth/login"
+    assert _posts_from(_SITE_64S[0], login, body, 6) == [200] * 5 + [429]
+    for host in _SITE_64S[1:4]:
+        assert _posts_from(host, login, body, 5) == [200] * 5, host
+    assert _posts_from(_SITE_64S[4], login, body, 1) == [429]

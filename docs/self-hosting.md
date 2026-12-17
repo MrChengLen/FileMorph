@@ -757,8 +757,12 @@ client per /64 network, the block one internet connection usually gets
 network one /64 often spans a whole office segment, so its devices share
 one budget, as they would behind one IPv4 address. That includes the cap
 on simultaneous conversions for everyone who is not signed in; signed-in
-users count per account there (see *Capacity tuning* below). If that is
-too tight, let people reach the instance over IPv4, where each device
+users count per account there (see *Capacity tuning* below). Signing in,
+registering, a password reset request and the contact and cancellation
+forms also count per /48, on an internal network usually the whole site (a
+ULA prefix such as `fd12:3456:789a::/48` is one), so everyone there shares
+those five budgets — 20 sign-ins a minute, for example. If that is too
+tight, let people reach the instance over IPv4, where each device
 keeps its own address, or raise the limits: the per-minute ones in the
 route decorators (`@limiter.limit(...)` in `app/api/routes/*.py`), the
 simultaneous conversions per tier in `app/core/quotas.py`.

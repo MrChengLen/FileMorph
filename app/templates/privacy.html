@@ -6,7 +6,7 @@
 {% call up.page(max_w='prose-narrow') %}
 <div class="space-y-section-sm text-base leading-relaxed text-ink-soft">
 
-  {% call uh.page_header(_('Privacy Policy'), localized_url('/', current_prefix), _('← Back')) %}{{ _('Last updated: 2026-12-07 · Community + Cloud Edition') }}{% endcall %}
+  {% call uh.page_header(_('Privacy Policy'), localized_url('/', current_prefix), _('← Back')) %}{{ _('Last updated: 2026-12-17 · Community + Cloud Edition') }}{% endcall %}
 
   <p>{{ _('In short: you can use FileMorph without an account. Files you upload are processed on our server and deleted right afterwards. We set no cookies, run no tracking and no advertising, and sell no data. The details follow.') }} {{ _('This notice applies to filemorph.io; if you run FileMorph yourself, you need a notice of your own.') }}</p>
 
@@ -226,7 +226,7 @@
   <section class="space-y-4">
     <h2 class="text-lg font-semibold text-ink">{{ _('7. Rate limiting & abuse prevention') }}</h2>
     <p>{{ _('We apply in-memory rate limits to protect the service from abuse — set per route, from 5 new verification emails per day up to 120 requests per minute. Several account routes count the limit per signed-in account rather than per IP address, and failed API-key attempts get a separate per-IP budget.') }}</p>
-    <p>{{ _('Emails with an account link (registration, a new verification email, a password reset) are also limited to 10 per address per day; for that we count a keyed checksum of the address, never the address itself.') }}</p>
+    <p>{{ _('Emails with an account link (registration, a new verification email, a password reset) are also limited to 10 per address per day, and failed sign-ins to 10 per address in 15 minutes; for that we count a keyed checksum of the address, never the address itself.') }}</p>
     <p><strong class="text-ink">{{ _('Retention:') }}</strong> {{ _('The IP addresses and account identifiers the rate limiter uses, and these checksums, are processed in memory only, for at most one day, and are never written to disk or logs.') }}</p>
     <p><strong class="text-ink">{{ _('Legal basis:') }}</strong> {{ _('Art. 6(1)(f) GDPR — legitimate interest in service stability and security.') }}</p>
   </section>

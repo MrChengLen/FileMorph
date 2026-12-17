@@ -21,7 +21,8 @@ resources"):
 * a hidden honeypot field (``website``). A non-empty value still gets the
   normal ``200`` — but no email and no audit event — so a bot believes it
   succeeded and stops, without learning it was detected.
-* a ``5/hour`` per-IP rate limit.
+* a ``5/hour`` per-IP rate limit, and ``20/hour`` per /48 for an IPv6
+  client.
 * a 20-character minimum on the message, plus length caps on every field.
 
 This endpoint deliberately returns ``502`` (not the generic ``200`` that
@@ -45,7 +46,7 @@ from pydantic import BaseModel, EmailStr, Field
 from app.core import email as email_mod
 from app.core.audit import record_event as audit_record
 from app.core.i18n import resolve_locale
-from app.core.rate_limit import limiter
+from app.core.rate_limit import client_site_key, limiter, not_ipv6_client
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,7 @@ class ContactRequest(BaseModel):
 
 
 @router.post("/contact", status_code=status.HTTP_200_OK)
+@limiter.limit("20/hour", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("5/hour")
 async def submit_contact(request: Request, body: ContactRequest):
     if body.website.strip():

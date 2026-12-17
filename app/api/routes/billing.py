@@ -17,7 +17,7 @@ from app.core.audit import AuditWriteError, record_event
 from app.core.billing import cancel_subscription_at_period_end
 from app.core.config import settings
 from app.core.i18n import get_locale
-from app.core.rate_limit import account_or_ip, limiter
+from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
 from app.db.base import get_db
 from app.db.models import TierEnum, User
 from app.models.schemas import CancellationRequest, CheckoutRequest
@@ -423,6 +423,7 @@ _MANUAL_REASON_DE = {
 
 
 @router.post("/cancellation")
+@limiter.limit("40/hour", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("10/hour")
 async def submit_cancellation(
     body: CancellationRequest,
@@ -455,13 +456,14 @@ async def submit_cancellation(
     who is a customer. A received cancellation is never answered with an
     error, and success is never reported for one that wasn't received.
 
-    Spam: 10 requests per hour per IP, and the ``website`` honeypot. Unlike
-    ``/contact``, a filled honeypot is not dropped: a password manager may
-    fill it on a real cancellation. It is received, audited and mailed to
-    the operator as suspected spam like any manual case — but nothing is
-    changed in Stripe and no confirmation goes to the entered address, so
-    bots still can't use the form to mail strangers. The answer says
-    ``email_sent: false``, so the page tells the visitor to keep it as proof.
+    Spam: 10 requests per hour per IP, 40 per /48 for an IPv6 client, and
+    the ``website`` honeypot. Unlike ``/contact``, a filled honeypot is not
+    dropped: a password manager may fill it on a real cancellation. It is
+    received, audited and mailed to the operator as suspected spam like any
+    manual case — but nothing is changed in Stripe and no confirmation goes
+    to the entered address, so bots still can't use the form to mail
+    strangers. The answer says ``email_sent: false``, so the page tells the
+    visitor to keep it as proof.
 
     Accepted residual risks:
 
