@@ -103,6 +103,51 @@ def test_impressum_links_to_contact_and_uses_ddg(client):
     assert "§ 5 TMG" not in body
 
 
+def test_impressum_states_reply_time_callback_and_dsa_contact(client):
+    """Without a phone number, the contact form is the second fast, direct
+    channel of § 5 (1) Nr. 2 DDG: the Impressum says how fast it is answered
+    and offers a non-electronic way on request (ECJ C-298/07). It also names
+    the point of contact under Art. 11 and 12 DSA with its address and
+    languages."""
+    for path, reply, dsa, languages in (
+        (
+            "/de/impressum",
+            "Wir antworten in der Regel innerhalb eines Werktags. Auf Wunsch rufen wir zurück.",
+            "Kontaktstelle nach Art. 11 und 12 DSA",
+            "Sprachen: Deutsch, Englisch",
+        ),
+        (
+            "/en/imprint",
+            "We usually reply within one working day. On request, we will call you back.",
+            "Point of contact under Art. 11 and 12 DSA",
+            "languages: German, English",
+        ),
+    ):
+        soup = BeautifulSoup(client.get(path).text, "html.parser")
+        assert reply in soup.get_text(), f"{path}: reply time or callback missing"
+        lines = [p for p in soup.find_all("p") if dsa in p.get_text()]
+        assert len(lines) == 1, f"{path}: DSA point of contact missing"
+        assert lines[0].find("a", href="mailto:legal@filemorph.io"), f"{path}: DSA address"
+        assert languages in lines[0].get_text(), f"{path}: DSA languages missing"
+
+
+def test_contact_form_points_to_privacy_policy_instead_of_asking_consent(client):
+    """Inquiries are handled on legitimate interest (Art. 6(1)(f) GDPR), as the
+    privacy policy states. A line saying that sending means agreeing claimed a
+    consent the processing does not rest on; the form only points to the
+    privacy policy."""
+    for path, info, consent in (
+        ("/de/contact", "Wie wir deine Daten verarbeiten, steht in der", "stimmst du zu"),
+        ("/en/contact", "How we process your data is explained in our", "you agree"),
+    ):
+        form = BeautifulSoup(client.get(path).text, "html.parser").find(id="contact-form")
+        assert consent not in form.get_text(), f"{path}: consent wording is back"
+        lines = [p for p in form.find_all("p") if info in p.get_text()]
+        assert len(lines) == 1, f"{path}: privacy hint missing"
+        link = lines[0].find("a")
+        assert link and link["href"].endswith("/privacy"), f"{path}: privacy link missing"
+
+
 # ── POST /api/v1/contact ──────────────────────────────────────────────────────
 
 

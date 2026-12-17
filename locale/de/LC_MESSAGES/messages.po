@@ -688,13 +688,6 @@ msgstr "Mit der Registrierung akzeptierst du unsere"
 msgid "By quality %"
 msgstr "Nach Qualität %"
 
-msgid ""
-"By sending, you agree we process your message and email address to "
-"respond. See our"
-msgstr ""
-"Mit dem Absenden stimmst du zu, dass wir deine Nachricht und E-Mail-"
-"Adresse zur Beantwortung verarbeiten. Siehe unsere"
-
 msgid "By target size"
 msgstr "Nach Zielgröße"
 
@@ -2779,6 +2772,13 @@ msgstr "Bitte ein Zielformat wählen."
 msgid "Please select at least one file."
 msgstr "Bitte mindestens eine Datei wählen."
 
+msgid ""
+"Point of contact under Art. 11 and 12 DSA, also for notices of illegal "
+"content:"
+msgstr ""
+"Kontaktstelle nach Art. 11 und 12 DSA, auch für Meldungen rechtswidriger "
+"Inhalte:"
+
 msgid "Popular conversions"
 msgstr "Beliebte Konvertierungen"
 
@@ -4537,6 +4537,13 @@ msgstr ""
 "Missbrauch zu erkennen und Fehler zu beheben."
 
 msgid ""
+"We usually reply within one working day. On request, we will call you "
+"back."
+msgstr ""
+"Wir antworten in der Regel innerhalb eines Werktags. Auf Wunsch rufen wir"
+" zurück."
+
+msgid ""
 "We will process your cancellation and confirm the end date of your "
 "contract by email."
 msgstr ""
@@ -5181,6 +5188,9 @@ msgid "hint. Large batches are processed sequentially inside the request."
 msgstr ""
 "Hinweis. Große Batches werden sequentiell innerhalb der Anfrage "
 "verarbeitet."
+
+msgid "languages: German, English"
+msgstr "Sprachen: Deutsch, Englisch"
 
 msgid ""
 "legacy; current versions no longer write it, but a value saved by an "

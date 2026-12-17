@@ -572,11 +572,6 @@ msgstr ""
 msgid "By quality %"
 msgstr ""
 
-msgid ""
-"By sending, you agree we process your message and email address to "
-"respond. See our"
-msgstr ""
-
 msgid "By target size"
 msgstr ""
 
@@ -2246,6 +2241,11 @@ msgstr ""
 msgid "Please select at least one file."
 msgstr ""
 
+msgid ""
+"Point of contact under Art. 11 and 12 DSA, also for notices of illegal "
+"content:"
+msgstr ""
+
 msgid "Popular conversions"
 msgstr ""
 
@@ -3603,6 +3603,11 @@ msgid ""
 msgstr ""
 
 msgid ""
+"We usually reply within one working day. On request, we will call you "
+"back."
+msgstr ""
+
+msgid ""
 "We will process your cancellation and confirm the end date of your "
 "contract by email."
 msgstr ""
@@ -4109,6 +4114,9 @@ msgid ""
 msgstr ""
 
 msgid "hint. Large batches are processed sequentially inside the request."
+msgstr ""
+
+msgid "languages: German, English"
 msgstr ""
 
 msgid ""
