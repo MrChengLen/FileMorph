@@ -90,7 +90,8 @@ _MAX_ACTIONS = 100
 class WordNotConvertedError(InvalidInputError):
     """A Word file that can't be turned into pages here: no LibreOffice on
     this server (or the operator chose the simple engine), a file that isn't
-    a .docx, or LibreOffice failed on it. The message says to insert it as a
+    a .docx, is over the unpacked-size limit or packed in a way Word doesn't
+    use, or LibreOffice failed on it. The message says to insert it as a
     PDF instead."""
 
     error_code = "word_not_converted"
@@ -133,13 +134,22 @@ def word_to_pdf(input_path: Path, output_path: Path) -> None:
     import filter from the content, not the name, so only a ZIP holding
     ``word/document.xml`` goes to it: a renamed RTF, DOC or HTML file doesn't
     reach those importers."""
-    from app.converters.document import _convert_via_libreoffice, _soffice_available
+    from app.converters.document import (
+        _convert_via_libreoffice,
+        _soffice_available,
+        _unpacked_within_limit,
+    )
     from app.core.config import settings
 
     if settings.office_engine.lower() == "mammoth" or not _soffice_available():
         raise WordNotConvertedError(f"This server doesn't convert Word files. {_SAVE_AS_PDF}")
     if not _is_docx(input_path):
         raise WordNotConvertedError(f"This isn't a Word document in .docx format. {_SAVE_AS_PDF}")
+    if not _unpacked_within_limit(input_path):
+        raise WordNotConvertedError(
+            "This Word file is too large once unpacked, or packed in a way Word doesn't use. "
+            f"{_SAVE_AS_PDF}"
+        )
     try:
         _convert_via_libreoffice(
             input_path, output_path, timeout_s=settings.office_subprocess_timeout_seconds

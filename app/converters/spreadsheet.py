@@ -15,6 +15,14 @@ from app.converters.registry import register
 
 if TYPE_CHECKING:
     from openpyxl import Workbook
+    from openpyxl.cell.cell import Cell
+    from openpyxl.worksheet._write_only import WriteOnlyWorksheet
+
+# Text that a spreadsheet program opening a CSV would run as a formula starts
+# with one of these. In a CSV written here such text gets an apostrophe in
+# front, so the program keeps it as text instead of running it (a formula can
+# send the sheet's data to a web address, for example).
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 _NO_CELLS = (
     "This workbook has no worksheet with cells to export. Add a worksheet with the data, "
@@ -35,6 +43,26 @@ class _CappedText:
         if self._left < 0:
             raise OutputTooLargeError
         return self._f.write(text)
+
+
+def _as_text(value: object) -> object:
+    """``value`` for a CSV cell: text a spreadsheet program would run as a
+    formula behind an apostrophe (``_FORMULA_STARTS``), anything else as it is."""
+    if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
+        return f"'{value}"
+    return value
+
+
+def _text_cell(ws: "WriteOnlyWorksheet", value: str) -> "str | Cell":
+    """``value`` for an XLSX row: as it is, or text that openpyxl would write
+    as a formula (it starts with "=") as a cell that holds it as text."""
+    if not value.startswith("="):
+        return value
+    from openpyxl.cell import WriteOnlyCell
+
+    cell = WriteOnlyCell(ws, value=value)
+    cell.data_type = "s"
+    return cell
 
 
 def _capped(f: TextIO, limit: int | None):
@@ -102,7 +130,7 @@ class XlsxToCsvConverter(BaseConverter):
                 raise InvalidInputError(_NO_CELLS, code="workbook_empty")
             with output_path.open("w", newline="", encoding="utf-8") as f:
                 # csv writes None as "" and str() of everything else.
-                rows = ws.iter_rows(values_only=True)
+                rows = ([_as_text(v) for v in row] for row in ws.iter_rows(values_only=True))
                 if limit is None:
                     csv.writer(f).writerows(rows)
                 else:
@@ -125,7 +153,7 @@ class CsvToXlsxConverter(BaseConverter):
             wb = openpyxl.Workbook(write_only=True)
             ws = wb.create_sheet()
             for row in csv.reader(src):
-                ws.append(row)
+                ws.append([_text_cell(ws, value) for value in row])
         wb.save(str(output_path))
         return output_path
 
@@ -166,6 +194,6 @@ class JsonToCsvConverter(BaseConverter):
             raise OutputTooLargeError
         with output_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(_capped(f, limit), fieldnames=fieldnames)
-            writer.writeheader()
-            writer.writerows(data)
+            writer.writerow({name: _as_text(name) for name in fieldnames})
+            writer.writerows({key: _as_text(value) for key, value in row.items()} for row in data)
         return output_path

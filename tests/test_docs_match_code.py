@@ -199,6 +199,13 @@ def test_docs_quote_the_page_selection_length_limit(doc, pattern):
     assert {int(n.replace(" ", "")) for n in found} == {_MAX_SELECTION_CHARS}
 
 
+@pytest.mark.parametrize("doc", ["api-reference.md", "formats.md", "security-overview.md"])
+def test_docs_quote_the_unpacked_word_file_limit(doc):
+    found = re.findall(r"(?:over|more than) (\d+) MB unpacked", _flat(doc))
+    assert found, f"{doc}: the unpacked-size sentence was not found"
+    assert {int(n) * _MB for n in found} == {document_converters._MAX_UNPACKED_BYTES}
+
+
 @pytest.mark.parametrize(
     ("doc", "sentence"),
     [

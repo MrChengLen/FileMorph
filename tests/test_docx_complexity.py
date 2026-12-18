@@ -11,6 +11,8 @@ silently drops — so the tests are pure-Python and run on every host
 
 from __future__ import annotations
 
+import io
+import time
 import zipfile
 from pathlib import Path
 
@@ -218,7 +220,7 @@ def test_converter_routes_complex_doc_to_libreoffice(tmp_path, monkeypatch):
         libreoffice_called.append((input_path, output_path, timeout_s))
         output_path.write_bytes(b"%PDF-1.4 fake")
 
-    def fake_mammoth(input_path, output_path):
+    def fake_mammoth(input_path, output_path, *, max_output_bytes):
         mammoth_called.append((input_path, output_path))
         output_path.write_bytes(b"%PDF-1.4 fake")
         return False
@@ -245,7 +247,7 @@ def test_converter_falls_back_to_mammoth_with_warnings_when_no_soffice(tmp_path,
     simple = _make_simple_docx(tmp_path / "base.docx")
     complex_docx = _inject_part(simple, tmp_path / "complex.docx", "word/header1.xml", b"<x/>")
 
-    def fake_mammoth(input_path, output_path):
+    def fake_mammoth(input_path, output_path, *, max_output_bytes):
         output_path.write_bytes(b"%PDF-1.4 fake")
         return False  # had_warnings — not the same as the routing warnings
 
@@ -268,16 +270,19 @@ def test_converter_falls_back_to_mammoth_with_warnings_when_no_soffice(tmp_path,
 def test_converter_runtime_error_in_auto_falls_back(tmp_path, monkeypatch):
     """If LibreOffice is on PATH but soffice exits non-zero (sick worker,
     broken profile, OOM), ``auto`` mode should still deliver a PDF via the
-    mammoth fallback — at the cost of a routing warning."""
+    mammoth fallback — under the same output cap, at the cost of a routing
+    warning."""
     from app.converters import document as doc_mod
 
     simple = _make_simple_docx(tmp_path / "base.docx")
     complex_docx = _inject_part(simple, tmp_path / "complex.docx", "word/footnotes.xml", b"<x/>")
+    caps = []
 
     def fake_lo(input_path, output_path, timeout_s):
         raise RuntimeError("soffice exited with status 1")
 
-    def fake_mammoth(input_path, output_path):
+    def fake_mammoth(input_path, output_path, *, max_output_bytes):
+        caps.append(max_output_bytes)
         output_path.write_bytes(b"%PDF-1.4 fake")
         return False
 
@@ -287,11 +292,12 @@ def test_converter_runtime_error_in_auto_falls_back(tmp_path, monkeypatch):
 
     converter = doc_mod.DocxToPdfConverter()
     out = tmp_path / "out.pdf"
-    converter.convert(complex_docx, out)
+    converter.convert(complex_docx, out, max_output_bytes=1234)
 
     assert converter.engine_used == "mammoth"
     assert "engine=mammoth_fallback" in converter.warnings
     assert "reason=soffice_runtime_error" in converter.warnings
+    assert caps == [1234]
 
 
 def test_converter_runtime_error_propagates_under_forced_libreoffice(tmp_path, monkeypatch):
@@ -314,3 +320,113 @@ def test_converter_runtime_error_propagates_under_forced_libreoffice(tmp_path, m
     out = tmp_path / "out.pdf"
     with pytest.raises(RuntimeError):
         converter.convert(simple, out)
+
+
+# ── Unpacked size and the scan of document.xml ──────────────────────────────
+
+
+def _docx_with_body(path: Path, body: str) -> Path:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", f"<w:document><w:body>{body}</w:body></w:document>")
+    return path
+
+
+@pytest.fixture(scope="module")
+def unpacked_too_large(tmp_path_factory) -> bytes:
+    """A DOCX of about a megabyte whose ``word/document.xml`` unpacks past the limit."""
+    from app.converters.document import _MAX_UNPACKED_BYTES
+
+    path = tmp_path_factory.mktemp("bomb") / "bomb.docx"
+    chunk = b" " * (1024 * 1024)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+        with zf.open("word/document.xml", "w", force_zip64=True) as part:
+            for _ in range(_MAX_UNPACKED_BYTES // len(chunk) + 1):
+                part.write(chunk)
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("target", ["pdf", "txt"])
+def test_a_docx_past_the_unpacked_limit_gets_a_400_that_names_the_next_step(
+    client, auth_headers, unpacked_too_large, target
+):
+    res = client.post(
+        "/api/v1/convert",
+        headers=auth_headers,
+        files={"file": ("bomb.docx", unpacked_too_large, "application/octet-stream")},
+        data={"target_format": target},
+    )
+    assert res.status_code == 400
+    assert res.headers["X-FileMorph-Error-Code"] == "file_too_complex"
+    assert "save it as a PDF in Word" in res.json()["detail"]
+
+
+@pytest.mark.parametrize("converter", ["DocxToPdfConverter", "DocxToTxtConverter"])
+def test_a_docx_over_the_unpacked_limit_is_refused_before_anything_reads_it(
+    tmp_path, monkeypatch, converter
+):
+    from app.converters import document
+    from app.converters.base import InvalidInputError
+
+    docx = _docx_with_body(tmp_path / "in.docx", "x" * 2000)
+    monkeypatch.setattr(document, "_MAX_UNPACKED_BYTES", 1000)
+    monkeypatch.setattr(document, "_detect_docx_complexity", lambda path: pytest.fail("read"))
+
+    with pytest.raises(InvalidInputError) as exc:
+        getattr(document, converter)().convert(docx, tmp_path / "out")
+    assert exc.value.error_code == "file_too_complex"
+    assert "too large to convert once unpacked" in str(exc.value)
+
+
+def test_the_unpacked_limit_passes_a_docx_within_it_and_a_file_that_is_no_zip(tmp_path):
+    from app.converters.document import _unpacked_within_limit
+
+    assert _unpacked_within_limit(_docx_with_body(tmp_path / "in.docx", "x" * 2000))
+    no_zip = tmp_path / "no.docx"
+    no_zip.write_bytes(b"not a zip")
+    assert _unpacked_within_limit(no_zip)
+
+
+def test_insertion_refuses_a_word_file_over_the_unpacked_limit_before_libreoffice(
+    tmp_path, monkeypatch
+):
+    from app.converters import document, pdf_insert
+
+    docx = _docx_with_body(tmp_path / "in.docx", "x" * 2000)
+    monkeypatch.setattr(document, "_MAX_UNPACKED_BYTES", 1000)
+    monkeypatch.setattr(document, "_soffice_available", lambda: True)
+    monkeypatch.setattr(document, "_convert_via_libreoffice", lambda *a, **k: pytest.fail("ran"))
+
+    with pytest.raises(pdf_insert.WordNotConvertedError, match="too large once unpacked"):
+        pdf_insert.word_to_pdf(docx, tmp_path / "out.pdf")
+
+
+@pytest.mark.parametrize("chunk_bytes", [1, 3, 7, 4096])
+def test_the_scan_counts_tags_split_between_chunks_once(tmp_path, monkeypatch, chunk_bytes):
+    from app.converters import document
+
+    monkeypatch.setattr(document, "_SCAN_CHUNK_BYTES", chunk_bytes)
+    two = '<w:sectPr/>ä<w:p/><w:sectPr/><m:oMath/><w:ilvl w:val="2"/>'
+    flags = _detect_docx_complexity(_docx_with_body(tmp_path / "two.docx", two))
+    assert flags["sections"] and flags["equations"] and flags["multilevel_lists"]
+
+    one = '<w:p>ä</w:p><w:sectPr/><w:ilvl w:val="0"/>'
+    flags = _detect_docx_complexity(_docx_with_body(tmp_path / "one.docx", one))
+    assert not (flags["sections"] or flags["equations"] or flags["multilevel_lists"])
+
+
+def test_the_scan_takes_time_in_step_with_the_text():
+    from app.converters.document import _scan_document_xml
+
+    start = time.perf_counter()
+    assert _scan_document_xml(io.BytesIO(b"<w:ilvl" * 32_000)) == (0, False, False)
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("packing", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_a_part_packed_in_a_way_word_does_not_use_is_refused(tmp_path, packing):
+    from app.converters.document import _unpacked_within_limit
+
+    src = tmp_path / "in.docx"
+    with zipfile.ZipFile(src, "w") as zf:
+        zf.writestr("word/document.xml", "<w:document/>", compress_type=packing)
+    assert not _unpacked_within_limit(src)
