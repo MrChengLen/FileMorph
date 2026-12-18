@@ -19,6 +19,10 @@ import signal
 import subprocess
 import sys
 import tracemalloc
+import types
+from collections.abc import Callable
+from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -518,3 +522,136 @@ def test_an_unexpected_child_error_is_logged_by_type(
         with pytest.raises(RuntimeError):
             _isolated.run_isolated("convert", too_large=_TOO_LARGE, tmp_dir=tmp_path)
     assert f"isolated convert failed (status 0): {logged}" in caplog.messages
+
+
+# ── Text conversions in a child ──────────────────────────────────────────────
+
+
+def _docx(path: Path, *paragraphs: tuple[str, str | None]) -> Path:
+    from docx import Document
+
+    doc = Document()
+    for text, style in paragraphs:
+        doc.add_paragraph(text, style=style)
+    doc.save(path)
+    return path
+
+
+def test_docx_to_txt_and_txt_to_pdf_convert_in_a_child(tmp_path):
+    from app.converters.document import DocxToTxtConverter, TxtToPdfConverter
+
+    assert DocxToTxtConverter.isolated and TxtToPdfConverter.isolated
+    out = tmp_path / "out.txt"
+    DocxToTxtConverter().run(_docx(tmp_path / "in.docx", ("Hallo Welt", None)), out)
+    assert out.read_text(encoding="utf-8") == "Hallo Welt"
+
+    txt, pdf = tmp_path / "in.txt", tmp_path / "out.pdf"
+    txt.write_text("Zeile 1\nZeile 2\n", encoding="utf-8")
+    TxtToPdfConverter().run(txt, pdf)
+    assert pdf.read_bytes().startswith(b"%PDF")
+
+
+def _fails_here(name: str) -> Callable[..., NoReturn]:
+    """Stands in for ``name`` in this process: a step meant for a child
+    fails the test if it runs here instead."""
+
+    def fail(*args: object, **kwargs: object) -> NoReturn:
+        pytest.fail(f"{name} ran in the app process")
+
+    return fail
+
+
+def test_markdown_converts_in_a_child_and_leaves_only_the_result(tmp_path, monkeypatch):
+    import markdown
+
+    from app.converters.document import MarkdownToHtmlConverter
+
+    monkeypatch.setattr(markdown, "markdown", _fails_here("python-markdown"))
+    src, out = tmp_path / "in.md", tmp_path / "out.html"
+    src.write_text("# Titel\n\n| a |\n|---|\n| 1 |\n", encoding="utf-8")
+    MarkdownToHtmlConverter().run(src, out)
+    html = out.read_text(encoding="utf-8")
+    assert html.startswith("<!DOCTYPE html><html><body><h1>Titel</h1>")
+    assert "<td>1</td>" in html
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.md", "out.html"]
+
+
+def test_a_markdown_file_that_is_not_utf8_gets_its_message_from_the_child(tmp_path, monkeypatch):
+    from app.converters import document
+    from app.converters.document import MarkdownToHtmlConverter
+
+    monkeypatch.setattr(document, "read_utf8_text", _fails_here("the UTF-8 check"))
+    src = tmp_path / "in.md"
+    src.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(InvalidInputError) as exc:
+        MarkdownToHtmlConverter().run(src, tmp_path / "out.html")
+    assert exc.value.error_code == "text_not_utf8"
+    assert [p.name for p in tmp_path.iterdir()] == ["in.md"]
+
+
+def test_mammoth_runs_in_a_child_and_its_warnings_come_back(tmp_path, monkeypatch):
+    import mammoth
+
+    from app.converters import document
+
+    rendered = []
+
+    class _Html:  # stands in for WeasyPrint, which needs Pango
+        def __init__(self, *, string, url_fetcher):
+            assert url_fetcher == "denies every URL"
+            rendered.append(string)
+
+        def write_pdf(self, target):
+            Path(target).write_bytes(b"%PDF-")
+
+    monkeypatch.setitem(sys.modules, "weasyprint", types.SimpleNamespace(HTML=_Html))
+    monkeypatch.setattr(document, "_deny_url_fetcher", lambda: "denies every URL")
+    monkeypatch.setattr(mammoth, "convert_to_html", _fails_here("mammoth"))
+
+    plain = _docx(tmp_path / "plain.docx", ("Hallo", None))
+    assert (
+        document._convert_via_mammoth(plain, tmp_path / "plain.pdf", max_output_bytes=None) is False
+    )
+    styled = _docx(tmp_path / "styled.docx", ("Zitat", "Intense Quote"))
+    assert (
+        document._convert_via_mammoth(styled, tmp_path / "styled.pdf", max_output_bytes=None)
+        is True
+    )
+    assert "<p>Hallo</p>" in rendered[0]
+    assert "<p>Zitat</p>" in rendered[1]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "plain.docx",
+        "plain.pdf",
+        "styled.docx",
+        "styled.pdf",
+    ]
+
+
+def _markdown(path: Path) -> Path:
+    path.write_text("# Titel\n\n" + "Text " * 50, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("converter", "source"),
+    [
+        ("MarkdownToHtmlConverter", lambda folder: _markdown(folder / "in.md")),
+        ("MarkdownToPdfConverter", lambda folder: _markdown(folder / "in.md")),
+        ("DocxToPdfConverter", lambda folder: _docx(folder / "in.docx", ("Text " * 50, None))),
+    ],
+)
+def test_html_past_the_output_cap_is_not_read_in(tmp_path, monkeypatch, converter, source):
+    """The HTML a child writes is the output, or what WeasyPrint renders in
+    the app process: past the caller's output cap it is neither read in nor
+    rendered, and the routes answer with their 413."""
+    from app.converters import document
+    from app.core.config import settings
+
+    monkeypatch.setitem(
+        sys.modules, "weasyprint", types.SimpleNamespace(HTML=_fails_here("WeasyPrint"))
+    )
+    monkeypatch.setattr(settings, "office_engine", "mammoth")
+    src = source(tmp_path)
+    with pytest.raises(OutputTooLargeError):
+        getattr(document, converter)().run(src, tmp_path / "out", max_output_bytes=100)
+    assert [p.name for p in tmp_path.iterdir()] == [src.name]

@@ -273,10 +273,11 @@ def _hostile_fragment(tmp_path: Path) -> tuple[str, list[str]]:
 
 @_skip_no_weasyprint
 @pytest.mark.parametrize("fmt", ["html", "md", "eml", "docx"])
-def test_no_fetch_slips_past_the_guard(fmt, tmp_path, monkeypatch):
+def test_no_fetch_slips_past_the_guard(fmt, tmp_path, monkeypatch, in_process_child):
     """Each WeasyPrint call site asks the guard for every resource on every
     channel, and nothing loads: no socket, page still A4, no image, no
-    attachment. docx is the mammoth path, with mammoth's HTML replaced."""
+    attachment. docx is the mammoth path, with mammoth's HTML replaced; its
+    child step runs in this process, where the replacement is."""
     from types import SimpleNamespace
 
     import mammoth
@@ -306,7 +307,7 @@ def test_no_fetch_slips_past_the_guard(fmt, tmp_path, monkeypatch):
         src.write_bytes(b"")
         result = SimpleNamespace(value=fragment, messages=[])
         monkeypatch.setattr(mammoth, "convert_to_html", lambda f: result)
-        document._convert_via_mammoth(src, out)
+        document._convert_via_mammoth(src, out, max_output_bytes=None)
 
     assert not connects, connects
     assert set(urls) <= set(guarded), set(urls) - set(guarded)
