@@ -431,34 +431,7 @@ def test_contact_message_stores_no_ip(ip_client, mail):
     _assert_no_address_stored({"contact.message.received"})
 
 
-# ── 4. The privacy page says so — in both languages ──────────────────────────
-
-
-@pytest.mark.parametrize(
-    "path, phrases",
-    [
-        (
-            "/en/privacy",
-            ["2h. Audit log (Cloud Edition)", "records no IP addresses", "kept for three years"],
-        ),
-        (
-            "/de/privacy",
-            [
-                "2h. Audit-Log (Cloud Edition)",
-                "speichert keine IP-Adressen",
-                "drei Jahre aufbewahrt",
-            ],
-        ),
-    ],
-)
-def test_privacy_page_discloses_the_audit_log(client, path, phrases):
-    body = client.get(path).text
-    missing = [p for p in phrases if p not in body]
-    assert not missing, missing
-    if path.startswith("/de/"):
-        # A missing or fuzzy translation silently falls back to English.
-        for english in ("records no IP addresses", "So that we can prove afterwards"):
-            assert english not in body, english
+# ── 4. The docs don't list an address either ──────────────────────────────────
 
 
 def test_docs_list_no_audit_ip():

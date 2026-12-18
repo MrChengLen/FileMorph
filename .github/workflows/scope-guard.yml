@@ -91,12 +91,13 @@ jobs:
           BASE="${{ steps.range.outputs.BASE }}"
           HEAD="${{ steps.range.outputs.HEAD }}"
           # Excluded paths use these strings legitimately (Self-Hoster-Doku,
-          # Impressum/Privacy/Terms, GDPR-Design, COMMERCIAL-LICENSE, the
-          # hooks that *define* the patterns, the workflows that reference
-          # the secret *names*, .env.example which carries SMTP/STRIPE
-          # placeholder var names, the locale catalogues which mirror the
-          # impressum/privacy address strings, and CHANGELOG.md which
-          # documents the very rules being enforced here).
+          # GDPR-Design, COMMERCIAL-LICENSE, the hooks that *define* the
+          # patterns, the workflows that reference the secret *names*,
+          # .env.example which carries SMTP/STRIPE placeholder var names,
+          # and CHANGELOG.md which documents the very rules being enforced
+          # here). Templates and locale catalogues are scanned: the legal
+          # pages each instance loads from OPERATOR_PAGES_DIR are not in
+          # the repo.
           #
           # Keep this list in sync with ALLOW_RE in .githooks/pre-commit
           # and .githooks/pre-push — drift between client- and server-side
@@ -104,9 +105,6 @@ jobs:
           # (local commit succeeded, server CI failed).
           ADDED=$(git diff "$BASE".."$HEAD" -- \
             ':!docs/self-hosting.md' \
-            ':!app/templates/privacy.html' \
-            ':!app/templates/impressum.html' \
-            ':!app/templates/terms.html' \
             ':!COMMERCIAL-LICENSE.md' \
             ':!docs/gdpr-account-deletion-design.md' \
             ':!docs/api-usage-guide.md' \
@@ -118,9 +116,6 @@ jobs:
             ':!docs/email-setup.md' \
             ':!CHANGELOG.md' \
             ':!.env.example' \
-            ':!locale/messages.pot' \
-            ':!locale/de/LC_MESSAGES/messages.po' \
-            ':!locale/en/LC_MESSAGES/messages.po' \
             ':!.githooks/pre-commit' \
             ':!.githooks/pre-push' \
             ':!.github/workflows/scope-guard.yml' \

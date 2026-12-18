@@ -80,6 +80,31 @@ def test_contact_server_error_names_the_address_when_there_is_one(client, monkey
         assert mailto is None
 
 
+@pytest.mark.parametrize("address", ["", "team@example.org"])
+def test_contact_form_does_not_end_with_the_empty_outcome_box(client, monkeypatch, address):
+    """Without a privacy policy its note goes, and the empty live region at the
+    end of the form kept its top margin: a strip under the button. It stands
+    above the button now; the mail button after it shows only after an error."""
+    monkeypatch.setattr(email_mod.settings, "contact_form_recipient_email", address)
+    monkeypatch.setattr(email_mod.settings, "smtp_reply_to", "")
+    monkeypatch.setattr(email_mod.settings, "smtp_from_email", "")
+    form = BeautifulSoup(client.get("/en/contact").text, "html.parser").find(id="contact-form")
+    shown = [
+        part for part in form.find_all(recursive=False) if "hidden" not in part.get("class", [])
+    ]
+    assert shown[-1].find(id="contact-submit"), shown[-1]
+
+
+def test_contact_outcome_is_scrolled_into_view():
+    """The box stands above the button. With the button at the top of the
+    screen the browser kept the button in place and opened the box above it,
+    out of sight: a failed send showed no error. showStatus brings it into
+    view."""
+    js = _CONTACT_JS.read_text(encoding="utf-8")
+    body = re.search(r"function showStatus\([^)]*\) \{(.*?)\n  \}", js, re.S)
+    assert body and "status.scrollIntoView({ block: 'nearest' })" in body.group(1)
+
+
 def test_contact_js_offers_mail_only_where_the_form_cannot_deliver():
     js = _CONTACT_JS.read_text(encoding="utf-8")
     codes = re.search(r"MAILTO_CODES = \[([^\]]*)\]", js)
@@ -90,48 +115,7 @@ def test_contact_js_offers_mail_only_where_the_form_cannot_deliver():
     assert "encodeURIComponent(subject)" not in js
 
 
-def test_impressum_links_to_contact_and_uses_ddg(client):
-    """Regression guard for the DDG §5 second-contact-channel requirement:
-    the Impressum must link to /contact and cite the current statute (DDG),
-    not the repealed TMG."""
-    r = client.get("/impressum")
-    assert r.status_code == 200
-    body = r.text
-    assert "/contact" in body
-    assert "Kontaktformular" in body
-    assert "§ 5 DDG" in body
-    assert "§ 5 TMG" not in body
-
-
-def test_impressum_states_reply_time_callback_and_dsa_contact(client):
-    """Without a phone number, the contact form is the second fast, direct
-    channel of § 5 (1) Nr. 2 DDG: the Impressum says how fast it is answered
-    and offers a non-electronic way on request (ECJ C-298/07). It also names
-    the point of contact under Art. 11 and 12 DSA with its address and
-    languages."""
-    for path, reply, dsa, languages in (
-        (
-            "/de/impressum",
-            "Wir antworten in der Regel innerhalb eines Werktags. Auf Wunsch rufen wir zurück.",
-            "Kontaktstelle nach Art. 11 und 12 DSA",
-            "Sprachen: Deutsch, Englisch",
-        ),
-        (
-            "/en/imprint",
-            "We usually reply within one working day. On request, we will call you back.",
-            "Point of contact under Art. 11 and 12 DSA",
-            "languages: German, English",
-        ),
-    ):
-        soup = BeautifulSoup(client.get(path).text, "html.parser")
-        assert reply in soup.get_text(), f"{path}: reply time or callback missing"
-        lines = [p for p in soup.find_all("p") if dsa in p.get_text()]
-        assert len(lines) == 1, f"{path}: DSA point of contact missing"
-        assert lines[0].find("a", href="mailto:legal@filemorph.io"), f"{path}: DSA address"
-        assert languages in lines[0].get_text(), f"{path}: DSA languages missing"
-
-
-def test_contact_form_points_to_privacy_policy_instead_of_asking_consent(client):
+def test_contact_form_points_to_privacy_policy_instead_of_asking_consent(client, operator_pages):
     """Inquiries are handled on legitimate interest (Art. 6(1)(f) GDPR), as the
     privacy policy states. A line saying that sending means agreeing claimed a
     consent the processing does not rest on; the form only points to the

@@ -14,12 +14,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0\n"
-
-msgid ""
-" — for example: \"I hereby withdraw from the contract concluded on [date]"
-" for the FileMorph [Pro / Business] subscription.\""
-msgstr ""
+"Generated-By: Babel 2.18.0\n"
 
 msgid "(Open the dashboard → \"Manage billing\" → update card.)"
 msgstr ""
@@ -31,12 +26,6 @@ msgid "(unparseable)"
 msgstr ""
 
 msgid "(vs."
-msgstr ""
-
-msgid ""
-") and hosts our mailbox, where contact-form messages and the emails you "
-"send us arrive. Zoho receives the recipient address and the content of "
-"these emails, including any reset link."
 msgstr ""
 
 msgid ""
@@ -73,52 +62,7 @@ msgstr ""
 msgid "1-based, comma-separated — e.g. 1-3,5 keeps pages 1, 2, 3 and 5."
 msgstr ""
 
-msgid "1. Acceptance"
-msgstr ""
-
-msgid "1. Who is responsible?"
-msgstr ""
-
-msgid "10. Contact"
-msgstr ""
-
-msgid "10. Required data and automated decisions"
-msgstr ""
-
 msgid "2 · What goes in?"
-msgstr ""
-
-msgid "2. Description of Service"
-msgstr ""
-
-msgid "2. What data we process"
-msgstr ""
-
-msgid "2a. Uploaded files"
-msgstr ""
-
-msgid "2b. User accounts (Cloud Edition)"
-msgstr ""
-
-msgid "2c. Transactional emails"
-msgstr ""
-
-msgid "2d. Server logs"
-msgstr ""
-
-msgid "2e. API keys"
-msgstr ""
-
-msgid "2f. Contact form and email"
-msgstr ""
-
-msgid "2g. Online cancellation (Cloud Edition)"
-msgstr ""
-
-msgid "2h. Audit log (Cloud Edition)"
-msgstr ""
-
-msgid "2i. PII redaction (paid add-on)"
 msgstr ""
 
 msgid "3 servers, ≤ 2,000 employees"
@@ -127,81 +71,16 @@ msgstr ""
 msgid "3 · Where?"
 msgstr ""
 
-msgid "3. Acceptable Use"
-msgstr ""
-
-msgid "3. Legal basis (GDPR Art. 6)"
-msgstr ""
-
 msgid "30+ formats (images, docs, audio, video)"
 msgstr ""
 
 msgid "30+ formats incl. video"
 msgstr ""
 
-msgid "3a. Who receives data (processors)"
-msgstr ""
-
-msgid "4. Availability and Results"
-msgstr ""
-
-msgid "4. Hosting and connection (Hetzner, Cloudflare)"
-msgstr ""
-
 msgid "404 – Not Found"
 msgstr ""
 
-msgid "4a. Status page (GitHub)"
-msgstr ""
-
-msgid "5. Limitation of Liability"
-msgstr ""
-
-msgid "5. Your rights (GDPR)"
-msgstr ""
-
 msgid "500 – Server Error"
-msgstr ""
-
-msgid "6. No cookies, no tracking"
-msgstr ""
-
-msgid "6. Open Source License"
-msgstr ""
-
-msgid "7. Governing Law"
-msgstr ""
-
-msgid "7. Rate limiting & abuse prevention"
-msgstr ""
-
-msgid "8. Changes to this policy"
-msgstr ""
-
-msgid "8. Subscriptions (Cloud Edition)"
-msgstr ""
-
-msgid "9. Admin access (transparency)"
-msgstr ""
-
-msgid "9. Right of Withdrawal (Consumers)"
-msgstr ""
-
-msgid ""
-"; an ordinary cancellation takes effect at the end of the current billing"
-" period, or on a later date you name, and you retain access until then. A"
-" cancellation made through the link is confirmed to you by email "
-"immediately."
-msgstr ""
-
-msgid ""
-"; we answer without undue delay and within one month at the latest "
-"(extendable by two months for complex requests, Art. 12(3) GDPR)."
-msgstr ""
-
-msgid ""
-"A contact-form message records only the language (German or English) we "
-"derive from your browser's language settings."
 msgstr ""
 
 msgid "A description of the vulnerability and its potential impact."
@@ -210,13 +89,6 @@ msgstr ""
 msgid ""
 "A page of this TIFF is damaged and can't be read. Save the file again "
 "(for example in your scanning app or an image editor) and try again."
-msgstr ""
-
-msgid ""
-"A redacted file is therefore not guaranteed to be fully anonymous or to "
-"satisfy any specific legal anonymization or pseudonymization standard. "
-"You remain the controller of your documents and are solely responsible "
-"for reviewing every redacted file before sharing or publishing it."
 msgstr ""
 
 msgid ""
@@ -265,29 +137,10 @@ msgstr ""
 msgid "About the same size as the original"
 msgstr ""
 
-msgid "Access (Art. 15 GDPR): which of your data we process and how."
-msgstr ""
-
 msgid "Account active"
 msgstr ""
 
-msgid ""
-"Account and billing events — registration, login, email verification, "
-"password reset, account deletion, the withdrawal waiver you give at "
-"checkout, subscription and payment changes — add details such as your "
-"plan tier, the subscription status, an invoice's ID and amount; what an "
-"online cancellation records is set out in § 2g."
-msgstr ""
-
-msgid ""
-"Account data is persisted in our PostgreSQL database for the lifetime of "
-"your account."
-msgstr ""
-
 msgid "Account deleted"
-msgstr ""
-
-msgid "Account deletion"
 msgstr ""
 
 msgid "Account email"
@@ -314,13 +167,6 @@ msgstr ""
 msgid "Admin access required."
 msgstr ""
 
-msgid ""
-"Admin actions (tier changes, role changes, deactivations) are recorded in"
-" the application log (see § 2d) with the admin's user identifier, the "
-"target user's identifier and the change performed, and in the audit log "
-"(see § 2h)."
-msgstr ""
-
 msgid "Affected version (commit hash or release tag if known)."
 msgstr ""
 
@@ -333,13 +179,6 @@ msgstr ""
 msgid "All API keys"
 msgstr ""
 
-msgid ""
-"All connections to filemorph.io and api.filemorph.io run through the "
-"network of Cloudflare, Inc. (San Francisco, USA). Cloudflare protects the"
-" service against attacks, such as attempts to overload it, and delivers "
-"it reliably."
-msgstr ""
-
 msgid "All files failed."
 msgstr ""
 
@@ -347,12 +186,6 @@ msgid "All formats + smart-tech"
 msgstr ""
 
 msgid "All formats →"
-msgstr ""
-
-msgid ""
-"All of them are strictly necessary for the function you asked for, so "
-"they fall under the exemption in Art. 5(3) ePrivacy Directive / § 25 Abs."
-" 2 Nr. 2 TDDDG — no consent banner is required."
 msgstr ""
 
 msgid ""
@@ -405,9 +238,6 @@ msgstr ""
 msgid "Any tier"
 msgstr ""
 
-msgid "Anyone with the"
-msgstr ""
-
 msgid "Apply as design partner"
 msgstr ""
 
@@ -418,53 +248,6 @@ msgid "Architecture overview"
 msgstr ""
 
 msgid "Are my files private?"
-msgstr ""
-
-msgid "Art. 6(1)(b) GDPR for account emails, Art. 6(1)(f) GDPR for the mailbox."
-msgstr ""
-
-msgid ""
-"Art. 6(1)(b) GDPR — we carry out the conversion you ask for under our "
-"terms of use, with or without an account; for personal data of other "
-"people in a file, Art. 6(1)(f) GDPR — your and our legitimate interest in"
-" that conversion."
-msgstr ""
-
-msgid "Art. 6(1)(b) GDPR."
-msgstr ""
-
-msgid ""
-"Art. 6(1)(b) and (c) GDPR; for the audit record, Art. 6(1)(f) GDPR (proof"
-" that and when a cancellation arrived)."
-msgstr ""
-
-msgid ""
-"Art. 6(1)(f) GDPR (handling inquiries), or Art. 6(1)(b) GDPR where it "
-"concerns an existing contract. We do not use it for marketing."
-msgstr ""
-
-msgid "Art. 6(1)(f) GDPR — legitimate interest in service stability and security."
-msgstr ""
-
-msgid "Art. 6(1)(f) GDPR — our legitimate interest in a secure, working service."
-msgstr ""
-
-msgid ""
-"Art. 6(1)(f) GDPR — our legitimate interest in being able to prove how "
-"the service handled requests and in detecting misuse."
-msgstr ""
-
-msgid ""
-"Art. 6(1)(f) GDPR — our legitimate interest in protecting the service "
-"against attacks and delivering it reliably."
-msgstr ""
-
-msgid ""
-"Art. 6(1)(f) GDPR — our legitimate interest in showing openly whether "
-"FileMorph is available."
-msgstr ""
-
-msgid "Art. 6(1)(f) GDPR."
 msgstr ""
 
 msgid "At least 8 characters"
@@ -490,13 +273,7 @@ msgid ""
 "original back, without location and camera data."
 msgstr ""
 
-msgid "Attempt to circumvent rate limits or security controls"
-msgstr ""
-
 msgid "Audio"
-msgstr ""
-
-msgid "Audit entries are kept for three years and then deleted automatically."
 msgstr ""
 
 msgid "Audit log + signed releases"
@@ -575,18 +352,7 @@ msgstr ""
 msgid "By target size"
 msgstr ""
 
-msgid ""
-"By ticking the dedicated waiver checkbox on the pricing page before being"
-" redirected to Stripe checkout, you give such consent. Without this "
-"acknowledgement, the standard 14-day withdrawal protection applies."
-msgstr ""
-
 msgid "By uploading, you accept our"
-msgstr ""
-
-msgid ""
-"By using FileMorph (the \"Service\"), you agree to these Terms of Use. If"
-" you do not agree, do not use the Service."
 msgstr ""
 
 msgid "Can I compress a file to a target size?"
@@ -607,11 +373,6 @@ msgstr ""
 msgid "Cancellation received"
 msgstr ""
 
-msgid ""
-"Cancellations we have to handle by hand, including the reason, are sent "
-"to our operator mailbox."
-msgstr ""
-
 msgid "Choose a password you haven't used before"
 msgstr ""
 
@@ -627,17 +388,6 @@ msgstr ""
 msgid "Clear all"
 msgstr ""
 
-msgid ""
-"Cloudflare is certified under the EU-U.S. Data Privacy Framework; "
-"transfers to companies certified in this way are covered by the European "
-"Commission's adequacy decision of 10 July 2023 (Art. 45 GDPR). Should the"
-" certification lapse, the EU Standard Contractual Clauses in Cloudflare's"
-" data processing agreement apply (Art. 46(2)(c) GDPR)."
-msgstr ""
-
-msgid "Cloudflare's privacy policy"
-msgstr ""
-
 msgid "Commercial license"
 msgstr ""
 
@@ -648,15 +398,6 @@ msgid "Commercial license on top of AGPL"
 msgstr ""
 
 msgid "Compare plans"
-msgstr ""
-
-msgid ""
-"Complaint (Art. 77 GDPR) to a data protection authority, in particular in"
-" the EU country where you live or work or where the alleged infringement "
-"took place. The authority responsible for us is the Hamburg Commissioner "
-"for Data Protection and Freedom of Information (Der Hamburgische "
-"Beauftragte für Datenschutz und Informationsfreiheit), Ludwig-Erhard-"
-"Straße 22, 20459 Hamburg, Germany,"
 msgstr ""
 
 msgid ""
@@ -765,13 +506,7 @@ msgid ""
 "for beA attachments, citizen-application archiving, BSI TR-RESISCAN."
 msgstr ""
 
-msgid "Consumer dispute resolution"
-msgstr ""
-
 msgid "Contact"
-msgstr ""
-
-msgid "Contact form"
 msgstr ""
 
 msgid "Contact us"
@@ -779,9 +514,6 @@ msgstr ""
 
 msgctxt "price"
 msgid "Contact us"
-msgstr ""
-
-msgid "Contact:"
 msgstr ""
 
 msgid "Contract"
@@ -800,14 +532,6 @@ msgstr ""
 msgid ""
 "Conversion-job history — your account ID was stripped; the records are "
 "retained as anonymous aggregate data under DSGVO Art. 4(1)."
-msgstr ""
-
-msgid ""
-"Conversion-job records are anonymised — your account ID is removed — and "
-"the resulting anonymous rows are retained for aggregate service-quality "
-"analytics; under GDPR Art. 4(1), they no longer relate to you. Stripe "
-"transaction records are retained by Stripe under their own tax-retention "
-"obligations."
 msgstr ""
 
 msgid "Convert"
@@ -833,17 +557,6 @@ msgid "Convert something else"
 msgstr ""
 
 msgid "Convert to WebP instead →"
-msgstr ""
-
-msgid ""
-"Converting and compressing your files, creating and running your account,"
-" paid subscriptions and transactional emails are based on Art. 6(1)(b) "
-"GDPR (performance of a contract). Server logs, rate limiting, abuse "
-"prevention, the audit log, the connection through Cloudflare, the status "
-"page (§ 4a), handling inquiries you send us and admin access are based on"
-" our legitimate interest (Art. 6(1)(f) GDPR) in operating a secure and "
-"reliable service; you can object to these (see § 5). We do not ask for "
-"your consent and process no data on that basis."
 msgstr ""
 
 msgid "Cookie notice"
@@ -962,31 +675,13 @@ msgstr ""
 msgid "Dashboard"
 msgstr ""
 
-msgid ""
-"Data portability (Art. 20 GDPR): the data you gave us, in a common "
-"machine-readable format."
-msgstr ""
-
 msgid "Data protection: no DPA needed"
-msgstr ""
-
-msgid ""
-"Data we must keep because a law requires it (such as invoice records, § "
-"2b, or business letters, § 2f) we process under Art. 6(1)(c) GDPR."
 msgstr ""
 
 msgid "Deactivated"
 msgstr ""
 
 msgid "Delete account"
-msgstr ""
-
-msgid ""
-"Deletion permanently erases your password hash and API keys; cancels any "
-"active paid subscription; and anonymises your conversion-job history "
-"(your account ID is stripped, the records are retained for analytics). "
-"Stripe retains transaction records independently to comply with its own "
-"tax-retention obligations."
 msgstr ""
 
 msgid "Design Partner Programme"
@@ -1070,18 +765,7 @@ msgstr ""
 msgid "EU vendor with German imprint"
 msgstr ""
 
-msgid "Early expiration of the right of withdrawal"
-msgstr ""
-
-msgid ""
-"Economic Identification Number (Wirtschafts-Identifikationsnummer, § 139c"
-" AO):"
-msgstr ""
-
 msgid "Edit user"
-msgstr ""
-
-msgid "Editorial responsibility"
 msgstr ""
 
 msgid "Email"
@@ -1094,13 +778,6 @@ msgid "Email address of your FileMorph account"
 msgstr ""
 
 msgid "Email language"
-msgstr ""
-
-msgid ""
-"Emails with an account link (registration, a new verification email, a "
-"password reset) are also limited to 10 per address per day, and failed "
-"sign-ins to 10 per address in 15 minutes; for that we count a keyed "
-"checksum of the address, never the address itself."
 msgstr ""
 
 msgid "Embedded objects (Excel charts, Visio diagrams) were simplified"
@@ -1130,16 +807,7 @@ msgstr ""
 msgid "Enter your password:"
 msgstr ""
 
-msgid ""
-"Entries written up to and including 12 October 2026 may still contain a "
-"SHA-256 hash of an email address or, for an account deletion, the domain "
-"of an email address; they are kept like all other entries."
-msgstr ""
-
 msgid "Equations were simplified"
-msgstr ""
-
-msgid "Erasure (Art. 17 GDPR) — for your account, see below."
 msgstr ""
 
 #, python-brace-format
@@ -1246,23 +914,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"FileMorph is a file conversion and compression service. The Community "
-"Edition is provided free of charge and without SLA commitments."
-msgstr ""
-
-msgid ""
-"FileMorph is a processing tool, not legal or compliance advice; you are "
-"responsible for verifying that any output (including redacted files) "
-"meets your own legal obligations before relying on or disclosing it."
-msgstr ""
-
-msgid ""
-"FileMorph is an open-source project (AGPLv3). For filemorph.io, our Terms"
-" of Use apply. Self-hosted instances are subject to the operator's local "
-"jurisdiction."
-msgstr ""
-
-msgid ""
 "FileMorph is at capacity. The request was not processed; retry in a few "
 "seconds."
 msgstr ""
@@ -1279,16 +930,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"FileMorph is open source software licensed under the GNU Affero General "
-"Public License v3.0 (AGPLv3). The source code is available at"
-msgstr ""
-
-msgid ""
-"FileMorph is operated by Lennart Seidel, Reetwerder 25b, 21029 Hamburg, "
-"Germany."
-msgstr ""
-
-msgid ""
 "FileMorph is stateless for conversions — there is nothing to export apart"
 " from the audit log (Postgres, SQL-dumpable) and configuration (env "
 "vars). Migration to a successor is a SQL-dump + container-image question,"
@@ -1301,9 +942,6 @@ msgstr ""
 msgid ""
 "FileMorph pricing: the open-source converter is free to self-host. Paid "
 "plans add volume, higher limits and larger API quotas."
-msgstr ""
-
-msgid "FileMorph sets"
 msgstr ""
 
 msgid ""
@@ -1326,13 +964,6 @@ msgid ""
 msgstr ""
 
 msgid "Files deleted right after conversion"
-msgstr ""
-
-msgid ""
-"Files you upload exist on our server only as temporary files while they "
-"are processed and are deleted immediately afterwards. We keep no file "
-"content and write none to a log; the audit log holds only a checksum "
-"(SHA-256 hash) of the resulting file (§ 2h)."
 msgstr ""
 
 msgid ""
@@ -1368,24 +999,7 @@ msgid ""
 "code. Detail in"
 msgstr ""
 
-msgid ""
-"For a single-file conversion or compression it adds the file format "
-"(source and target format for a conversion), the size of the uploaded and"
-" of the resulting file, the SHA-256 hash of the resulting file (not its "
-"content), your plan tier and the request's data-classification label (by "
-"default \"internal\"); a failed attempt records the error code instead of"
-" the sizes, the hash and the tier."
-msgstr ""
-
 msgid "For a video, the size is known only after compressing."
-msgstr ""
-
-msgid ""
-"For accounts that have made at least one payment, German tax law (HGB "
-"§257, AO §147) obliges us to retain a minimal invoice-link record — your "
-"email address, Stripe customer identifier, and last billing tier — for 10"
-" years from the end of the calendar year of your last payment; all other "
-"personal data is erased on deletion."
 msgstr ""
 
 msgid "For developers & SaaS"
@@ -1408,9 +1022,6 @@ msgid "For public authorities, hospitals and law firms"
 msgstr ""
 
 msgid "For public sector & compliance"
-msgstr ""
-
-msgid "For questions about these Terms, contact:"
 msgstr ""
 
 msgid "Forgot Password"
@@ -1456,28 +1067,10 @@ msgid ""
 "high, without sound."
 msgstr ""
 
-msgid ""
-"German law applies. If you are a consumer, you also keep the protection "
-"of the mandatory provisions of the law of the country where you usually "
-"live. If you are a merchant or a legal entity under public law, the place"
-" of jurisdiction is Hamburg, Germany."
-msgstr ""
-
-msgid "Germany"
-msgstr ""
-
 msgid "Get API Key →"
 msgstr ""
 
 msgid "Get started free"
-msgstr ""
-
-msgid ""
-"GitHub is certified under the EU-U.S. Data Privacy Framework (Art. 45 "
-"GDPR)."
-msgstr ""
-
-msgid "GitHub's privacy statement"
 msgstr ""
 
 msgid "Go to Compress →"
@@ -1498,15 +1091,6 @@ msgstr ""
 
 #, python-brace-format
 msgid "Heads up: {target} output is typically {factor} larger than the source."
-msgstr ""
-
-msgid ""
-"Hetzner and Cloudflare are described in § 4; GitHub, which hosts our "
-"status page, in § 4a. We pass data to no one else, unless the law obliges"
-" us to."
-msgstr ""
-
-msgid "Hetzner's privacy policy"
 msgstr ""
 
 msgid "Honest limits"
@@ -1538,25 +1122,6 @@ msgstr ""
 msgid "IPv4 address"
 msgstr ""
 
-msgid ""
-"If GitHub's request limit is reached and you enter a GitHub token of your"
-" own on the page, it is stored in your browser as well; we never see it."
-msgstr ""
-
-msgid ""
-"If an admin changes your account in the cockpit (plan tier, role, active "
-"or deactivated), two linked entries are written: one is linked to your "
-"account ID, the other to the admin's account ID and records the old and "
-"the new value of each setting changed."
-msgstr ""
-
-msgid ""
-"If someone makes a claim against us because you breached these Terms or "
-"infringed the rights of others with your files, you indemnify us against "
-"that claim, including the necessary costs of our legal defence at "
-"statutory fee rates. This does not apply if the breach is not your fault."
-msgstr ""
-
 msgid "If the button doesn't work, copy this URL into your browser:"
 msgstr ""
 
@@ -1576,35 +1141,6 @@ msgid "If this email exists, you'll receive a reset link shortly."
 msgstr ""
 
 msgid ""
-"If you are a consumer (a natural person entering a contract for purposes "
-"outside your trade, business or profession) and reside in the European "
-"Union, you have the statutory right to withdraw from a paid subscription "
-"within fourteen (14) days of contract conclusion — the date your first "
-"Stripe payment is confirmed — without giving any reason."
-msgstr ""
-
-msgid ""
-"If you break these rules, we may refuse your requests and block your "
-"account. In the case of serious or repeated breaches, we may terminate "
-"it."
-msgstr ""
-
-msgid ""
-"If you cancel a paid plan with the “Cancel contracts here” form, we "
-"process what you enter — email address, contract, type of cancellation, a"
-" reason if you give one, and the requested end date — to find your "
-"contract, end it through Stripe (see § 3a) and email you the confirmation"
-" required by § 312k BGB."
-msgstr ""
-
-msgid ""
-"If you delete your account, your account ID is removed from these "
-"entries; the entries themselves are kept (older ones including any email-"
-"address hash or domain in them). If your account has to be kept for tax "
-"reasons (see § 5), the entries stay linked to that retained record."
-msgstr ""
-
-msgid ""
 "If you did not request this email, you can safely ignore it — your "
 "password will stay unchanged."
 msgstr ""
@@ -1615,19 +1151,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"If you do not want your data to pass through Cloudflare, you can run "
-"FileMorph yourself: the software is open source."
-msgstr ""
-
-msgid ""
-"If you generate an API key (via the dashboard or command-line tool), we "
-"store only the SHA-256 hash of your key, together with the label you give"
-" it, when it was created, when it was last used and when it expires. The "
-"plaintext key is shown to you exactly once at creation time and is never "
-"persisted on our servers."
-msgstr ""
-
-msgid ""
 "If you have discovered a security issue in FileMorph or in this "
 "deployment, please email"
 msgstr ""
@@ -1635,45 +1158,6 @@ msgstr ""
 msgid ""
 "If you need a contract behind it — a commercial license, a named contact,"
 " agreed response times — ask us."
-msgstr ""
-
-msgid "If you prefer, you can also request deletion by emailing"
-msgstr ""
-
-msgid "If you register an account, we store:"
-msgstr ""
-
-msgid ""
-"If you start a paid checkout or open the billing portal (only while we "
-"offer paid plans), you are redirected to Stripe on the"
-msgstr ""
-
-msgid ""
-"If you upload files containing data of other people, you must make sure "
-"yourself that you are allowed to do so"
-msgstr ""
-
-msgid ""
-"If you use the contact form (also linked from our Impressum), we process "
-"your message text, your email address, and an optional name solely to "
-"handle your inquiry. The message is not stored in our database — it is "
-"delivered to the operator by email (via the provider in § 3a) and kept "
-"only as long as needed to deal with your request."
-msgstr ""
-
-msgid ""
-"If you write to us by email, for example to privacy@filemorph.io, we "
-"process your address, your message and any personal data it contains, "
-"likewise only to answer you. Contact-form messages and emails end up in "
-"our mailbox at Zoho (see § 3a)."
-msgstr ""
-
-msgid ""
-"If your account has made at least one payment, we additionally retain a "
-"minimal invoice-link record — email, Stripe customer ID, and last billing"
-" tier — for 10 years (HGB §257, AO §147, permitted under GDPR Art. "
-"17(3)(b)); after that period the record is permanently deleted. Free "
-"accounts that never issued a payment are erased in full."
 msgstr ""
 
 msgid "Images"
@@ -1695,33 +1179,10 @@ msgstr ""
 msgid "In MB — only embedded images can be recompressed."
 msgstr ""
 
-msgid ""
-"In cases of slight negligence, we are liable only if we breach an "
-"obligation without which the Service cannot work and on which you may "
-"rely, and then only for the typical, foreseeable damage. Otherwise, our "
-"liability is excluded."
-msgstr ""
-
 msgid "In scope:"
 msgstr ""
 
-msgid ""
-"In short: you can use FileMorph without an account. Files you upload are "
-"processed on our server and deleted right afterwards. We set no cookies, "
-"run no tracking and no advertising, and sell no data. The details follow."
-msgstr ""
-
 msgid "Incident response plan"
-msgstr ""
-
-msgid ""
-"Including your registered email address speeds up identification of your "
-"account."
-msgstr ""
-
-msgid ""
-"Infringe the intellectual property, personality or data protection rights"
-" of others through the files you process"
 msgstr ""
 
 msgid "Initial triage:"
@@ -1787,22 +1248,10 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
-msgid "Last updated: 2026-12-05 · Community + Cloud Edition"
-msgstr ""
-
-msgid "Last updated: 2026-12-17 · Community + Cloud Edition"
-msgstr ""
-
 msgid "Last used"
 msgstr ""
 
 msgid "Legal"
-msgstr ""
-
-msgid "Legal basis:"
-msgstr ""
-
-msgid "Legal notice pursuant to § 5 DDG (Germany)."
 msgstr ""
 
 msgid ""
@@ -1894,14 +1343,6 @@ msgstr ""
 msgid "Never used"
 msgstr ""
 
-msgid ""
-"New entries record your email address in no form: not the address, not a "
-"hash of it, not its domain. A failed login, a registration with an "
-"address that is already taken, a password-reset request and an online "
-"cancellation are linked to the account the entered address belongs to, if"
-" there is one — also when someone else entered it."
-msgstr ""
-
 msgid "New password"
 msgstr ""
 
@@ -1969,12 +1410,6 @@ msgid ""
 "{size} MB."
 msgstr ""
 
-msgid "Notice"
-msgstr ""
-
-msgid "Objection (Art. 21 GDPR) — see the box below."
-msgstr ""
-
 #, python-format
 msgid "On %(end_date)s"
 msgstr ""
@@ -1985,19 +1420,10 @@ msgstr ""
 msgid "On our server"
 msgstr ""
 
-msgid "On the way to our server and back, they pass through Cloudflare (see § 4)."
-msgstr ""
-
 msgid "On your own server"
 msgstr ""
 
 msgid "One click and you're done"
-msgstr ""
-
-msgid ""
-"One exception: if Cloudflare suspects an attack and shows a security "
-"check, it stores the cookie cf_clearance once you pass it; that cookie is"
-" strictly necessary (§ 25 Abs. 2 Nr. 2 TDDDG)."
 msgstr ""
 
 msgid "One of the files has no target format available. Remove it to proceed."
@@ -2046,41 +1472,12 @@ msgstr ""
 msgid "Other"
 msgstr ""
 
-msgid ""
-"Our contracting partner is Stripe Payments Europe, Ltd. (Dublin, "
-"Ireland). Stripe also processes data in the USA; Stripe, LLC is certified"
-" under the EU-U.S. Data Privacy Framework (Art. 45 GDPR), and Stripe's "
-"data processing agreement also contains the EU Standard Contractual "
-"Clauses."
-msgstr ""
-
-msgid ""
-"Our pages load nothing from other domains: all CSS, JavaScript, fonts and"
-" images come from filemorph.io itself — delivered through Cloudflare like"
-" every request (see § 4)."
-msgstr ""
-
 msgid "Our response"
 msgstr ""
 
 msgid ""
 "Our server costs nothing: it processes your files with fair limits — or "
 "you run the open-source engine yourself, with no feature gates."
-msgstr ""
-
-msgid ""
-"Our server is operated by Hetzner Online GmbH (Gunzenhausen) in a data "
-"centre in Germany. It holds everything FileMorph stores: the database "
-"(accounts, usage records, audit log), the logs and — only while they are "
-"being processed — your uploads."
-msgstr ""
-
-msgid ""
-"Our tamper-evident audit log records the time of receipt, the contract, "
-"the type of cancellation, the requested end, whether an account matched "
-"and how the cancellation was handled (the end date set, or why it went to"
-" manual handling), linked to your account if one matches; your email "
-"address, your IP address and the reason are not recorded there."
 msgstr ""
 
 msgid ""
@@ -2091,13 +1488,7 @@ msgstr ""
 msgid "Out of scope:"
 msgstr ""
 
-msgid "Outgoing messages are delivered from"
-msgstr ""
-
 msgid "Overview"
-msgstr ""
-
-msgid "PDF input is intentionally not supported for redaction."
 msgstr ""
 
 msgid "PDF tools"
@@ -2163,12 +1554,6 @@ msgstr ""
 msgid "Pages to keep"
 msgstr ""
 
-msgid ""
-"Paid plans are billed monthly via Stripe, at the prices shown on the "
-"pricing page at the time of your order, and renew automatically until "
-"cancelled."
-msgstr ""
-
 msgid "Password"
 msgstr ""
 
@@ -2187,15 +1572,7 @@ msgstr ""
 msgid "Payment method and invoices are managed in Stripe’s customer portal."
 msgstr ""
 
-msgid ""
-"Payment processing is handled by Stripe Payments Europe Ltd.; Stripe's "
-"terms apply to the processing of your payment details."
-msgstr ""
-
 msgid "Payments are currently not available."
-msgstr ""
-
-msgid "Per § 18 (2) MStV: Lennart Seidel, Reetwerder 25b, 21029 Hamburg."
 msgstr ""
 
 msgid ""
@@ -2240,11 +1617,6 @@ msgid "Please select a target format."
 msgstr ""
 
 msgid "Please select at least one file."
-msgstr ""
-
-msgid ""
-"Point of contact under Art. 11 and 12 DSA, also for notices of illegal "
-"content:"
 msgstr ""
 
 msgid "Popular conversions"
@@ -2325,13 +1697,6 @@ msgid ""
 " case. We filter for pilot readiness — not every applicant fits."
 msgstr ""
 
-msgid ""
-"Pursuant to § 356 (5) BGB, the right of withdrawal expires when we begin "
-"executing the contract — i.e. when paid-tier API access becomes available"
-" — provided you (a) expressly consented to this and (b) acknowledged that"
-" you lose your right of withdrawal upon full performance."
-msgstr ""
-
 msgid "Questions about cost and limits"
 msgstr ""
 
@@ -2364,9 +1729,6 @@ msgstr ""
 msgid "Reason for the extraordinary cancellation (optional)"
 msgstr ""
 
-msgid "Rectification (Art. 16 GDPR) of incorrect data."
-msgstr ""
-
 msgid "Redact & download"
 msgstr ""
 
@@ -2388,22 +1750,7 @@ msgstr ""
 msgid "Redaction mode"
 msgstr ""
 
-msgid ""
-"Redaction runs locally on our server; the server never passes the file "
-"content on to any third party or external model. Like every request, the "
-"upload and the result travel through Cloudflare's network (see § 4)."
-msgstr ""
-
-msgid "Redaction — scope and no guarantee of anonymization"
-msgstr ""
-
 msgid "Redirecting…"
-msgstr ""
-
-msgid ""
-"Refunds are not issued for partial billing periods. In the event of a "
-"documented service outage exceeding 24 hours within a single billing "
-"period, you may request a discretionary credit by contacting:"
 msgstr ""
 
 msgid "Register free"
@@ -2468,18 +1815,6 @@ msgstr ""
 msgid ""
 "Response-time targets by severity are individually agreed in the support "
 "contract."
-msgstr ""
-
-msgid "Responsible party"
-msgstr ""
-
-msgid "Restriction of processing (Art. 18 GDPR)."
-msgstr ""
-
-msgid "Retention of redaction inputs and outputs: none."
-msgstr ""
-
-msgid "Retention:"
 msgstr ""
 
 msgid "Return to home"
@@ -2565,9 +1900,6 @@ msgid "Security Disclosure Policy"
 msgstr ""
 
 msgid "Security disclosure policy"
-msgstr ""
-
-msgid "See"
 msgstr ""
 
 msgid "See all plans →"
@@ -2731,29 +2063,7 @@ msgstr ""
 msgid "Skip to main content"
 msgstr ""
 
-msgid ""
-"Small-business status under § 19 UStG — no VAT is charged and no USt-"
-"IdNr. is held."
-msgstr ""
-
 msgid "Smaller file"
-msgstr ""
-
-msgid ""
-"So that it does not have to ask GitHub on every visit, the page keeps a "
-"copy of the public status data (incidents, maintenance notices and "
-"response-time history) in your browser's localStorage, under keys "
-"beginning with issues-, issue-, closed-issues-, maintenance-issues-, "
-"scheduled-current- or commits-, and renews it after two minutes. The copy"
-" contains no data about you and is strictly necessary for the page to "
-"work (§ 25 Abs. 2 Nr. 2 TDDDG)."
-msgstr ""
-
-msgid ""
-"So that we can prove afterwards how the service handled requests, we keep"
-" a tamper-evident audit log in which each entry is chained to the "
-"previous one by a SHA-256 hash. Every entry records the event type and "
-"the time and, for actions tied to your account, your account ID."
 msgstr ""
 
 msgid "Soft-delete this user (sets is_active=false)?"
@@ -2798,15 +2108,6 @@ msgstr ""
 msgid "Steps to reproduce, including any required configuration or input files."
 msgstr ""
 
-msgid "Stripe (payments — only while we offer paid plans; currently we do not)"
-msgstr ""
-
-msgid ""
-"Stripe and Cloudflare also process part of the data under their own "
-"responsibility — Stripe, for example, to prevent fraud and money "
-"laundering, Cloudflare to protect its network."
-msgstr ""
-
 #, python-format
 msgid ""
 "Stripe will retry automatically around %(next_attempt_date)s. If it still"
@@ -2820,9 +2121,6 @@ msgid ""
 "<strong>%(next_attempt_date)s</strong>. If it still doesn't go through, "
 "your account drops to the <strong>Free</strong> plan and the "
 "%(tier_label)s limits no longer apply."
-msgstr ""
-
-msgid "Stripe's privacy policy"
 msgstr ""
 
 msgid "Sub-processor list"
@@ -2880,9 +2178,6 @@ msgstr ""
 msgid "Target format selection is inconsistent — please reselect your files."
 msgstr ""
 
-msgid "Tax status"
-msgstr ""
-
 msgid "Tax-retained record"
 msgstr ""
 
@@ -2893,11 +2188,6 @@ msgid "Terms of Use"
 msgstr ""
 
 msgid "Thanks — your message has been sent. We will reply soon."
-msgstr ""
-
-msgid ""
-"The Community Edition (free of charge) is not subject to a right of "
-"withdrawal because no contract for paid services is concluded."
 msgstr ""
 
 msgid ""
@@ -2933,29 +2223,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"The IP addresses and account identifiers the rate limiter uses, and these"
-" checksums, are processed in memory only, for at most one day, and are "
-"never written to disk or logs."
-msgstr ""
-
-msgid ""
-"The PII-redaction add-on is processed on the basis of Art. 6(1)(b) GDPR "
-"(performance of the paid contract)."
-msgstr ""
-
-msgid ""
-"The application also logs events such as password-reset requests, emails "
-"sent and errors — with your account ID where there is one and, for email "
-"events, only the domain of the address (for example \"example.com\"), "
-"never the address itself."
-msgstr ""
-
-msgid ""
-"The audit log records no IP addresses; we have deleted the addresses "
-"older entries still held."
-msgstr ""
-
-msgid ""
 "The audit log, PDF/A-2b and signed releases are part of the open-source "
 "engine and come with every edition. The Compliance Edition adds the "
 "commercial license, the support SLA and a liable contact."
@@ -2966,19 +2233,6 @@ msgid ""
 "on your own server, with no feature gates. Your files never leave your "
 "infrastructure: well suited for GDPR, EU-only hosting, and air-gapped "
 "networks."
-msgstr ""
-
-msgid ""
-"The cookie notice we show first-time visitors is informational only: it "
-"asks for no consent because none is needed. If you are not signed in, "
-"nothing is stored in your browser until you dismiss that notice — and "
-"then only the dismissal flag listed above."
-msgstr ""
-
-msgid ""
-"The data is stored in Zoho's EU data centres. In rare cases, staff of "
-"Zoho's Indian group company may access it to provide technical support; "
-"the EU Standard Contractual Clauses cover this (Art. 46(2)(c) GDPR)."
 msgstr ""
 
 msgid "The email could not be sent right now. Please try again later."
@@ -3052,15 +2306,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"The redaction feature assists with removing certain structured personal "
-"data — currently email addresses, IBANs, phone numbers, IP addresses, and"
-" payment-card numbers — detected by deterministic pattern-and-checksum "
-"matching. It does not detect or remove free-text personal data such as "
-"names, addresses, dates of birth, or other identifiers, and it does not "
-"detect every possible format of the supported types."
-msgstr ""
-
-msgid ""
 "The result would be larger than allowed. Try a more efficient target "
 "format or a lower quality, or self-host FileMorph — there you set the "
 "limits."
@@ -3081,11 +2326,6 @@ msgid ""
 "The result would be larger than allowed. Try a more efficient target "
 "format, or self-host FileMorph — there you set the limits. No account "
 "yet? Register free for a higher limit."
-msgstr ""
-
-msgid ""
-"The status page (§ 4a) is a separate site; what it keeps in your browser "
-"is described there."
 msgstr ""
 
 msgid ""
@@ -3114,23 +2354,7 @@ msgid ""
 "Register free for a higher limit."
 msgstr ""
 
-msgid ""
-"The values we detect (e.g. emails, IBANs, phone numbers, IP addresses, "
-"payment-card numbers) are never logged, stored, or written to the audit "
-"trail — the tamper-evident audit record keeps only metadata (the "
-"operation, the file format, the number of items redacted, and your plan "
-"tier), never the document content or any detected value."
-msgstr ""
-
 msgid "There are no trackers, and no account is required."
-msgstr ""
-
-msgid ""
-"These Terms apply to filemorph.io; if you run FileMorph yourself, you "
-"need terms of your own."
-msgstr ""
-
-msgid "These checks contain no personal data. The status page is at"
 msgstr ""
 
 msgid ""
@@ -3140,19 +2364,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"They are deleted automatically after 30 days at the latest; if a log "
-"shows an attack, we keep the entries concerned until it has been dealt "
-"with."
-msgstr ""
-
-msgid ""
 "Third-party services we depend on (Stripe, Zoho, Cloudflare, Hetzner) — "
 "please report to those vendors directly."
-msgstr ""
-
-msgid ""
-"This English translation is provided for accessibility. The German "
-"version is the authoritative legal text in case of conflict."
 msgstr ""
 
 msgid ""
@@ -3257,20 +2470,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"This notice applies to filemorph.io; if you run FileMorph yourself, you "
-"need a notice of your own."
-msgstr ""
-
-msgid ""
 "This reset link is invalid or has expired. Request a new one under "
 "“Forgot password?” on the sign-in page."
-msgstr ""
-
-msgid ""
-"This retention is the legal-obligation exception under GDPR Art. "
-"17(3)(b); the data is held solely for tax audit and is hard-deleted at "
-"the end of the retention period. Erasure otherwise complies with GDPR "
-"Art. 17."
 msgstr ""
 
 msgid ""
@@ -3319,17 +2520,6 @@ msgid "Tier"
 msgstr ""
 
 msgid "Tier overview"
-msgstr ""
-
-msgid ""
-"To do this, Cloudflare ends the encrypted connection on its own servers: "
-"it processes your IP address and the request data (such as the address "
-"you call up and your browser's headers) and, in transit, everything you "
-"send and receive — uploaded and converted files included. Cloudflare does"
-" not store uploaded or converted files."
-msgstr ""
-
-msgid "To exercise the right of withdrawal, send an unambiguous statement to:"
 msgstr ""
 
 msgid "To fix it now, log in and update your payment method:"
@@ -3452,24 +2642,7 @@ msgstr ""
 msgid "Upgrade to Pro"
 msgstr ""
 
-msgid "Upload files that contain malware, exploits, or illegal content"
-msgstr ""
-
-msgid ""
-"Upload special-category personal data (Art. 9 GDPR — e.g. health, "
-"biometric, or data revealing racial/ethnic origin, political opinions or "
-"religious beliefs) or criminal-offence data (Art. 10 GDPR) without an "
-"appropriate legal basis and the consent or authority required of you as "
-"controller. The redaction feature does not relieve you of this "
-"obligation."
-msgstr ""
-
 msgid "Use it via the API ↗"
-msgstr ""
-
-msgid ""
-"Use the Service for automated large-scale processing without prior "
-"agreement"
 msgstr ""
 
 msgid "Use these to authenticate programmatic API requests."
@@ -3495,50 +2668,8 @@ msgid "Video"
 msgstr ""
 
 msgid ""
-"We also record one row per API/conversion request you make — the "
-"endpoint, the file size, when it ran and how long it took, never the file"
-" content — to enforce your monthly quota."
-msgstr ""
-
-msgid ""
-"We apply in-memory rate limits to protect the service from abuse — set "
-"per route, from 5 new verification emails per day up to 120 requests per "
-"minute. Several account routes count the limit per signed-in account "
-"rather than per IP address, and failed API-key attempts get a separate "
-"per-IP budget."
-msgstr ""
-
-msgid ""
-"We are liable without limitation for intent and gross negligence, "
-"including that of our legal representatives and vicarious agents, for "
-"damage resulting from injury to life, body or health, and under the "
-"German Product Liability Act."
-msgstr ""
-
-msgid ""
-"We are neither willing nor obliged to participate in dispute-resolution "
-"proceedings before a consumer arbitration body (§ 36 VSBG)."
-msgstr ""
-
-msgid ""
 "We could not send the confirmation email right now. Please print or save "
 "this page as your proof of cancellation."
-msgstr ""
-
-msgid ""
-"We currently offer no paid plans. Sections 8 and 9 apply only once paid "
-"plans are offered."
-msgstr ""
-
-msgid ""
-"We delete them once your request has been dealt with, unless a statutory "
-"retention period applies (for example to business letters under German "
-"commercial and tax law)."
-msgstr ""
-
-msgid ""
-"We have not appointed a data protection officer; the law does not require"
-" one for a business of our size (§ 38 BDSG)."
 msgstr ""
 
 msgid "We have received your FileMorph cancellation"
@@ -3546,11 +2677,6 @@ msgstr ""
 
 #, python-brace-format
 msgid "We have sent a confirmation to {email}."
-msgstr ""
-
-msgid ""
-"We make no automated decisions within the meaning of Art. 22 GDPR, and we"
-" do not profile you."
 msgstr ""
 
 msgid ""
@@ -3573,45 +2699,10 @@ msgstr ""
 msgid "We received your cancellation on %(received_at)s."
 msgstr ""
 
-msgid ""
-"We show whether filemorph.io is available on a separate status page. It "
-"runs on GitHub Pages, a service of GitHub, Inc. (San Francisco, USA): "
-"about every five minutes, GitHub's servers (GitHub Actions) call up "
-"filemorph.io and record whether and how fast it answers."
-msgstr ""
-
-msgid ""
-"We strive for uninterrupted operation but do not promise constant "
-"availability. Check the result before you use it, and keep your "
-"originals. We do not store your files."
-msgstr ""
-
-msgid ""
-"We update this policy when the service changes. Accounts are live; we "
-"currently offer no paid plans. The date at the top indicates the current "
-"version."
-msgstr ""
-
 msgid "We use it to find your contract and send the confirmation to it."
 msgstr ""
 
-msgid ""
-"We use the following service providers. Zoho, Hetzner, Cloudflare and "
-"Stripe process data for us as processors, as we instruct (Art. 28 GDPR), "
-"and receive only what their task needs."
-msgstr ""
-
 msgid "We use these details only to carry out your cancellation. See our"
-msgstr ""
-
-msgid ""
-"We use these logs only to keep the service secure, detect misuse and fix "
-"errors."
-msgstr ""
-
-msgid ""
-"We usually reply within one working day. On request, we will call you "
-"back."
 msgstr ""
 
 msgid ""
@@ -3691,52 +2782,6 @@ msgstr ""
 msgid "When to use this conversion"
 msgstr ""
 
-msgid ""
-"When you call up a page or use the API, our server writes a line to its "
-"access log:"
-msgstr ""
-
-msgid ""
-"When you open it, your browser loads the page and its status data from "
-"GitHub's servers and the logo from filemorph.io (processed as described "
-"in § 2d and § 4). GitHub processes your IP address and the request data "
-"to deliver the page and to keep its service secure; we have no access to "
-"these records. The status page sets no cookies and uses no tracking."
-msgstr ""
-
-msgid ""
-"When you register, we send a verification link to your email address "
-"(valid for 7 days). When you request a password reset, we generate a "
-"separate single-use token (valid for 30 minutes) and send it as a reset "
-"link."
-msgstr ""
-
-msgid ""
-"When you start a paid checkout, we create a Stripe customer record "
-"containing your email address and an internal user identifier, then "
-"redirect you to"
-msgstr ""
-
-msgid ""
-"Where we process your data on the basis of our legitimate interests (Art."
-" 6(1)(f) GDPR) — server logs, rate limiting, abuse prevention, the audit "
-"log, the connection through Cloudflare, the status page, handling "
-"inquiries and admin access — you can object at any time on grounds "
-"relating to your particular situation. We then stop processing your data "
-"for these purposes, unless we can demonstrate compelling legitimate "
-"grounds that override your interests, rights and freedoms, or the "
-"processing serves to establish, exercise or defend legal claims. We do "
-"not use your data for direct marketing. An informal message to "
-"privacy@filemorph.io is enough."
-msgstr ""
-
-msgid ""
-"Where your plan includes the redaction feature, files you upload to be "
-"redacted are processed exactly like any other upload — as temporary files"
-" on our server, deleted immediately after the redacted output is "
-"returned."
-msgstr ""
-
 msgid "Whether the issue has been disclosed publicly elsewhere."
 msgstr ""
 
@@ -3805,12 +2850,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"You are responsible for the files you upload. Only upload files you are "
-"allowed to use. If they contain data of other people, you must be "
-"entitled to upload it."
-msgstr ""
-
-msgid ""
 "You are the only active admin. Promote another user to admin before "
 "deleting your account."
 msgstr ""
@@ -3819,19 +2858,6 @@ msgid "You can also email us directly at"
 msgstr ""
 
 msgid "You can also send your cancellation by email to"
-msgstr ""
-
-msgid ""
-"You can delete your account at any time from the dashboard (\"Delete "
-"account\" in the Danger zone). The flow asks you to re-enter your email, "
-"password, and the word DELETE before deletion proceeds."
-msgstr ""
-
-msgid ""
-"You can delete your account at any time through the dashboard's \"Delete "
-"account\" flow, or by request to privacy@filemorph.io. On deletion we "
-"erase your password hash and API keys, and cancel any active paid "
-"subscription."
 msgstr ""
 
 msgid ""
@@ -3845,31 +2871,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"You can get a copy of the EU Standard Contractual Clauses named in this "
-"notice from privacy@filemorph.io."
-msgstr ""
-
-msgid ""
 "You can re-register with the same email address at any time. A new "
 "registration creates a fresh account with no link to this one."
-msgstr ""
-
-msgid ""
-"You can use the converter without an account; apart from the technical "
-"data in § 2d and § 4 we then need nothing from you. To open an account "
-"you need an email address and a password — without them we cannot create "
-"one. Beyond that, you are under no legal or contractual obligation to "
-"give us personal data."
-msgstr ""
-
-msgid ""
-"You have the following rights regarding your personal data. To exercise "
-"them, write to"
-msgstr ""
-
-msgid ""
-"You keep all rights to your files. We process them only to carry out your"
-" request and delete them afterwards."
 msgstr ""
 
 #, python-format
@@ -3883,14 +2886,6 @@ msgid ""
 "You lose the commercial license, the support SLA and any backports agreed"
 " in the contract. Existing installations continue running — no lock-in "
 "via forced updates."
-msgstr ""
-
-msgid ""
-"You may cancel at any time, without logging in, through the “Cancel "
-"contracts here” link at the bottom of every page, or by emailing"
-msgstr ""
-
-msgid "You may not use the Service to:"
 msgstr ""
 
 msgid "You pay for accountability, not permission."
@@ -4012,26 +3007,6 @@ msgstr ""
 msgid "Your payment didn't go through"
 msgstr ""
 
-msgid "Your right to object (Art. 21 GDPR)"
-msgstr ""
-
-msgid "Zoho (email)"
-msgstr ""
-
-msgid ""
-"Zoho Corporation GmbH (Germany), our contracting partner, delivers our "
-"account emails (via"
-msgstr ""
-
-msgid "Zoho's privacy policy"
-msgstr ""
-
-msgid "a bcrypt hash of your password (never the plaintext)"
-msgstr ""
-
-msgid "and"
-msgstr ""
-
 msgid "anonymous)"
 msgstr ""
 
@@ -4072,11 +3047,6 @@ msgstr ""
 msgid "custom"
 msgstr ""
 
-msgid ""
-"domain, which sets its own cookies. That is outside FileMorph's control "
-"and is governed by"
-msgstr ""
-
 msgid "e-mail"
 msgstr ""
 
@@ -4087,15 +3057,6 @@ msgid "escalation, post-mortem template ↗"
 msgstr ""
 
 msgid "files"
-msgstr ""
-
-msgid "for a fast direct line"
-msgstr ""
-
-msgid "for full contact details."
-msgstr ""
-
-msgid "for their data processing terms."
 msgstr ""
 
 msgid "formats page"
@@ -4123,19 +3084,7 @@ msgstr ""
 msgid "hint. Large batches are processed sequentially inside the request."
 msgstr ""
 
-msgid "languages: German, English"
-msgstr ""
-
-msgid ""
-"legacy; current versions no longer write it, but a value saved by an "
-"older version is still read. Cleared on logout and when you delete your "
-"account."
-msgstr ""
-
 msgid "min 0.05 MB"
-msgstr ""
-
-msgid "no cookies"
 msgstr ""
 
 msgid "not applicable"
@@ -4151,11 +3100,6 @@ msgid "often required"
 msgstr ""
 
 msgid "often ✓"
-msgstr ""
-
-msgid ""
-"on its own domain and runs no tracking or analytics scripts. German law "
-"(§ 25 TDDDG) treats your browser's"
 msgstr ""
 
 msgid "on request"
@@ -4188,65 +3132,16 @@ msgstr ""
 msgid "rare"
 msgstr ""
 
-msgid ""
-"remembers that you closed the informational cookie notice shown to first-"
-"time visitors, so it appears only once. The only key ever written while "
-"you are not signed in."
-msgstr ""
-
-msgid ""
-"role can open an internal cockpit that lists registered email addresses "
-"in plaintext, together with plan tier, role, whether the account is "
-"active and the account creation date — strictly for service operation, "
-"abuse response and support."
-msgstr ""
-
-msgid "see"
-msgstr ""
-
 msgid "self-set"
 msgstr ""
 
 msgid "single file at a time"
 msgstr ""
 
-msgid "the HTTP method"
-msgstr ""
-
-msgid ""
-"the Stripe customer identifier that links your account to Stripe (once "
-"you start a paid checkout)"
-msgstr ""
-
-msgid "the path you requested (without the part after \"?\")"
-msgstr ""
-
-msgid "the response status code"
-msgstr ""
-
 msgid "the result is at most this size"
 msgstr ""
 
-msgid ""
-"the same as cookies, so the few keys we write there while you are signed "
-"in are listed in full:"
-msgstr ""
-
-msgid "the time"
-msgstr ""
-
-msgid ""
-"the timestamp your email address was verified (once you complete that "
-"step)"
-msgstr ""
-
 msgid "threat-mitigation anchors per category ↗"
-msgstr ""
-
-msgid ""
-"to complete payment. Stripe handles all card details directly — FileMorph"
-" never sees or stores your card data — and returns a customer identifier,"
-" which we store to manage your subscription."
 msgstr ""
 
 msgid "to enable."
@@ -4267,18 +3162,12 @@ msgstr ""
 msgid "versioning, CVSS bands, signed artefacts ↗"
 msgstr ""
 
-msgid "via our email provider (see § 3a). We do not send marketing emails."
-msgstr ""
-
 msgid ""
 "we publish an advisory once a fixed release is available, and credit "
 "reporters who wish to be named."
 msgstr ""
 
 msgid "when publication obligation applies, when not ↗"
-msgstr ""
-
-msgid "whether the account is active"
 msgstr ""
 
 msgid "with a"
@@ -4300,29 +3189,6 @@ msgid "within 72 hours of receipt."
 msgstr ""
 
 msgid "without an account"
-msgstr ""
-
-msgid "your IP address"
-msgstr ""
-
-msgid "your JWT session tokens; strictly necessary to keep you signed in."
-msgstr ""
-
-msgid "your account creation timestamp"
-msgstr ""
-
-msgid "your email address"
-msgstr ""
-
-msgid "your preferred language for account emails"
-msgstr ""
-
-msgid "your role (user or admin)"
-msgstr ""
-
-msgid ""
-"your subscription tier (and, if you have had a paid plan, its latest "
-"status)"
 msgstr ""
 
 #, python-brace-format

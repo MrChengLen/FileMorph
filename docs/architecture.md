@@ -75,7 +75,7 @@ Every conversion or compression request follows the same path:
    has sent 30 rejected keys in a minute. Web-UI flows
    use JWT bearer tokens issued by the auth router and carried in the
    `Authorization: Bearer` header; the browser keeps them in `localStorage`,
-   not a cookie — FileMorph sets **no cookies** (see `privacy.html` §6).
+   not a cookie — FileMorph sets **no cookies** (see § 6 of filemorph.io's privacy policy).
    `get_optional_user` (`app/api/routes/auth.py`) resolves a bearer token or
    a dashboard key to the account whose tier limits apply; a key from the
    key file runs on `API_KEYS_FILE_TIER` (default: anonymous), and

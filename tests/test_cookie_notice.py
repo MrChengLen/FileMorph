@@ -7,8 +7,8 @@ resources, so there is nothing to consent to (§ 25 Abs. 2 Nr. 2 TDDDG /
 Art. 5(3) ePrivacy). These tests pin its contract: rendered on every
 base-template page but hidden until JS reveals it, dismiss button wired by
 id for cookie-notice.js, a locale-aware deep link into the privacy policy's
-cookie section, translated texts on both locales — and no consent controls,
-ever.
+cookie section where the instance has one, translated texts on both locales —
+and no consent controls, ever.
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ def test_notice_is_not_a_consent_dialog(client):
 
 
 def test_logout_clears_every_signed_in_localstorage_key():
-    """privacy.html §6 promises that the keys written while signed in go on
-    logout — including the legacy ``filemorph_api_key`` older versions stored."""
+    """filemorph.io's privacy policy (§ 6) promises that the keys written while
+    signed in go on logout — including the legacy ``filemorph_api_key`` older versions stored."""
     from pathlib import Path
 
     js = (Path(__file__).parent.parent / "app" / "static" / "js" / "auth.js").read_text(
@@ -49,12 +49,12 @@ def test_logout_clears_every_signed_in_localstorage_key():
         assert f"localStorage.removeItem({key})" in body.group(1), f"logout keeps {key}"
 
 
-def test_notice_deep_links_privacy_cookies_section(client):
+def test_notice_deep_links_privacy_cookies_section(client, operator_pages):
     assert 'href="/privacy#cookies"' in client.get("/").text
     assert 'id="cookies"' in client.get("/privacy").text
 
 
-def test_notice_localized_texts_and_links(client):
+def test_notice_localized_texts_and_links(client, operator_pages):
     de = client.get("/de/").text
     en = client.get("/en/").text
     assert "Verstanden" in de

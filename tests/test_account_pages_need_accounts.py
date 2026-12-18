@@ -82,7 +82,7 @@ def test_account_pages_404_without_accounts(client, prefix, page):
 
 
 @pytest.mark.parametrize("prefix", ["", "/de", "/en"])
-def test_no_page_links_an_account_page_without_accounts(client, prefix):
+def test_no_page_links_an_account_page_without_accounts(client, operator_pages, prefix):
     for page in _PUBLIC_PAGES:
         url = _url(prefix, page)
         r = client.get(url)

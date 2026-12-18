@@ -85,20 +85,26 @@
         <input type="text" name="website" id="cancel-website" tabindex="-1" autocomplete="off" />
       </div>
 
-      {# The one and only button of this form. Its label is fixed by § 312k
-         BGB ("jetzt kündigen") — nothing else may stand on it. #}
-      {{ ub.button(_('Cancel now'), id='cancel-submit', type='submit') }}
-
+      {# Above the button, as on the account forms: an empty status line at
+         the end of the form would leave a strip under it where no privacy
+         note follows. #}
       <p id="cancel-status" class="text-sm text-tone-err" aria-live="polite"
          data-err-422="{{ _('Please check the form: enter a valid email address, and a later end date must not be in the past.') }}{{ mail_fallback }}"
          data-err-429="{{ _('Too many attempts from your network right now. Please try again later.') }}{{ mail_fallback }}"
          data-err-503="{{ _('Online cancellation is not available right now.') }}{{ mail_fallback }}"
          data-err-500="{{ _('Your cancellation could not be sent. Please try again.') }}{{ mail_fallback }}"></p>
 
+      {# The one and only button of this form. Its label is fixed by § 312k
+         BGB ("jetzt kündigen") — nothing else may stand on it. In a block of
+         its own, so the empty status line above adds no space. #}
+      <div>{{ ub.button(_('Cancel now'), id='cancel-submit', type='submit') }}</div>
+
+      {% if operator_page_available('privacy') %}
       <p class="text-sm text-ink-faint">
         {{ _('We use these details only to carry out your cancellation. See our') }}
         <a href="{{ localized_url('/privacy', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Privacy Policy') }}</a>.
       </p>
+      {% endif %}
     </form>
   </div>
 

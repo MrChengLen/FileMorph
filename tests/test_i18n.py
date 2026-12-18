@@ -7,9 +7,8 @@ Accept-Language → operator default), the unknown-locale fallback, the
 hreflang presence on every page, the ``<html lang>`` / ``og:locale``
 propagation, and the **no-cookie** regression-guard.
 
-The app sets no cookies at all — the published privacy policy
-(``app/templates/privacy.html`` §6) commits to "no cookies on its own
-domain"; auth uses ``localStorage`` + bearer/``X-API-Key`` headers and
+The app sets no cookies at all — filemorph.io's privacy policy (§ 6)
+commits to "no cookies on its own domain"; auth uses ``localStorage`` + bearer/``X-API-Key`` headers and
 locale is in the URL path, so there is nothing a cookie would carry.
 ``test_no_cookie_set_on_any_route`` is the programmatic guard against
 accidental reintroduction of *any* ``Set-Cookie``.
@@ -174,7 +173,8 @@ def test_url_prefix_beats_query_param(client):
     ],
 )
 def test_no_cookie_set_on_any_route(client, accounts_on, url):
-    """The app commits to "no cookies on its own domain" (privacy.html §6).
+    """The app commits to "no cookies on its own domain" (filemorph.io's
+    privacy policy, § 6).
 
     Programmatic gate against *any* accidental ``Set-Cookie`` — not just the
     ``fm_lang`` locale cookie that PR-i18n-1 once wired up and PR-i18n-1b
@@ -189,10 +189,10 @@ def test_no_cookie_set_on_any_route(client, accounts_on, url):
     assert "set-cookie" not in r.headers, (
         f"FileMorph set a cookie on {url!r} — Set-Cookie was: "
         f"{r.headers.get('set-cookie')!r}. The app commits to 'no cookies' "
-        f"(privacy.html §6); auth uses localStorage + bearer headers, locale "
-        f"uses the URL path. If a strictly-necessary cookie is ever genuinely "
-        f"required, that's a deliberate decision — update privacy.html and "
-        f"this guard together."
+        f"(filemorph.io's privacy policy, § 6); auth uses localStorage + bearer "
+        f"headers, locale uses the URL path. If a strictly-necessary cookie is "
+        f"ever genuinely required, that's a deliberate decision — update the "
+        f"privacy policy and this guard together."
     )
 
 
@@ -305,9 +305,10 @@ def test_switcher_uses_aria_label_not_visible_sr_text(client):
 # ── Sub-router prefix isolation ───────────────────────────────────────────────
 
 
-def test_every_page_renders_under_de(client, accounts_on):
+def test_every_page_renders_under_de(client, accounts_on, operator_pages):
     """Smoke: every page renders 200 under /de (excluding pricing-gated which
-    404s without PRICING_PAGE_ENABLED; the account pages need ``accounts_on``).
+    404s without PRICING_PAGE_ENABLED; the account pages need ``accounts_on``,
+    the legal pages the operator's texts, ``operator_pages``).
     The /en pages: test_catalog and test_account_pages_render_with_accounts."""
     pages = [
         "/",
@@ -336,15 +337,9 @@ def test_every_page_renders_under_de(client, accounts_on):
 # rather than a silent regression to English.
 #
 # Strings chosen for stability:
-#   - ``Datenschutz``: navbar / privacy heading; would never appear in EN.
-#   - ``Nutzungsbedingungen``: terms-of-use heading; would render as
-#     "Terms" or "Terms of Use" in EN.
-#   - ``Impressum``: legal-imprint header; same word in both locales but
-#     the page also carries DE-only ``Verantwortlich`` which we pin as
-#     the second anchor for the DE branch.
-#   - ``Widerrufsrecht``: BGB §356 right-of-withdrawal language; appears
-#     on /de/privacy as part of the consumer-protection clause and is
-#     untranslatable in an EN render.
+#   - ``Datenschutzerklärung — FileMorph`` and ``Nutzungsbedingungen —
+#     FileMorph``: the page titles (<title>), only from the catalog. The
+#     text of both pages is the operator's and may hold the same words.
 #   - ``Dein Konto wurde gelöscht``: the /de/account-deleted heading
 #     (PR-D); renders as "Your account has been deleted" in EN.
 
@@ -352,15 +347,14 @@ def test_every_page_renders_under_de(client, accounts_on):
 @pytest.mark.parametrize(
     "path,de_marker",
     [
-        ("/de/privacy", "Datenschutz"),
-        ("/de/terms", "Nutzungsbedingungen"),
-        ("/de/impressum", "Verantwortlich"),
+        ("/de/privacy", "Datenschutzerklärung — FileMorph"),
+        ("/de/terms", "Nutzungsbedingungen — FileMorph"),
         ("/de/security", "Sicherheit"),
         ("/de/contact", "Nachricht senden"),
         ("/de/account-deleted", "Dein Konto wurde gelöscht"),
     ],
 )
-def test_de_page_renders_german_content(client, accounts_on, path, de_marker):
+def test_de_page_renders_german_content(client, accounts_on, operator_pages, path, de_marker):
     """A DE-marker string must appear in the rendered output. If the .po
     catalog is missing or corrupt, gettext falls back to the EN msgid and
     this assertion fails — without it the 200-status test passes silently.

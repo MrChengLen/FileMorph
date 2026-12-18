@@ -32,12 +32,12 @@
       <input type="text" name="website" id="cf-website" tabindex="-1" autocomplete="off" />
     </div>
 
-    {{ ub.button(_('Send message'), id='contact-submit', type='submit') }}
-
     {# The outcome, in the notice box: tinted ok or err by contact.js. The
        live region stays in the page so screen readers announce what appears
        inside it; the box itself shows only once there is a message. The
-       error texts are data-err-NNN, read by contact.js with getAttribute. #}
+       error texts are data-err-NNN, read by contact.js with getAttribute.
+       Above the button, as on the account forms: empty at the end of the
+       form, it would leave a strip under it where no privacy note follows. #}
     {#- 503: this server cannot send mail (no SMTP set up; docs/email-setup.md).
         Both server texts end with the operator's address when there is one. -#}
     {% set mail_fallback = (' ' ~ _('Please email us directly at') ~ ' ' ~ contact_email ~ '.') if contact_email else '' %}
@@ -50,6 +50,10 @@
            'data-err-500': _('Sorry, we could not send your message right now.') ~ mail_fallback,
          }) }}
     </div>
+
+    {# In a block of its own, so the empty live region above adds no space. #}
+    <div>{{ ub.button(_('Send message'), id='contact-submit', type='submit') }}</div>
+
     {#- When the form itself cannot deliver (429, 500, 503), one click to the
         visitor's own mail program, with the subject and message they typed
         (contact.js fills them in). Only when there is an address to write to. -#}
@@ -57,10 +61,12 @@
     {{ ub.button(_('Write an email instead'), href='mailto:' ~ contact_email, variant='secondary', size='sm', id='contact-mailto', hidden=True) }}
     {% endif %}
 
+    {% if operator_page_available('privacy') %}
     <p class="text-sm text-ink-faint">
       {{ _('How we process your data is explained in our') }}
       <a href="{{ localized_url('/privacy', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Privacy Policy') }}</a>.
     </p>
+    {% endif %}
   </form>
 
 </div>

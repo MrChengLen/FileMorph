@@ -65,6 +65,10 @@ document.addEventListener('DOMContentLoaded', function () {
     status.dataset.tone = tone;
     status.textContent = text;
     status.classList.remove('hidden');
+    // The box stands above the button. With the button at the top of the
+    // screen the browser keeps the button in place, and the box would open
+    // above it, out of sight. Scrolls only when it is out of sight.
+    status.scrollIntoView({ block: 'nearest' });
   }
 
   // The error texts sit on #contact-status as data-err-NNN. Read them with

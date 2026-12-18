@@ -19,11 +19,11 @@ if [ -z "$STAGED_FILES" ] && [ "$FAIL" = "0" ]; then
   exit 0
 fi
 
-# Allow legitimate locations (Impressum, privacy, terms, COMMERCIAL-LICENSE, gdpr-design, self-hosting).
-# locale/ catalogs are mechanically extracted from the impressum/privacy/terms templates above —
-# they cannot avoid carrying the same address/email strings. Treating them as public is consistent
-# with the source templates being public.
-ALLOW_RE='^(app/templates/(impressum|privacy|terms)\.html|COMMERCIAL-LICENSE\.md|docs/gdpr-account-deletion-design\.md|docs/api-usage-guide\.md|docs/self-hosting\.md|docs/dpa-template\.md|docs/dpa-tom-annex\.md|docs/records-of-processing-template\.md|docs/commercial-license-agreement-template\.md|docs/vendor-security-questionnaire\.md|docs/email-setup\.md|docs-internal/.*|\.githooks/.*|\.github/workflows/scope-guard\.yml|\.github/workflows/notify-ops\.yml|CHANGELOG\.md|locale/.*\.(po|pot)|\.env\.example)$'
+# Allow legitimate locations (COMMERCIAL-LICENSE, gdpr-design, self-hosting and the other documents
+# that carry the business address by design). Templates and locale/ catalogs are scanned: the legal
+# pages are no longer in the repo (each instance loads its own from OPERATOR_PAGES_DIR), so no
+# template string, and no catalog extracted from them, needs the address.
+ALLOW_RE='^(COMMERCIAL-LICENSE\.md|docs/gdpr-account-deletion-design\.md|docs/api-usage-guide\.md|docs/self-hosting\.md|docs/dpa-template\.md|docs/dpa-tom-annex\.md|docs/records-of-processing-template\.md|docs/commercial-license-agreement-template\.md|docs/vendor-security-questionnaire\.md|docs/email-setup\.md|docs-internal/.*|\.githooks/.*|\.github/workflows/scope-guard\.yml|\.github/workflows/notify-ops\.yml|CHANGELOG\.md|\.env\.example)$'
 
 # Public personal identifiers (the Impressum contact and address): allowed only
 # in the ALLOW_RE files above. Private ones come from the local list, see
