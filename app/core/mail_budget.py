@@ -5,7 +5,7 @@ Registering mails a verification link to whatever address the visitor
 types, and forgot-password mails a reset link to any registered one. The
 route limits count per IP or per account, so neither bounds one address: a
 new IP, a deleted and re-registered account, or another spelling of the
-address ("Anna@…", "anna+1@…") each starts a fresh count. Registering, a new
+address ("anna+1@…") each starts a fresh count. Registering, a new
 verification email and forgot-password therefore also share one budget per
 recipient: 10 emails in the 24 hours from the first. The confirmation of an
 account deletion is not counted: it tells the owner what they just did, so

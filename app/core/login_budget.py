@@ -18,9 +18,10 @@ password, until the 15 minutes from the first counted attempt are over.
 Someone else's attempts can therefore hold up a new sign-in for at most
 that long once they stop; signed-in sessions and API keys keep working.
 
-The key is an HMAC of the address, never the address itself, and nothing
-here is logged. Like every other limit it sits in the limiter's storage —
-in memory, so a restart starts it afresh — and is off whenever the limiter
+The key is an HMAC of the address with A–Z in lower case, as the sign-in
+looks the account up, never the address itself, and nothing here is
+logged. Like every other limit it sits in the limiter's storage — in
+memory, so a restart starts it afresh — and is off whenever the limiter
 is (``RATELIMIT_ENABLED=0``).
 """
 
@@ -44,12 +45,12 @@ _BUDGET_SPENT_DETAIL = (
 def login_attempt_key(address: str) -> str:
     """The budget's key for ``address``: an HMAC of it, never the address.
 
-    The address counts exactly as the sign-in looks it up, so each account
-    has a count of its own: another spelling, upper or lower case before the
-    ``@`` included, is another account. Guesses against it do not count here,
-    and signing in to it does not start this count afresh. The label in the
-    message keeps these digests apart from anything else signed with the same
-    secret."""
+    ``address`` comes folded as the sign-in folds it to look the account up
+    (``fold_email`` in ``app/db/email_case.py``): every spelling of one
+    account, whatever the case of A–Z, shares one count. Another
+    spelling the lookup tells apart (a ``+tag``, a dot, another domain) is
+    another account with a count of its own. The label in the message keeps
+    these digests apart from anything else signed with the same secret."""
     digest = hmac.new(
         settings.jwt_secret.encode(),
         f"{_LOGIN_BUDGET_SCOPE}:{address}".encode(),
@@ -59,7 +60,8 @@ def login_attempt_key(address: str) -> str:
 
 
 def require_login_budget(address: str) -> None:
-    """Count one sign-in attempt with ``address``; a ``429`` once it is over budget.
+    """Count one sign-in attempt with ``address`` (folded as for
+    ``login_attempt_key``); a ``429`` once it is over budget.
 
     Without ``Retry-After``: when the budget frees up depends on the first
     attempt with the address, which need not have been the caller's."""
@@ -72,7 +74,8 @@ def require_login_budget(address: str) -> None:
 
 
 def clear_login_budget(address: str) -> None:
-    """Start the count for ``address`` afresh: its owner has just proved who they are."""
+    """Start the count for ``address`` (folded as for ``login_attempt_key``)
+    afresh: its owner has just proved who they are."""
     if not limiter.enabled:
         return
     limiter.limiter.clear(_LOGIN_BUDGET, login_attempt_key(address), _LOGIN_BUDGET_SCOPE)

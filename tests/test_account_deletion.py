@@ -38,7 +38,7 @@ Paid path (slice c.2):
 11. Re-registration of the same email after a paid-path delete → 201, a
     fresh row with a new UUID, ``stripe_customer_id`` NULL, ``tier='free'``;
     the old retained row is untouched (the partial unique index
-    ``ix_users_email_active`` lets the two coexist).
+    ``ix_users_email_lower_active`` lets the two coexist).
 12. Stripe error during the cancel-first pass → ``500``; the account is
     unchanged and no confirmation email is sent.
 13. ``deletion_mode='tax_retained'`` in the structured log + audit payloads;

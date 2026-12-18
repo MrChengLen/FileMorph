@@ -31,7 +31,9 @@ from app.core.config import settings
 from app.core.metrics import increment as metric_increment
 from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
 from app.core.security import find_active_api_key
+from app.db.accounts import live_user_by_email
 from app.db.base import get_db
+from app.db.email_case import fold_email
 from app.db.models import RoleEnum, User
 
 logger = logging.getLogger(__name__)
@@ -307,13 +309,10 @@ async def register(
     request: Request, body: RegisterRequest, db: AsyncSession | None = Depends(get_db)
 ):
     db = _db_required(db)
-    # ``deleted_at IS NULL``: a tax-retained (paid-path-deleted) row keeps
-    # its email for the 10-year HGB §257 / AO §147 record, but it must not
-    # block re-registration — the partial unique index ``ix_users_email_active``
-    # lets the new live row coexist with it.
-    existing = await db.execute(
-        select(User).where(User.email == body.email, User.deleted_at.is_(None))
-    )
+    # The address in any case. A tax-retained (paid-path-deleted) row keeps
+    # its email for the 10-year HGB §257 / AO §147 record, but it does not
+    # block re-registration: the lookup and the unique index skip it alike.
+    existing = await db.execute(live_user_by_email(body.email))
     existing_user = existing.scalar_one_or_none()
     if existing_user:
         # NEU-B.3: record the duplicate-email attempt against the account
@@ -374,18 +373,14 @@ async def register(
 async def login(request: Request, body: LoginRequest, db: AsyncSession | None = Depends(get_db)):
     db = _db_required(db)
     # Before the lookup and the password check, for an address with an
-    # account or without one alike (app/core/login_budget.py).
-    require_login_budget(body.email)
-    # ``is_active`` already excludes a tax-retained row; the explicit
-    # ``deleted_at IS NULL`` is belt-and-suspenders (and the right
-    # predicate if the ``is_active`` filter is ever dropped) — and it
-    # keeps ``scalar_one_or_none`` single-valued if a re-registered row
-    # shares the email with a deleted-but-retained one.
-    result = await db.execute(
-        select(User).where(
-            User.email == body.email, User.is_active.is_(True), User.deleted_at.is_(None)
-        )
-    )
+    # account or without one alike (app/core/login_budget.py). Counted as
+    # the lookup folds the address, so every spelling it takes for one
+    # account counts toward one budget.
+    address = fold_email(body.email)
+    require_login_budget(address)
+    # The account in any case; a deactivated one is turned away like an
+    # unknown address.
+    result = await db.execute(live_user_by_email(address).where(User.is_active.is_(True)))
     user = result.scalar_one_or_none()
     # Without an account, check against a dummy hash: the same bcrypt work
     # as a wrong password.
@@ -408,7 +403,7 @@ async def login(request: Request, body: LoginRequest, db: AsyncSession | None = 
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password."
         )
-    clear_login_budget(body.email)
+    clear_login_budget(address)
     # NEU-B.3: successful authentication, with user identity. The
     # session-token issuance below is contingent on this audit row
     # under audit_fail_closed=True (Compliance edition).
@@ -582,19 +577,9 @@ async def forgot_password(
         logger.warning("forgot_password: DB not configured, returning generic 200")
         return _ENUMERATION_SAFE_RESPONSE
 
-    # The exact address, in any case — ``ilike`` would read ``%`` and ``_``
-    # in it as wildcards. ``deleted_at IS NULL`` skips a tax-retained row.
-    # If case variants of the address belong to separate accounts, the
-    # spelling entered wins; otherwise only a single match counts.
-    result = await db.execute(
-        select(User).where(
-            func.lower(User.email) == func.lower(body.email), User.deleted_at.is_(None)
-        )
-    )
-    matches = result.scalars().all()
-    user = next((u for u in matches if u.email == body.email), None)
-    if user is None and len(matches) == 1:
-        user = matches[0]
+    # The address in any case; the mail goes to the spelling stored.
+    result = await db.execute(live_user_by_email(body.email))
+    user = result.scalar_one_or_none()
     # Ends the read transaction so the pooled connection goes back before the
     # mail is sent. ``expire_on_commit=False`` keeps ``user``.
     await db.commit()
@@ -608,10 +593,7 @@ async def forgot_password(
     )
     if user is None or not user.is_active:
         email_domain = body.email.split("@", 1)[-1] if "@" in body.email else "invalid"
-        reason = (
-            "ambiguous case variants" if len(matches) > 1 and user is None else "no active user"
-        )
-        logger.info("forgot_password: %s (domain=%s, no email sent)", reason, email_domain)
+        logger.info("forgot_password: no active user (domain=%s, no email sent)", email_domain)
         return _ENUMERATION_SAFE_RESPONSE
     if not spend_mail_budget(user.email):
         # The address has had its emails for the day: the same answer, no mail.
@@ -664,7 +646,7 @@ async def reset_password(
     await db.commit()
     # Whoever holds the reset link reads the account's mail: the new
     # password signs in at once, even after a run of failed sign-ins.
-    clear_login_budget(user.email)
+    clear_login_budget(fold_email(user.email))
     logger.info("reset_password: password updated user=%s", user.id)
     # NEU-B.3: ISO/IEC 27001:2022 A.5.17 — credential changes are audit-relevant.
     # Order is "commit then audit" because the audit log uses its own

@@ -24,9 +24,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.sql import func, text
+from sqlalchemy.sql import func, literal_column, text
 
 from app.db.base import Base
+from app.db.email_case import email_key
 
 
 # ---------------------------------------------------------------------------
@@ -61,11 +62,13 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    # Uniqueness is enforced by the partial index ``ix_users_email_active``
-    # (see __table_args__) — an email is unique only among rows with
-    # ``deleted_at IS NULL``. A column-level ``unique=True`` would make the
-    # constraint unconditional and block re-registration after a paid-path
-    # ("tax-retained") delete.
+    # Stored as typed. Uniqueness is enforced by the partial index
+    # ``ix_users_email_lower_active`` (see __table_args__): an address is
+    # unique, whatever the case of its letters A–Z (``app/db/email_case.py``),
+    # only among rows with ``deleted_at IS NULL``.
+    # A column-level ``unique=True`` would make the constraint unconditional
+    # and block re-registration after a paid-path ("tax-retained") delete.
+    # Look an account up with ``app/db/accounts.py``.
     email: Mapped[str] = mapped_column(String, nullable=False)
     password_hash: Mapped[str] = mapped_column(String, nullable=False)
     tier: Mapped[TierEnum] = mapped_column(
@@ -129,14 +132,15 @@ class User(Base):
 
     __table_args__ = (
         Index("ix_users_email", "email"),
-        # Partial unique index: an email is unique only among *live* rows.
-        # A tax-retained (paid-path-deleted) row keeps its email for the
-        # 10-year HGB §257 / AO §147 record but no longer occupies the
-        # uniqueness slot, so the same person can re-register. Replaces the
-        # old unconditional UNIQUE on users.email (dropped in migration 010).
+        # Partial unique index: an address is unique, whatever the case of its
+        # letters A–Z, only among *live* rows. A tax-retained (paid-path-deleted)
+        # row keeps its email for the 10-year HGB §257 / AO §147 record but no
+        # longer occupies the uniqueness slot, so the same person can
+        # re-register. Migration 016 replaced the case-sensitive
+        # ``ix_users_email_active``.
         Index(
-            "ix_users_email_active",
-            "email",
+            "ix_users_email_lower_active",
+            email_key(literal_column("email")),
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
             sqlite_where=text("deleted_at IS NULL"),

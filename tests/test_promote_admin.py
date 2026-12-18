@@ -79,3 +79,17 @@ def test_the_live_account_is_promoted_beside_a_deleted_one(
         gone.id: RoleEnum.user,
         live.id: RoleEnum.admin,
     }
+
+
+def test_the_account_is_found_in_any_case(capsys: pytest.CaptureFixture[str]) -> None:
+    """The address in another case names the same account, and the output
+    names it as registered; a deleted one beside it stays as it is."""
+    gone = asyncio.run(insert_deleted_user("Back.Again@example.com"))
+    live = asyncio.run(_insert_live_user("Back.Again@example.com"))
+
+    assert asyncio.run(promote_admin._promote("back.again@EXAMPLE.com")) == 0
+    assert "Promoted Back.Again@example.com: user → admin" in capsys.readouterr().out
+    assert asyncio.run(_roles("Back.Again@example.com")) == {
+        gone.id: RoleEnum.user,
+        live.id: RoleEnum.admin,
+    }
