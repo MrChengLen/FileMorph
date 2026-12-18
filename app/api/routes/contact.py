@@ -52,6 +52,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Contact"])
 
+# Subject of the operator mail: the prefix, then the visitor's subject.
+_SUBJECT_PREFIX = "[FileMorph Kontakt]"
+_DEFAULT_SUBJECT = "Nachricht über das Kontaktformular"
+_NO_NAME = "(kein Name angegeben)"
+
 
 class ContactRequest(BaseModel):
     name: str = Field("", max_length=120)
@@ -90,10 +95,13 @@ async def submit_contact(request: Request, body: ContactRequest):
         payload={"locale": locale},
     )
 
-    subject_line = (
-        f"[FileMorph Kontakt] {body.subject.strip() or 'Nachricht über das Kontaktformular'}"
-    )
-    name_line = body.name.strip() or "(kein Name angegeben)"
+    # The subject goes into a mail header, which must stay on one line:
+    # EmailMessage refuses a value with any break str.splitlines() knows
+    # (U+2028 and NEL included), and the message would not go out.
+    # split() also drops the whitespace at both ends.
+    subject = " ".join(body.subject.split()) or _DEFAULT_SUBJECT
+    subject_line = f"{_SUBJECT_PREFIX} {subject}"
+    name_line = body.name.strip() or _NO_NAME
     text = (
         f"Name: {name_line}\nE-Mail: {body.email}\nSprache: {locale}\n---\n{body.message.strip()}\n"
     )

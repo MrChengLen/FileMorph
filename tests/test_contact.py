@@ -259,3 +259,63 @@ def test_contact_post_email_failure_returns_502(client, monkeypatch, smtp_on):
     # No SMTP detail leaks into the response.
     assert "boom" not in r.text.lower()
     assert "smtp" not in r.text.lower()
+
+
+@pytest.fixture
+def smtp_faked(monkeypatch, smtp_on):
+    """SMTP faked at the transport, so the real send_email builds the
+    message. Returns the fake; the message is its first argument."""
+    monkeypatch.setattr(email_mod.settings, "smtp_from_email", "no-reply@example.org")
+    smtp_send = AsyncMock()
+    monkeypatch.setattr(email_mod.aiosmtplib, "send", smtp_send)
+    monkeypatch.setattr("app.api.routes.contact.audit_record", AsyncMock())
+    return smtp_send
+
+
+# Every line break str.splitlines() knows: EmailMessage refuses a header value
+# that holds one of them.
+_LINE_BREAKS = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("line_break", _LINE_BREAKS)
+def test_contact_post_sends_a_subject_with_a_line_break_on_one_line(client, smtp_faked, line_break):
+    """A line break inside the subject made EmailMessage refuse the Subject
+    header: a 500 before anything was sent, and the message was lost.
+    Browsers drop CR and LF from a text field, but not pasted U+2028, NEL, VT
+    or FF, and the API takes anything."""
+    r = client.post(
+        "/api/v1/contact",
+        json={
+            "email": "erika@example.com",
+            "subject": f"Frage zur{line_break}Rechnung",
+            "message": "x" * 25,
+        },
+    )
+    assert r.status_code == 200
+    smtp_faked.assert_awaited_once()
+    assert smtp_faked.call_args.args[0]["Subject"] == "[FileMorph Kontakt] Frage zur Rechnung"
+
+
+def test_contact_post_blank_subject_gets_the_default_subject(client, smtp_faked):
+    r = client.post(
+        "/api/v1/contact",
+        json={"email": "erika@example.com", "subject": "\r\n\v ", "message": "x" * 25},
+    )
+    assert r.status_code == 200
+    assert (
+        smtp_faked.call_args.args[0]["Subject"]
+        == "[FileMorph Kontakt] Nachricht über das Kontaktformular"
+    )
+
+
+def test_contact_post_answers_502_for_an_address_no_mail_header_takes(client, smtp_faked):
+    """EmailStr accepts an RFC 2047 encoded word as the local part. In
+    Reply-To the mail library decodes it, finds a line break and refuses the
+    header: that was an unhandled 500. Now it is a failed delivery, and the
+    page offers the direct-email fallback."""
+    r = client.post(
+        "/api/v1/contact",
+        json={"email": "=?utf-8?q?x=0A?=@example.com", "subject": "Hallo", "message": "x" * 25},
+    )
+    assert r.status_code == 502
+    smtp_faked.assert_not_awaited()

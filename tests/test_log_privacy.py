@@ -179,6 +179,52 @@ async def test_failed_connect_logs_aiosmtplibs_own_text(smtp_configured, monkeyp
     assert "bob@" not in caplog.text
 
 
+@pytest.mark.parametrize("field", ["to", "reply_to"])
+async def test_refused_header_is_a_send_error_without_the_address(
+    field, smtp_configured, monkeypatch, caplog
+):
+    """EmailStr accepts an RFC 2047 encoded word as the local part. The
+    mail library decodes it in an address header, finds a line break and
+    refuses the value: a ValueError no caller handled. It is now the
+    EmailSendError of a failed delivery, logged without the address."""
+    smtp_send = AsyncMock()
+    monkeypatch.setattr(email_mod.aiosmtplib, "send", smtp_send)
+    addresses = {"to": "ops@example.com", "reply_to": None}
+    addresses[field] = "=?utf-8?q?victim=0A?=@example.com"
+
+    with caplog.at_level(logging.INFO), pytest.raises(email_mod.EmailSendError) as excinfo:
+        await email_mod.send_email(subject="s", html="x", text="x", **addresses)
+
+    assert excinfo.value.__cause__ is None
+    assert excinfo.value.__suppress_context__ is True
+    smtp_send.assert_not_awaited()
+    assert "victim" not in caplog.text
+    assert "error=ValueError detail=header refused" in caplog.text
+
+
+async def test_header_the_mail_library_fails_on_is_a_send_error(
+    smtp_configured, monkeypatch, caplog
+):
+    """On a malformed encoded word in an address EmailStr accepts, Python
+    3.11 and 3.12 raise IndexError or AttributeError instead of ValueError.
+    The CI runs a later Python, so the library's failure is faked here."""
+
+    class _FailingMessage(email_mod.EmailMessage):
+        def __setitem__(self, name, val):
+            raise IndexError("list index out of range")
+
+    smtp_send = AsyncMock()
+    monkeypatch.setattr(email_mod.aiosmtplib, "send", smtp_send)
+    monkeypatch.setattr(email_mod, "EmailMessage", _FailingMessage)
+
+    with caplog.at_level(logging.INFO), pytest.raises(email_mod.EmailSendError) as excinfo:
+        await email_mod.send_email(to="ops@example.com", subject="s", html="x", text="x")
+
+    assert excinfo.value.__suppress_context__ is True
+    smtp_send.assert_not_awaited()
+    assert "error=IndexError detail=header refused" in caplog.text
+
+
 async def test_unconfigured_send_logs_no_subject(monkeypatch, caplog):
     monkeypatch.setattr(settings, "smtp_host", "")
 
