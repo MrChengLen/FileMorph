@@ -605,9 +605,9 @@ Public contact form, linked from the German Impressum as the second, fast-direct
 
 **Authentication**: Not required · **Rate limit**: 5 / hour per IP, 20 / hour per IPv6 /48
 
-**Request body** (JSON): `email` (required), `message` (required, 20–5000 chars), `name` (optional, ≤120), `subject` (optional, ≤160). Anti-spam: a hidden honeypot field plus the rate limit — automated-looking submissions receive a normal `200` and are silently dropped.
+**Request body** (JSON): `email` (required), `message` (required, 20–5000 chars), `name` (optional, ≤120), `subject` (optional, ≤160; sent on one line — line breaks and runs of whitespace become a single space). Anti-spam: a hidden honeypot field plus the rate limit — automated-looking submissions receive a normal `200` and are silently dropped.
 
-**Responses**: `200 {"detail": "Message sent."}` on success; `422` on validation errors; `429` when rate-limited; `502` if delivery fails (the UI then offers the direct `mailto:` fallback).
+**Responses**: `200 {"detail": "Message sent."}` on success; `422` on validation errors; `429` when rate-limited; `502` if the mail cannot be sent; `503` if this server has no mail set up (both times the UI offers the direct `mailto:` fallback).
 
 ---
 

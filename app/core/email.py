@@ -13,10 +13,11 @@ Design notes
 * ``reply_to`` defaults to :attr:`Settings.smtp_reply_to`; a caller may
   override it per-message (the public ``/contact`` form and the operator
   mail of the cancellation form set it to the submitter's address so the
-  operator can hit "Reply"). A user-supplied override is safe:
-  ``EmailMessage`` rejects ``\r``/``\n`` in header values and both callers
-  that pass one validate it as an ``EmailStr`` first — header-injection is
-  double-covered.
+  operator can hit "Reply"). ``EmailMessage`` refuses a header value with a
+  line break, and an address whose RFC 2047 encoded word decodes to CR or
+  LF; ``EmailStr`` lets such a local part through. A header the mail
+  library refuses or fails on is an :class:`EmailSendError`, like a failed
+  delivery.
 * Errors surface as :class:`EmailSendError` with no SMTP details so the
   caller can return a generic response without leaking infrastructure
   hints.
@@ -129,10 +130,10 @@ def smtp_configured() -> bool:
 
 
 class EmailSendError(RuntimeError):
-    """Raised when SMTP delivery fails. The original SMTP error is logged by
-    type and SMTP code only and never chained onto this exception — its text
-    can quote the recipient address, which must reach neither an HTTP
-    response nor a log line."""
+    """Raised when a mail cannot be built or SMTP delivery fails. The
+    original error is logged by type (and SMTP code) only and never chained
+    onto this exception — its text can quote the recipient address, which
+    must reach neither an HTTP response nor a log line."""
 
 
 async def send_email(
@@ -159,18 +160,26 @@ async def send_email(
         raise EmailSendError("SMTP_FROM_EMAIL / SMTP_USERNAME is not configured.")
 
     msg = EmailMessage()
-    msg["From"] = (
-        f"{settings.smtp_from_name} <{from_email}>" if settings.smtp_from_name else from_email
-    )
-    msg["To"] = to
-    msg["Subject"] = subject
     effective_reply_to = reply_to or settings.smtp_reply_to
-    if effective_reply_to:
-        # Header-injection safety: EmailMessage rejects \r/\n in header
-        # values, and both callers passing a user-supplied reply_to (the
-        # /contact form, the cancellation operator mail) validate it as an
-        # EmailStr first.
-        msg["Reply-To"] = effective_reply_to
+    try:
+        msg["From"] = (
+            f"{settings.smtp_from_name} <{from_email}>" if settings.smtp_from_name else from_email
+        )
+        msg["To"] = to
+        msg["Subject"] = subject
+        if effective_reply_to:
+            msg["Reply-To"] = effective_reply_to
+    except Exception as exc:
+        # EmailMessage refuses a header value with a line break, and an address
+        # whose RFC 2047 encoded word decodes to CR or LF (EmailStr accepts that
+        # local part); Python 3.11 and 3.12 can also raise IndexError or
+        # AttributeError on a malformed one. Callers handle EmailSendError only.
+        logger.error(
+            "send_email failed to_domain=%s error=%s detail=header refused",
+            to_domain,
+            type(exc).__name__,
+        )
+        raise EmailSendError("Failed to build email.") from None
     msg.set_content(text)
     msg.add_alternative(html, subtype="html")
 

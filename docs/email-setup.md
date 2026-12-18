@@ -207,7 +207,9 @@ arrives, check:
    code — the codes, for refused recipients — or, for a connection
    problem, aiosmtplib's text naming host and port; the server's reply
    text is left out because it can quote the recipient, so the provider's
-   delivery log has the full reason. The HTTP response stays generic).
+   delivery log has the full reason. `detail=header refused` means the
+   mail library would not take an address or the subject, so no
+   connection was made. The HTTP response stays generic).
    If none of the three shows but `mail budget: the address has had its
    emails for today (domain=…), none sent` (INFO) does, the address has had
    its 10 account emails in 24 hours: test with another address, or restart
