@@ -105,7 +105,8 @@ the test counts and the slowest tests.
 
 `secret-scan` runs the gitleaks secret scanner; `scope-check` rejects
 operations files and internal documents, which do not belong in this public
-repository; `smoke-test (base)` and `smoke-test (office)`
+repository, and file names with a line break, another control character or a
+backslash; `smoke-test (base)` and `smoke-test (office)`
 ([`docker-pr.yml`](.github/workflows/docker-pr.yml)) build both Docker images
 without pushing them and smoke-test each one. `lockfile-drift`
 (`requirements.lock` must match `requirements.txt` — see

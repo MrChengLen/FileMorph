@@ -36,13 +36,15 @@ Pinned here:
   step of the check that fails;
 - without a list the hooks skip that one check with a notice, while every
   other check still blocks: no silent fail-open;
-- the check leaves no temporary files behind (they hold a copy of the list);
+- the check leaves no temporary files behind (they hold a copy of the list),
+  and a trace (``sh -x``) shows no entry of the list;
 - linked worktrees use the main checkout's list.
 
 The behaviour tests run the real hooks with ``sh`` in throwaway repositories
-with the stand-in address below, so the Linux CI runner, which never has the
-list, exercises them on every run. Assertion messages never show compared
-values: the CI log of a public repo is public too.
+(``tests/support/hook_repo.py``) with the stand-in address below, so the Linux
+CI runner, which never has the list, exercises them on every run. Assertion
+messages never show compared values: the CI log of a public repo is public
+too.
 """
 
 from __future__ import annotations
@@ -57,12 +59,11 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parent.parent
-HOOKS = {name: REPO / ".githooks" / name for name in ("pre-commit", "pre-push")}
+from tests.support.hook_repo import HOOKS, LIST_NAME, REPO, HookRepo, require
+
 SHARED_CHECK = REPO / ".githooks" / "private-identifiers.sh"
 WORKFLOW = REPO / ".github" / "workflows" / "scope-guard.yml"
 GUARD_FILES = (*HOOKS.values(), SHARED_CHECK, WORKFLOW)
-LIST_NAME = "scope-guard-private-patterns"
 PUBLIC_MAIL_DOMAIN = "filemorph.io"
 BLOCKED = "a private identifier from the local list"
 
@@ -102,23 +103,6 @@ def _public_sample() -> str:
     patterns = _assignment(HOOKS["pre-commit"].read_text(encoding="utf-8"), "PATTERNS")
     return next(
         part for part in patterns.strip("'").split("|") if re.fullmatch(r"[A-Za-z0-9 ]+", part)
-    )
-
-
-def _require(*tools: str) -> None:
-    missing = [tool for tool in tools if shutil.which(tool) is None]
-    if missing:
-        if os.environ.get("GITHUB_ACTIONS"):
-            pytest.fail(f"missing {', '.join(missing)}, which GitHub's runners have")
-        pytest.skip(f"needs {', '.join(missing)}")
-
-
-def _completed(done: subprocess.CompletedProcess[bytes]) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(
-        done.args,
-        done.returncode,
-        done.stdout.decode("utf-8", "replace"),
-        done.stderr.decode("utf-8", "replace"),
     )
 
 
@@ -191,143 +175,10 @@ def test_the_shared_check_matches_byte_wise_with_one_way_of_calling_grep() -> No
 # ── The hooks at work ────────────────────────────────────────────────────────
 
 
-class _Repo:
-    """A throwaway repository to run a hook in, isolated from the user's git config."""
-
-    def __init__(self, root: Path, sh: str, env: dict[str, str]) -> None:
-        self.root = root
-        self.sh = sh
-        self.env = env
-        self.head = ""
-        self.pushed = ""  # what the remote has; pre-push checks the commits after it
-
-    @classmethod
-    def create(cls, root: Path, sh: str) -> _Repo:
-        root.mkdir()
-        global_config = root.parent / "gitconfig"
-        global_config.write_text("", encoding="utf-8")
-        # The check copies the list into a temporary directory, so check()
-        # makes sure none stays behind.
-        tmp = root.parent / "tmp"
-        tmp.mkdir()
-        # GIT_DIR & co. would point git at another repository (git sets them for hooks).
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update(
-            GIT_CONFIG_GLOBAL=str(global_config),
-            GIT_CONFIG_NOSYSTEM="1",
-            PRECOMMIT_SKIP_RUFF="1",
-            TMPDIR=str(tmp),
-        )
-        repo = cls(root, sh, env)
-        repo.git("init", "-q")
-        repo.pushed = repo.settle()
-        return repo
-
-    def worktree(self, name: str) -> _Repo:
-        """A linked worktree of this repository, on a new branch."""
-        root = self.root.parent / name
-        self.git("worktree", "add", "-q", "-b", name, str(root))
-        linked = _Repo(root, self.sh, self.env)
-        linked.head = linked.pushed = linked.git("rev-parse", "HEAD")
-        return linked
-
-    def git(self, *args: str) -> str:
-        return subprocess.run(
-            [
-                "git",
-                "-c",
-                "core.longpaths=true",
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "-c",
-                "commit.gpgsign=false",
-                *args,
-            ],
-            cwd=self.root,
-            env=self.env,
-            capture_output=True,
-            check=True,
-            encoding="utf-8",
-        ).stdout.strip()
-
-    def list_path(self) -> Path:
-        return self.root / ".git" / "info" / LIST_NAME
-
-    def write_list(self, data: str | bytes) -> None:
-        """Write the private-identifier list; bytes keep line endings and encoding as given."""
-        self.list_path().parent.mkdir(exist_ok=True)
-        self.list_path().write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
-
-    def write(self, rel: str, content: str | bytes) -> None:
-        """Write ``rel`` and stage it."""
-        path = self.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
-        self.git("add", "--", rel)
-
-    def commit(self, message: str, email: str = "test@example.com") -> str:
-        """Commit whatever is staged, hooks skipped, as author and committer ``email``."""
-        self.git(
-            "-c",
-            f"user.email={email}",
-            "commit",
-            "-q",
-            "--no-verify",
-            "--allow-empty",
-            "-m",
-            message,
-        )
-        self.head = self.git("rev-parse", "HEAD")
-        return self.head
-
-    def settle(self) -> str:
-        """Commit whatever is staged, so the next change stands alone."""
-        return self.commit("change")
-
-    def check(
-        self,
-        hook: str,
-        remote: str = "origin",
-        ref: str = "refs/heads/main",
-        sha: str = "",
-        remote_ref: str = "",
-    ) -> subprocess.CompletedProcess[str]:
-        """Run ``hook``: pre-commit on what is staged, pre-push on every commit
-        since the last push (what is staged is committed first), pushing ``sha``
-        (the new tip by default) from ``ref`` to ``remote_ref`` (the same name
-        by default) on ``remote``."""
-        stdin = ""
-        args: list[str] = []
-        if hook == "pre-push":
-            # git passes the remote's name (the URL when pushing to one) and its
-            # URL, and a line per pushed ref.
-            args = [remote, "https://example.invalid/repo.git"]
-            tip = self.settle()
-            stdin = f"{ref} {sha or tip} {remote_ref or ref} {self.pushed}\n"
-        # Bytes in: a text-mode pipe on Windows turns "\n" into "\r\n", and the
-        # hook's `read` would keep the "\r" in the last SHA. git sends plain LF.
-        done = subprocess.run(
-            [self.sh, HOOKS[hook].as_posix(), *args],
-            cwd=self.root,
-            env=self.env,
-            input=stdin.encode("utf-8"),
-            capture_output=True,
-        )
-        tidy = not any(Path(self.env["TMPDIR"]).iterdir())
-        assert tidy, f"{hook} left temporary files behind"
-        if hook == "pre-commit":
-            self.settle()
-        else:
-            self.pushed = self.head
-        return _completed(done)
-
-
 @pytest.fixture
-def repo(tmp_path: Path) -> _Repo:
-    _require("sh", "git")
-    return _Repo.create(tmp_path / "repo", shutil.which("sh") or "sh")
+def repo(tmp_path: Path) -> HookRepo:
+    require("sh", "git")
+    return HookRepo.create(tmp_path / "repo", shutil.which("sh") or "sh")
 
 
 def _blocked(done: subprocess.CompletedProcess[str]) -> bool:
@@ -343,7 +194,7 @@ def _blocked(done: subprocess.CompletedProcess[str]) -> bool:
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_a_listed_identifier_is_blocked_without_echoing_it(repo: _Repo, hook: str) -> None:
+def test_a_listed_identifier_is_blocked_without_echoing_it(repo: HookRepo, hook: str) -> None:
     repo.write_list(f"# private identifiers\n\n{OTHER_PATTERN}\n{PRIVATE_PATTERN}\n")
     repo.write("app/notes.py", CLEAN)
     clean = repo.check(hook)
@@ -384,7 +235,7 @@ _PLACES: dict[str, tuple[str, str | bytes]] = {
 
 @pytest.mark.parametrize("place", list(_PLACES))
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_every_place_and_spelling_counts(repo: _Repo, hook: str, place: str) -> None:
+def test_every_place_and_spelling_counts(repo: HookRepo, hook: str, place: str) -> None:
     repo.write_list(PRIVATE_PATTERN + "\n")
     repo.write(*_PLACES[place])
     done = repo.check(hook)
@@ -392,8 +243,9 @@ def test_every_place_and_spelling_counts(repo: _Repo, hook: str, place: str) -> 
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_a_renamed_file_counts(repo: _Repo, hook: str) -> None:
-    """The per-file checks look only at added, copied and modified files."""
+def test_a_renamed_file_counts(repo: HookRepo, hook: str) -> None:
+    """git lists a moved file as a rename, which a list of added, copied and
+    modified files leaves out."""
     repo.write_list(PRIVATE_PATTERN + "\n")
     lines = "".join(f"line {n}\n" for n in range(20))
     repo.write("docs/notes.md", lines)
@@ -405,7 +257,18 @@ def test_a_renamed_file_counts(repo: _Repo, hook: str) -> None:
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_a_listed_non_ascii_file_name_counts(repo: _Repo, hook: str) -> None:
+def test_a_trace_shows_no_entry_of_the_list(repo: HookRepo, hook: str) -> None:
+    """A trace prints every command with its values, the list's entries among
+    them, unless the check turns it off."""
+    repo.write_list(PRIVATE_PATTERN + "\n")
+    repo.sh_args = ("-x",)
+    repo.write("app/notes.py", f'CONTACT = "{PRIVATE_ADDRESS}"\n')
+    done = repo.check(hook)
+    assert _blocked(done), done.stderr
+
+
+@pytest.mark.parametrize("hook", list(HOOKS))
+def test_a_listed_non_ascii_file_name_counts(repo: HookRepo, hook: str) -> None:
     """git spells such a name in quoted octal unless told not to, and that
     spelling never matches. An empty file shows up by its name alone."""
     repo.write_list("müller-privat\n")
@@ -416,7 +279,7 @@ def test_a_listed_non_ascii_file_name_counts(repo: _Repo, hook: str) -> None:
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_an_entry_for_a_literal_backslash_matches(repo: _Repo, hook: str) -> None:
+def test_an_entry_for_a_literal_backslash_matches(repo: HookRepo, hook: str) -> None:
     """Each line is matched as it is too, not only without backslashes."""
     repo.write_list(f"C:{BACKSLASH * 2}Users{BACKSLASH * 2}jane\n")
     repo.write("app/paths.py", f"HOME = r'C:{BACKSLASH}Users{BACKSLASH}jane'\n")
@@ -427,7 +290,7 @@ def test_an_entry_for_a_literal_backslash_matches(repo: _Repo, hook: str) -> Non
 
 @pytest.mark.parametrize("plus", [f"{BACKSLASH}+", "[+]"], ids=["backslash", "brackets"])
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_an_escaped_plus_matches(repo: _Repo, hook: str, plus: str) -> None:
+def test_an_escaped_plus_matches(repo: HookRepo, hook: str, plus: str) -> None:
     """The rule against a bare '+' leaves an escaped one, one in brackets and
     a quantifier after ']' alone."""
     repo.write_list(f"jane{plus}news[0-9]+@plus-mail{BACKSLASH}.example\n")
@@ -436,13 +299,13 @@ def test_an_escaped_plus_matches(repo: _Repo, hook: str, plus: str) -> None:
     assert _blocked(done), done.stderr
 
 
-def _added_then_removed(repo: _Repo) -> None:
+def _added_then_removed(repo: HookRepo) -> None:
     repo.write("app/notes.py", f"# {PRIVATE_ADDRESS}\n")
     repo.settle()
     repo.write("app/notes.py", CLEAN)
 
 
-def _removed_again_on_a_merged_side_branch(repo: _Repo) -> None:
+def _removed_again_on_a_merged_side_branch(repo: HookRepo) -> None:
     repo.git("checkout", "-q", "-b", "side")
     _added_then_removed(repo)
     repo.settle()
@@ -450,11 +313,11 @@ def _removed_again_on_a_merged_side_branch(repo: _Repo) -> None:
     repo.git("merge", "-q", "--no-ff", "--no-edit", "side")
 
 
-def _merge_that_adds(rel: str, content: str | bytes) -> Callable[[_Repo], object]:
+def _merge_that_adds(rel: str, content: str | bytes) -> Callable[[HookRepo], object]:
     """No commit on either branch has it: the merge commit adds it, as a
     conflict resolution can."""
 
-    def merge(repo: _Repo) -> None:
+    def merge(repo: HookRepo) -> None:
         repo.git("checkout", "-q", "-b", "side")
         repo.write("docs/side.md", CLEAN)
         repo.settle()
@@ -465,11 +328,11 @@ def _merge_that_adds(rel: str, content: str | bytes) -> Callable[[_Repo], object
     return merge
 
 
-def _an_unrelated_history(rel: str, content: str | bytes) -> Callable[[_Repo], object]:
+def _an_unrelated_history(rel: str, content: str | bytes) -> Callable[[HookRepo], object]:
     """The first push of a branch that shares no commit with origin/main: its
     first commit counts too."""
 
-    def orphan(repo: _Repo) -> None:
+    def orphan(repo: HookRepo) -> None:
         repo.git("update-ref", "refs/remotes/origin/main", repo.head)
         repo.git("checkout", "-q", "--orphan", "fresh")
         repo.write(rel, content)
@@ -478,7 +341,7 @@ def _an_unrelated_history(rel: str, content: str | bytes) -> Callable[[_Repo], o
     return orphan
 
 
-def _a_merged_signed_tag(repo: _Repo) -> None:
+def _a_merged_signed_tag(repo: HookRepo) -> None:
     """A merge of a signed tag keeps the tag's text, tagger included, in a
     header of the merge commit (mergetag), though the tag itself stays local."""
     repo.git("checkout", "-q", "-b", "side")
@@ -497,7 +360,7 @@ def _a_merged_signed_tag(repo: _Repo) -> None:
     repo.git("merge", "-q", "--no-ff", "-m", "Merge release", "v1")
 
 
-_HISTORY: dict[str, Callable[[_Repo], object]] = {
+_HISTORY: dict[str, Callable[[HookRepo], object]] = {
     # The pushed tip no longer has it, but the commit before it does.
     "added-then-removed": _added_then_removed,
     # The merge brings no change at all, but a commit on the merged branch has it.
@@ -514,7 +377,7 @@ _HISTORY: dict[str, Callable[[_Repo], object]] = {
 
 
 @pytest.mark.parametrize("case", list(_HISTORY))
-def test_pre_push_checks_every_commit_and_its_metadata(repo: _Repo, case: str) -> None:
+def test_pre_push_checks_every_commit_and_its_metadata(repo: HookRepo, case: str) -> None:
     repo.write_list(PRIVATE_PATTERN + "\n")
     _HISTORY[case](repo)
     done = repo.check("pre-push")
@@ -533,7 +396,7 @@ def test_pre_push_checks_every_commit_and_its_metadata(repo: _Repo, case: str) -
         ("i18n.logOutputEncoding=UTF-7", "commit-message"),
     ],
 )
-def test_the_users_log_settings_hide_nothing(repo: _Repo, setting: str, case: str) -> None:
+def test_the_users_log_settings_hide_nothing(repo: HookRepo, setting: str, case: str) -> None:
     """git log follows these settings, which can hide what a merge commit or a
     first commit adds, or re-encode a commit, headers included, so the hook
     pins its own and reads commits as stored."""
@@ -544,7 +407,7 @@ def test_the_users_log_settings_hide_nothing(repo: _Repo, setting: str, case: st
     assert _blocked(done), done.stderr
 
 
-def _known_to(repo: _Repo, remote: str) -> None:
+def _known_to(repo: HookRepo, remote: str) -> None:
     """A commit authored with the private address, which ``remote`` already has."""
     repo.write_list(PRIVATE_PATTERN + "\n")
     known = repo.commit("change", email=PRIVATE_ADDRESS)
@@ -552,21 +415,21 @@ def _known_to(repo: _Repo, remote: str) -> None:
     repo.write("app/notes.py", CLEAN)
 
 
-def test_pre_push_skips_commits_the_remote_already_has(repo: _Repo) -> None:
+def test_pre_push_skips_commits_the_remote_already_has(repo: HookRepo) -> None:
     """They are public there anyway: rescanning them could only block the push."""
     _known_to(repo, "origin")
     done = repo.check("pre-push")
     assert done.returncode == 0, done.stderr
 
 
-def test_a_copy_on_another_remote_is_no_reason_to_skip(repo: _Repo) -> None:
+def test_a_copy_on_another_remote_is_no_reason_to_skip(repo: HookRepo) -> None:
     """The push goes to origin, so a commit only another remote has still counts."""
     _known_to(repo, "backup")
     done = repo.check("pre-push")
     assert _blocked(done), done.stderr
 
 
-def test_a_push_by_url_skips_what_origin_already_has(repo: _Repo) -> None:
+def test_a_push_by_url_skips_what_origin_already_has(repo: HookRepo) -> None:
     """git then passes the URL instead of a remote's name. origin is the public
     repository, so what it has is public anyway."""
     _known_to(repo, "origin")
@@ -574,13 +437,13 @@ def test_a_push_by_url_skips_what_origin_already_has(repo: _Repo) -> None:
     assert done.returncode == 0, done.stderr
 
 
-def test_a_push_to_another_remote_skips_what_it_already_has(repo: _Repo) -> None:
+def test_a_push_to_another_remote_skips_what_it_already_has(repo: HookRepo) -> None:
     _known_to(repo, "backup")
     done = repo.check("pre-push", remote="backup")
     assert done.returncode == 0, done.stderr
 
 
-def test_the_remotes_old_tip_marks_what_it_already_has(repo: _Repo) -> None:
+def test_the_remotes_old_tip_marks_what_it_already_has(repo: HookRepo) -> None:
     """Also without a remote-tracking ref for it: a push by URL, or refs not
     fetched yet."""
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -590,7 +453,7 @@ def test_the_remotes_old_tip_marks_what_it_already_has(repo: _Repo) -> None:
     assert done.returncode == 0, done.stderr
 
 
-def test_an_old_tip_the_clone_lacks_is_no_reason_to_skip(repo: _Repo) -> None:
+def test_an_old_tip_the_clone_lacks_is_no_reason_to_skip(repo: HookRepo) -> None:
     """Every commit not on origin counts then. (git log cannot take the unknown
     SHA, and the file checks after the private check stop on it.)"""
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -601,7 +464,7 @@ def test_an_old_tip_the_clone_lacks_is_no_reason_to_skip(repo: _Repo) -> None:
     assert BLOCKED in done.stderr
 
 
-def test_pre_push_checks_the_first_push_of_a_new_branch(repo: _Repo) -> None:
+def test_pre_push_checks_the_first_push_of_a_new_branch(repo: HookRepo) -> None:
     """The remote has no such branch yet (an all-zero SHA): the commits since
     the branch left origin/main count."""
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -612,7 +475,7 @@ def test_pre_push_checks_the_first_push_of_a_new_branch(repo: _Repo) -> None:
     assert _blocked(done), done.stderr
 
 
-def test_replace_refs_hide_nothing(repo: _Repo) -> None:
+def test_replace_refs_hide_nothing(repo: HookRepo) -> None:
     """git replace works locally only: the push sends the original commit, so
     the hook must read that one, not its stand-in."""
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -652,7 +515,7 @@ _REFS: dict[str, tuple[str, str, list[list[str]]]] = {
 
 
 @pytest.mark.parametrize("case", list(_REFS))
-def test_pre_push_checks_ref_names_and_tags(repo: _Repo, case: str) -> None:
+def test_pre_push_checks_ref_names_and_tags(repo: HookRepo, case: str) -> None:
     """The first push of a ref whose commits are all clean."""
     ref, remote_ref, make_tags = _REFS[case]
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -671,7 +534,7 @@ def test_pre_push_checks_ref_names_and_tags(repo: _Repo, case: str) -> None:
     [("tree", True), ("blob", True), ("tree", False)],
     ids=["tag-of-a-tree", "tag-of-a-blob", "ref-to-a-tree"],
 )
-def test_a_ref_to_a_tree_or_blob_blocks(repo: _Repo, target: str, annotated: bool) -> None:
+def test_a_ref_to_a_tree_or_blob_blocks(repo: HookRepo, target: str, annotated: bool) -> None:
     """git log reads commits only, so the check cannot read what such a ref
     holds: it blocks rather than pass it unread."""
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -701,7 +564,7 @@ _SLIPS = {
 
 @pytest.mark.parametrize("slip", list(_SLIPS))
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_list_slips_still_block(repo: _Repo, hook: str, slip: str) -> None:
+def test_list_slips_still_block(repo: HookRepo, hook: str, slip: str) -> None:
     repo.write_list(_SLIPS[slip])
     repo.write("app/notes.py", CLEAN)
     clean = repo.check(hook)
@@ -736,7 +599,7 @@ _UNUSABLE = {
 
 @pytest.mark.parametrize("case", list(_UNUSABLE))
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_an_unusable_list_blocks_every_commit(repo: _Repo, hook: str, case: str) -> None:
+def test_an_unusable_list_blocks_every_commit(repo: HookRepo, hook: str, case: str) -> None:
     data, message = _UNUSABLE[case]
     repo.write_list(data)
     repo.write("app/notes.py", CLEAN)
@@ -746,7 +609,7 @@ def test_an_unusable_list_blocks_every_commit(repo: _Repo, hook: str, case: str)
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_a_list_that_cannot_be_read_blocks_every_commit(repo: _Repo, hook: str) -> None:
+def test_a_list_that_cannot_be_read_blocks_every_commit(repo: HookRepo, hook: str) -> None:
     repo.list_path().mkdir(parents=True)
     repo.write("app/notes.py", CLEAN)
     done = repo.check(hook)
@@ -776,7 +639,7 @@ exec grep "$@"
     ids=["scan", "added-lines-filter", "plus-rule"],
 )
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_a_grep_that_fails_blocks(repo: _Repo, hook: str, call: str, message: str) -> None:
+def test_a_grep_that_fails_blocks(repo: HookRepo, hook: str, call: str, message: str) -> None:
     """Only the scan's "no match" passes, a filter that fails must not drop
     the lines it never wrote, and a rule that cannot run must not wave an
     entry through."""
@@ -794,7 +657,7 @@ def test_a_grep_that_fails_blocks(repo: _Repo, hook: str, call: str, message: st
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_a_git_step_that_fails_blocks(repo: _Repo, hook: str) -> None:
+def test_a_git_step_that_fails_blocks(repo: HookRepo, hook: str) -> None:
     """git diff and git log -p stop half-way on a blob they cannot read, and
     the scan must not pass on what they wrote before."""
     repo.write_list(PRIVATE_PATTERN + "\n")
@@ -815,7 +678,7 @@ def test_a_git_step_that_fails_blocks(repo: _Repo, hook: str) -> None:
 )
 @pytest.mark.parametrize("hook", list(HOOKS))
 def test_without_a_list_only_that_check_is_skipped(
-    repo: _Repo, hook: str, list_text: str | None
+    repo: HookRepo, hook: str, list_text: str | None
 ) -> None:
     if list_text is not None:
         repo.write_list(list_text)
@@ -831,7 +694,7 @@ def test_without_a_list_only_that_check_is_skipped(
 
 
 @pytest.mark.parametrize("hook", list(HOOKS))
-def test_linked_worktrees_use_the_main_checkouts_list(repo: _Repo, hook: str) -> None:
+def test_linked_worktrees_use_the_main_checkouts_list(repo: HookRepo, hook: str) -> None:
     linked = repo.worktree("linked")
     repo.write_list(PRIVATE_PATTERN + "\n")
     linked.write("app/notes.py", f"# {PRIVATE_ADDRESS}\n")

@@ -170,12 +170,33 @@ class Finding:
     rule: Rule
 
 
+def _new_name(field: str) -> str | None:
+    """The name a ``+++`` header gives, ``None`` for a deleted file. git puts a
+    tab after a name with a space, and puts a name in quotes, with C-style
+    escapes, when it holds a control character, a double quote, a backslash
+    or (core.quotePath) a byte beyond ASCII."""
+    field = field.rstrip("\t")
+    if field.startswith('"'):
+        escaped = field[1:-1].encode("ascii").decode("unicode_escape")
+        field = escaped.encode("latin-1").decode("utf-8", "replace")
+    return field[2:] if field.startswith("b/") else None
+
+
 def _staged_added_lines() -> list[tuple[str, int, str]]:
     """Return ``(file, line_no, line)`` for every '+' line in the staged diff.
 
     Uses ``git diff --cached -U0`` for tight hunks, then walks the unified-diff
-    headers to track the current file + line number. Skips '+++' file-header
-    lines and binary-file diffs.
+    headers to track the current file + line number. A file's header runs from
+    its ``diff --git`` line to its first hunk, so an added line that starts
+    with "++" is no header; a binary-file diff has no hunk. ``--no-renames``:
+    git lists a moved file as a rename, which ``--diff-filter=AMT`` leaves out,
+    so all its lines count as added under its new name; T is a file whose type
+    changed, such as a symlink that became a regular file. The quoting, the
+    a/ and b/ prefixes and no external diff tool are set here, so the user's
+    git config cannot change the headers. Lines end at a line feed, not at
+    the form feed and other separators where ``str.splitlines()`` ends one;
+    a carriage return of its own still ends one, as text mode reads it as a
+    line feed.
     """
     # text=True alone defaults to the locale codec on Windows (cp1252), which
     # raises UnicodeDecodeError on any UTF-8 continuation byte git emits for
@@ -184,7 +205,20 @@ def _staged_added_lines() -> list[tuple[str, int, str]]:
     # commit. Pin utf-8 explicitly and replace on undecodable bytes so the
     # advisory layer keeps running rather than blowing up.
     proc = subprocess.run(
-        ["git", "diff", "--cached", "-U0", "--no-color", "--diff-filter=ACM"],
+        [
+            "git",
+            "-c",
+            "core.quotePath=true",
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "-U0",
+            "--no-color",
+            "--diff-filter=AMT",
+        ],
         capture_output=True,
         text=True,
         # Force UTF-8 with replacement: the staged diff can carry non-ASCII
@@ -203,18 +237,22 @@ def _staged_added_lines() -> list[tuple[str, int, str]]:
     out: list[tuple[str, int, str]] = []
     current_file: str | None = None
     current_line = 0
+    in_header = True
 
-    for raw in proc.stdout.splitlines():
-        if raw.startswith("+++ b/"):
-            current_file = raw[6:]
-            current_line = 0
-            continue
-        if raw.startswith("+++") or raw.startswith("---"):
+    for raw in proc.stdout.split("\n"):
+        if raw.startswith("diff --git "):
+            current_file = None
+            in_header = True
             continue
         if raw.startswith("@@"):
+            in_header = False
             # @@ -a,b +c,d @@ — capture the +c (start line on the new side)
             m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", raw)
             current_line = int(m.group(1)) if m else 0
+            continue
+        if in_header:
+            if raw.startswith("+++ "):
+                current_file = _new_name(raw[4:])
             continue
         if raw.startswith("+") and current_file is not None:
             out.append((current_file, current_line, raw[1:]))
