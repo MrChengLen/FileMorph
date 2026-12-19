@@ -18,11 +18,11 @@ historical reasoning trail.
 
 | Original gap | Status now | Code anchor |
 |---|---|---|
-| Footer claim "files in memory only" was misleading | Fixed — footer copy and `/privacy` page describe disk-temp + cleanup honestly | `app/templates/privacy.html` §2a |
+| Footer claim "files in memory only" was misleading | Fixed — footer copy and `/privacy` page describe disk-temp + cleanup honestly | <https://filemorph.io/privacy> §2a |
 | No startup sweep for stale `fm_*` temp dirs (A-8) | Closed — sweep deletes any `fm_*` dir &gt;10 minutes on app start | `app/main.py::lifespan` |
 | `tempfile.mkdtemp(prefix="filemorph_")` + original filename in temp path | Closed — UUID stems under `fm_`-prefixed dir | `app/api/routes/convert.py` |
 | `allow_origins=["*"]` with `allow_credentials=True` | Closed (PT-003) — strict allow-list, credentials only for an explicit origin list (never with `*` or `null` in it) | `app/core/config.py::cors_allow_credentials`, `app/main.py` CORS middleware |
-| No privacy policy | Closed — `/privacy` route + `app/templates/privacy.html` (last revised 2026-04-23) | `app/main.py::privacy` |
+| No privacy policy | Closed — `/privacy` route; the text is each operator's own (`OPERATOR_PAGES_DIR`), filemorph.io's at <https://filemorph.io/privacy> | `app/api/routes/pages.py::privacy` |
 | No security headers | Closed — `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy`, `Permissions-Policy`, plus HSTS over HTTPS | `app/main.py::security_headers` |
 | No DPA / sub-processor list | Templates shipped — `docs/sub-processors.md`, `docs/dpa-template.md` with its TOM annex `docs/dpa-tom-annex.md`, and `docs/records-of-processing-template.md` | repo |
 | No security disclosure surface | RFC 9116 `/.well-known/security.txt` + `/security` page + `SECURITY.md` | `app/api/routes/seo.py`, `app/templates/security.html` |
@@ -37,8 +37,8 @@ historical reasoning trail.
 | `X-Data-Classification` propagation | Closed — BSI-style taxonomy validated in middleware; echoed on responses; recorded in audit-log | `app/core/data_classification.py` |
 | Concurrency limiter (NEU-D.1) | Closed — global semaphore + per-actor tier-bound semaphore; 503 vs 429 with `Retry-After` | `app/core/concurrency.py` |
 | Cosign-signed images + GPG-signed tags | Closed — keyless OIDC sign on image push; the maintainer GPG-signs release tags locally, and `.github/workflows/release.yml` verifies the signature before it publishes a release | `.github/workflows/docker.yml`, `release.yml` |
-| Self-service data export (Art. 20), email change (Art. 16) and a dashboard showing file history or usage (C-7, recommendation 14, and §7 of the recommended policy below) | Not built: access, rectification and portability requests go to privacy@filemorph.io, as the live policy says (§5). The dashboard shows neither file history nor usage counts. The C-7 passage and the recommended policy below describe the 2026-04 design, not the running service | `app/templates/privacy.html` §5, `app/templates/dashboard.html` |
-| localStorage keys written without disclosure (ePrivacy Dir. / § 25 TDDDG — the "Cookie notice ⚠️" row in the compliance matrix below, and T-8) | Closed — `/privacy` §6 now enumerates every key the app writes (`fm_access_token`, `fm_refresh_token`, `filemorph_api_key`, `fm_cookie_notice_dismissed`) with purpose and legal basis, and an informational bar deep-links there on first visit. Deliberately **not** a consent dialog: no cookies are set, no third-party resources load, and every key is strictly necessary, so § 25 Abs. 2 Nr. 2 TDDDG exempts them — a fake Accept/Reject choice would misrepresent that. `test_notice_is_not_a_consent_dialog` pins it | `app/templates/privacy.html` §6, `app/templates/partials/cookie_notice.html`, `app/static/js/cookie-notice.js`, `tests/test_cookie_notice.py` |
+| Self-service data export (Art. 20), email change (Art. 16) and a dashboard showing file history or usage (C-7, recommendation 14, and §7 of the recommended policy below) | Not built: access, rectification and portability requests go to privacy@filemorph.io, as the live policy says (§5). The dashboard shows neither file history nor usage counts. The C-7 passage and the recommended policy below describe the 2026-04 design, not the running service | <https://filemorph.io/privacy> §5, `app/templates/dashboard.html` |
+| localStorage keys written without disclosure (ePrivacy Dir. / § 25 TDDDG — the "Cookie notice ⚠️" row in the compliance matrix below, and T-8) | Closed — `/privacy` §6 now enumerates every key the app writes (`fm_access_token`, `fm_refresh_token`, `filemorph_api_key`, `fm_cookie_notice_dismissed`) with purpose and legal basis, and an informational bar deep-links there on first visit. Deliberately **not** a consent dialog: no cookies are set, no third-party resources load, and every key is strictly necessary, so § 25 Abs. 2 Nr. 2 TDDDG exempts them — a fake Accept/Reject choice would misrepresent that. `test_notice_is_not_a_consent_dialog` pins it | <https://filemorph.io/privacy> §6, `app/templates/partials/cookie_notice.html`, `app/static/js/cookie-notice.js`, `tests/test_cookie_notice.py` |
 
 The items once listed here as in flight have since landed or
 narrowed: paid-path account deletion (slice c.2 — `users.deleted_at`,
@@ -316,7 +316,7 @@ This dual role creates complexity:
 
 ## Recommended Privacy Policy Sections
 
-> **Superseded (2026-10-19):** the published policy is `app/templates/privacy.html` (German text authoritative). The sections below are the April 2026 recommendation: the Cloudflare R2 file storage they describe was never built, and the authority responsible for filemorph.io is the Hamburg Commissioner for Data Protection and Freedom of Information (HmbBfDI), not the federal BfDI.
+> **Superseded (2026-10-19):** the published policy is <https://filemorph.io/privacy> (German text authoritative). The sections below are the April 2026 recommendation: the Cloudflare R2 file storage they describe was never built, and the authority responsible for filemorph.io is the Hamburg Commissioner for Data Protection and Freedom of Information (HmbBfDI), not the federal BfDI.
 
 The privacy policy at `https://filemorph.io/privacy` must cover the following sections. Engage a lawyer admitted in an EU member state to draft the final document.
 
@@ -357,12 +357,12 @@ The privacy policy at `https://filemorph.io/privacy` must cover the following se
 - Files are permanently deleted after the retention period expires.
 
 ### 6. Cookies and Browser Storage
-> **Superseded — see `app/templates/privacy.html` §6 for the authoritative, current text.** That section is more complete than this 2026-04-20 draft: it lists every `localStorage` key (`fm_access_token`, `fm_refresh_token`, `filemorph_api_key`, `fm_cookie_notice_dismissed`), states when each is written and cleared, and cites the § 25 Abs. 2 Nr. 2 TDDDG / Art. 5(3) ePrivacy "strictly necessary" exemption (so no consent banner — the visible bar is a purely informational notice). The "localStorage stores `filemorph_api_key` without disclosure" finding in the compliance table above is therefore **closed**: the keys are fully disclosed in the live policy. FileMorph still sets **no HTTP cookies** of its own.
+> **Superseded — see § 6 of <https://filemorph.io/privacy> for the authoritative, current text.** That section is more complete than this 2026-04-20 draft: it lists every `localStorage` key (`fm_access_token`, `fm_refresh_token`, `filemorph_api_key`, `fm_cookie_notice_dismissed`), states when each is written and cleared, and cites the § 25 Abs. 2 Nr. 2 TDDDG / Art. 5(3) ePrivacy "strictly necessary" exemption (so no consent banner — the visible bar is a purely informational notice). The "localStorage stores `filemorph_api_key` without disclosure" finding in the compliance table above is therefore **closed**: the keys are fully disclosed in the live policy. FileMorph still sets **no HTTP cookies** of its own.
 - We do not set cookies for tracking or analytics.
 - The web interface stores your API key in browser localStorage for convenience. This data never leaves your browser and is not transmitted to our servers (except as the API key in request headers when you initiate a conversion).
 
 ### 7. Your Rights (EU/EEA users)
-> **As operated (2026-10):** there is no self-service export and no self-service email change — requests go to privacy@filemorph.io. The live text is `app/templates/privacy.html` §5.
+> **As operated (2026-10):** there is no self-service export and no self-service email change — requests go to privacy@filemorph.io. The live text is § 5 of <https://filemorph.io/privacy>.
 - **Access (Art. 15):** Request a copy of your personal data by emailing privacy@filemorph.io.
 - **Rectification (Art. 16):** Ask for a correction (e.g. a new email address) by emailing privacy@filemorph.io.
 - **Erasure (Art. 17):** Delete your account in the dashboard ("Delete account" in the Danger zone) or by emailing privacy@filemorph.io. Uploaded files are never stored; financial records are retained per legal obligation.

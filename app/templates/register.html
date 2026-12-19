@@ -38,12 +38,21 @@
 
       {{ ub.button(_('Create Account'), id='reg-btn', full_width=True) }}
 
+      {# Each sentence where the operator has the page (OPERATOR_PAGES_DIR). #}
+      {% set has_terms = operator_page_available('terms') %}
+      {% set has_privacy = operator_page_available('privacy') %}
+      {% if has_terms or has_privacy %}
       <p class="text-center text-sm text-ink-faint">
+        {% if has_terms %}
         {{ _('By creating an account, you accept our') }}
         <a href="{{ localized_url('/terms', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Terms of Use') }}</a>.
+        {% endif %}
+        {% if has_privacy %}
         {{ _('How we process your data is explained in our') }}
         <a href="{{ localized_url('/privacy', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Privacy Policy') }}</a>.
+        {% endif %}
       </p>
+      {% endif %}
 
       <p class="text-center text-sm text-ink-faint">
         {{ _('Already have an account?') }}

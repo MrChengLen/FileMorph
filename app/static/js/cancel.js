@@ -137,6 +137,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function fail(text) {
     status.textContent = text;
+    // The line stands above the button. With the button at the top of the
+    // screen the browser keeps the button in place, and the line would fill
+    // above it, out of sight. Scrolls only when it is out of sight.
+    status.scrollIntoView({ block: 'nearest' });
     inFlight = false;
     submit.disabled = false;
     submit.focus();

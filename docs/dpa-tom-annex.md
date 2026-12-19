@@ -248,7 +248,7 @@ physical assets of its own.
 
 ### Data-protection management
 
-- Privacy policy maintained (`privacy.html`); sub-processor list
+- Privacy policy maintained (<https://filemorph.io/privacy>); sub-processor list
   maintained ([`sub-processors.md`](sub-processors.md)); this annex
   reviewed `[operator: cadence — e.g. annually and on any material
   change]`.

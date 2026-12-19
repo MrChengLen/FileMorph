@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% import "_components/page.html" as up %}
+{% import "_components/page_header.html" as uh %}
+{#- The imprint, privacy policy or terms of use: the heading is FileMorph's,
+    the text below it the operator's own (app/core/operator_pages.py),
+    inserted as it is. The text is plain HTML without classes, so the
+    wrapper styles its elements; docs/self-hosting.md ("Add your legal pages") lists
+    them. A nested <section> is a subsection under an <h3>, <aside> the
+    highlighted box, <footer> the closing note; an opening
+    <p><small>…</small></p> becomes the line under the heading. -#}
+{% set title = {'impressum': _('Impressum'), 'privacy': _('Privacy Policy'), 'terms': _('Terms of Use')}[page] %}
+{% block title %}{{ title }} — FileMorph{% endblock %}
+{% block content %}
+{% call up.page(max_w='prose-narrow') %}
+<div class="space-y-section-sm text-base leading-relaxed text-ink-soft">
+
+  {% if text.meta %}
+  {% call uh.page_header(title, localized_url('/', current_prefix), _('← Back')) %}<span lang="{{ text.lang }}">{{ text.meta }}</span>{% endcall %}
+  {% else %}
+  {{ uh.page_header(title, localized_url('/', current_prefix), _('← Back')) }}
+  {% endif %}
+
+  <div lang="{{ text.lang }}" class="space-y-section-sm
+    [&_section>*+*]:mt-4 [&_section_section]:pt-4 [&_section>h2+section]:pt-0 [&_section>h3+*]:mt-2 [&_section_section+p]:pt-4
+    [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-ink [&_h3]:text-h-card [&_h3]:text-ink
+    [&_ul]:ml-5 [&_ul]:list-outside [&_ul]:list-disc [&_ul]:space-y-2 [&_ol]:ml-5 [&_ol]:list-outside [&_ol]:list-decimal [&_ol]:space-y-2
+    [&_a]:text-brand-light [&_a]:underline [&_a:hover]:text-ink-strong [&_strong]:text-ink [&_code]:text-ink-muted [&_li_code]:text-ink-soft
+    [&_address]:not-italic [&_small]:text-sm [&_small]:text-ink-faint
+    [&_aside]:space-y-2 [&_aside]:rounded-r-control [&_aside]:border-l-4 [&_aside]:border-brand [&_aside]:bg-brand/5 [&_aside]:px-5 [&_aside]:py-4 [&_aside_h3]:text-ink-strong
+    [&>footer]:border-t [&>footer]:border-hairline [&>footer]:pt-6 [&>footer]:text-sm [&>footer]:text-ink-faint">
+    {{ text.body }}
+  </div>
+
+</div>
+{% endcall %}
+{% endblock %}

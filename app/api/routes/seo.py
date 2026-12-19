@@ -20,11 +20,12 @@ from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse, Response
 
 from app.compat import base_dir
-from app.core import catalog
+from app.core import catalog, operator_pages
 from app.core.config import settings
 from app.core.convert_pairs import format_label
 from app.core.i18n import SUPPORTED_LOCALES, localized_url
 from app.core.jsonld import GITHUB_URL
+from app.core.operator_pages import OperatorPage
 
 router = APIRouter()
 
@@ -124,13 +125,14 @@ async def llms_txt() -> str:
     base = settings.app_base_url.rstrip("/")
     # Where filemorph.io runs — only on the commercial surface, so a
     # self-hosted instance doesn't claim it. Same wording as
-    # partials/hosting_note.html (pinned by tests/test_public_claims.py).
-    hosting = (
-        " Server at Hetzner in Germany, connections via Cloudflare (USA) — "
-        f"[privacy policy § 4]({base}/privacy#hosting)."
-        if settings.pricing_page_enabled
-        else ""
-    )
+    # partials/hosting_note.html (pinned by tests/test_public_claims.py),
+    # the link with the privacy policy.
+    hosting = ""
+    if settings.pricing_page_enabled:
+        hosting = " Server at Hetzner in Germany, connections via Cloudflare (USA)"
+        if operator_pages.available(OperatorPage.PRIVACY):
+            hosting += f" — [privacy policy § 4]({base}/privacy#hosting)"
+        hosting += "."
     core = []
     for page in catalog.pages():
         if page.llms:

@@ -5,5 +5,6 @@
    link to § 4 of the privacy policy. It describes filemorph.io, so pages
    that every deployment serves only include it when pricing_enabled is
    set (the commercial surface, off for self-hosters). Lives in partials/
-   (not _components/) so babel extracts its strings. #}
-{{ _('Server at Hetzner in Germany, connections via Cloudflare (USA)') }} — <a href="{{ localized_url('/privacy', current_prefix) }}#hosting" class="text-brand-light underline hover:text-ink-strong">{{ _('privacy policy § 4') }}</a>
+   (not _components/) so babel extracts its strings. The link goes with the
+   privacy policy (OPERATOR_PAGES_DIR). #}
+{{ _('Server at Hetzner in Germany, connections via Cloudflare (USA)') }}{% if operator_page_available('privacy') %} — <a href="{{ localized_url('/privacy', current_prefix) }}#hosting" class="text-brand-light underline hover:text-ink-strong">{{ _('privacy policy § 4') }}</a>{% endif %}

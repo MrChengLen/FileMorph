@@ -75,8 +75,9 @@ objects are refused (their binary parts can't be certified clean).
 - **Metadata-only audit:** each redaction writes a tamper-evident audit entry with
   *operation, format, item count, tier* — never the content or any detected value.
 
-See [`privacy.html`](../app/templates/privacy.html) §2i, the Terms of Use
-redaction clause, [`dpa-tom-annex.md`](dpa-tom-annex.md) and
+An instance that offers redaction says so in its own privacy policy and terms
+of use ([legal pages](self-hosting.md#6-add-your-legal-pages)); see also
+[`dpa-tom-annex.md`](dpa-tom-annex.md) and
 [`records-of-processing-template.md`](records-of-processing-template.md) (A1b).
 
 ## Configuration (self-host)

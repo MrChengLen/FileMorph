@@ -52,7 +52,7 @@ class Rule:
 # upstream repo, the og-image generator's GitHub-target footer).
 EXEMPT_PATHS = re.compile(
     r"^(README\.md|CLAUDE\.md|COMMERCIAL-LICENSE\.md|CHANGELOG\.md|"
-    r"docs/.*\.md|tests/.*|app/templates/(impressum|privacy|terms)\.html|"
+    r"docs/.*\.md|tests/.*|"
     r"app/templates/base\.html|"  # nav/footer linking to upstream is expected
     r"scripts/scope_review\.py|\.githooks/.*)$"
 )

@@ -20,6 +20,10 @@ The JS itself is out of pytest's reach (as in the other UI tests) — these test
 server-rendered DOM contract it depends on. The statutory German labels („Verträge hier
 kündigen", „jetzt kündigen") and the dunning email's „Abrechnung verwalten" are pinned at the
 end of this file.
+
+The page exists only where plans can be booked, so the instance here has its legal pages
+(``operator_pages``), as filemorph.io does; tests/test_operator_pages.py covers the form
+without a privacy policy.
 """
 
 from __future__ import annotations
@@ -41,6 +45,8 @@ _DASHBOARD_JS = _ROOT / "app" / "static" / "js" / "dashboard.js"
 _CANCEL_TEMPLATE = _ROOT / "app" / "templates" / "cancel.html"
 
 _CANCEL_PATHS = ["/cancel", "/en/cancel", "/de/cancel"]
+
+pytestmark = pytest.mark.usefixtures("operator_pages")
 
 
 @pytest.fixture
@@ -492,6 +498,16 @@ def test_cancel_js_posts_anonymously_to_the_cancellation_endpoint():
 def test_cancel_js_writes_text_never_html():
     js = _CANCEL_JS.read_text(encoding="utf-8")
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", js)
+
+
+def test_cancel_js_scrolls_the_error_into_view():
+    """The error line stands above the button. With the button at the top of
+    the screen the browser kept the button in place and filled the line above
+    it, out of sight: a failed cancellation showed no error. fail() brings it
+    into view."""
+    js = _CANCEL_JS.read_text(encoding="utf-8")
+    body = re.search(r"function fail\([^)]*\) \{(.*?)\n  \}", js, re.S)
+    assert body and "status.scrollIntoView({ block: 'nearest' })" in body.group(1)
 
 
 def test_cancel_template_has_no_inline_event_handlers():

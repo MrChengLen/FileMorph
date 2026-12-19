@@ -26,8 +26,8 @@ repository so that:
 > documents: [`gdpr-privacy-analysis.md`](gdpr-privacy-analysis.md)
 > (data-flow analysis), [`sub-processors.md`](sub-processors.md) (the
 > recipient list), [`dpa-tom-annex.md`](dpa-tom-annex.md) (the Article 32
-> TOMs referenced throughout), `privacy.html` (the public privacy
-> notice, Art. 13/14).
+> TOMs referenced throughout) and the instance's public privacy notice
+> (Art. 13/14; [legal pages](self-hosting.md#6-add-your-legal-pages)).
 
 ---
 
@@ -187,4 +187,4 @@ repository so that:
 - [`sub-processors.md`](sub-processors.md) — the recipient / sub-processor list referenced throughout.
 - [`dpa-template.md`](dpa-template.md) + [`dpa-tom-annex.md`](dpa-tom-annex.md) — the Art. 28 DPA and the Art. 32 TOM annex.
 - [`gdpr-account-deletion-design.md`](gdpr-account-deletion-design.md) — the Art. 17 erasure flow.
-- `privacy.html` — the public privacy notice (Art. 13/14).
+- The instance's public privacy notice (Art. 13/14), served at `/privacy` from `OPERATOR_PAGES_DIR` ([legal pages](self-hosting.md#6-add-your-legal-pages)).

@@ -28,6 +28,10 @@ services:
       - "8000:8000"
     volumes:
       - ./data:/app/data
+      # Your imprint, privacy policy and terms of use, with
+      # OPERATOR_PAGES_DIR=/app/legal-pages in .env (docs/self-hosting.md,
+      # "Add your legal pages").
+      # - ./legal-pages:/app/legal-pages:ro
     env_file:
       - path: .env
         required: false

@@ -32,7 +32,8 @@ surface while another keeps the old sentence fails here.
    (and in the free variant the same for everyone).
 9. No "live today" / "coming soon": without Stripe the pricing page says
    there are no paid plans instead of announcing ones that can't be booked.
-10. Privacy policy: no "usage in your dashboard" (the dashboard has no counter).
+10. (Retired: filemorph.io's privacy policy is no longer part of the app; each
+    instance brings its own, see tests/test_operator_pages.py.)
 11. Design partners: an anonymised case study, not a logo mention.
 12. docs/gdpr-privacy-analysis.md: no self-service export or email change.
 13. The location hint under every processing button (it replaced the homepage
@@ -44,7 +45,9 @@ surface while another keeps the old sentence fails here.
 /pricing (and the homepage teaser) has two variants: "free" (no Stripe, as on
 filemorph.io) and "plans" (Stripe configured). ``every_page`` renders both;
 tests about one variant switch Stripe explicitly instead of relying on the
-environment the suite runs in.
+environment the suite runs in. It renders them with legal pages present, as
+on filemorph.io, but not the legal pages themselves: their text is the
+operator's, not the app's.
 """
 
 from __future__ import annotations
@@ -72,7 +75,6 @@ PAGES = (
     "/compress",
     "/tools",
     "/formats",
-    "/privacy",
     "/security",
     "/pdf/split",
     "/pdf/extract",
@@ -133,7 +135,7 @@ def stripe_off(monkeypatch):
 
 
 @pytest.fixture(params=["stripe_off", "stripe_on"], ids=["free", "plans"])
-def every_page(request, client, pricing_on):
+def every_page(request, client, pricing_on, operator_pages):
     request.getfixturevalue(request.param)
     return {(loc, path): _page(client, loc, path) for loc in LOCALES for path in PAGES}
 
@@ -428,14 +430,14 @@ def test_no_page_has_a_bare_eu_hosting_claim(every_page):
 @pytest.mark.parametrize("path", ["/", "/pricing"])
 @pytest.mark.parametrize("locale", LOCALES)
 def test_hosting_sentence_names_cloudflare_and_links_privacy_section_4(
-    client, pricing_on, path, locale
+    client, pricing_on, operator_pages, path, locale
 ):
     page = _page(client, locale, path)
     link = re.escape(HOSTING[locale]) + rf'<a href="/{locale}/privacy#hosting"[^>]*>'
     assert re.search(link, page), f"/{locale}{path}: hosting sentence or § 4 link missing"
 
 
-def test_redact_page_uses_the_hosting_sentence(client, pricing_on, monkeypatch):
+def test_redact_page_uses_the_hosting_sentence(client, pricing_on, operator_pages, monkeypatch):
     monkeypatch.setattr(settings, "ai_operations_enabled", True)
     for locale in LOCALES:
         page = _page(client, locale, "/redact")
@@ -443,7 +445,7 @@ def test_redact_page_uses_the_hosting_sentence(client, pricing_on, monkeypatch):
         assert not _HOSTING_CLAIM.search(page), locale
 
 
-def test_llms_txt_uses_the_hosting_sentence(client, pricing_on):
+def test_llms_txt_uses_the_hosting_sentence(client, pricing_on, operator_pages):
     body = client.get("/llms.txt").text
     assert (
         HOSTING["en"] + f"[privacy policy § 4]({settings.app_base_url.rstrip('/')}/privacy#hosting)"
@@ -465,15 +467,14 @@ def test_self_hosted_instance_does_not_claim_filemorph_io_hosting(client, monkey
     assert "Hetzner" not in body and "Cloudflare" not in body
 
 
-def test_privacy_redaction_section_names_the_cloudflare_transit(client, monkeypatch):
-    """§ 2i said the file content is "never sent to any third party" — but the
-    upload travels through Cloudflare like every request (§ 4). The server
-    passes nothing on; the sentence now says both."""
-    monkeypatch.setitem(templates.env.globals, "ai_operations_enabled", True)
-    en, de = _page(client, "en", "/privacy"), _page(client, "de", "/privacy")
-    assert "the upload and the result travel through Cloudflare" in en
-    assert "laufen Upload und Ergebnis über das Netzwerk von Cloudflare" in de
-    texts = {"privacy.html": _flat((TEMPLATES / "privacy.html").read_text(encoding="utf-8"))}
+def test_no_template_or_catalog_entry_says_uploads_reach_no_third_party():
+    """The redaction section of filemorph.io's privacy policy said the file
+    content is "never sent to any third party" — but the upload travels
+    through Cloudflare like every request (§ 4). No text of the app says it."""
+    texts = {
+        str(p.relative_to(ROOT)): _flat(p.read_text(encoding="utf-8"))
+        for p in TEMPLATES.rglob("*.html")
+    }
     texts.update(_catalog_texts())
     for where, text in texts.items():
         assert "is never sent to any third party" not in text, where
@@ -646,12 +647,7 @@ def test_pricing_says_there_are_no_paid_plans(client, pricing_on, monkeypatch):
     assert "Coming Soon" not in (ROOT / ".env.example").read_text(encoding="utf-8")
 
 
-# ── 10.–12. Privacy, design partners, GDPR analysis ──────────────────────────
-
-
-def test_privacy_policy_does_not_promise_a_usage_view(client):
-    assert "show usage in your dashboard" not in _page(client, "en", "/privacy")
-    assert "Nutzung in deinem Dashboard" not in _page(client, "de", "/privacy")
+# ── 11.–12. Design partners, GDPR analysis ───────────────────────────────────
 
 
 def test_design_partners_give_an_anonymised_case_study(client, pricing_on):
