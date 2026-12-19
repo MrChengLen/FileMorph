@@ -681,11 +681,26 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         "revoke": _("Revoke"),
         "revokeConfirm": _("Revoke this API key? This cannot be undone."),
         # cockpit.js / cockpit-metrics.js — admin tool
+        "conversions": _("Conversions"),
         "deactivateFailed": _("Could not deactivate — please try again."),
+        # Too few outcomes for a failure rate; {count} is today's number.
+        "fewOutcomesMany": _("Only {count} outcomes today — too few to compute a rate."),
+        "fewOutcomesOne": _("Only 1 outcome today — too few to compute a rate."),
+        # Under a card's number; {days} is the range chosen, 7, 30 or 90.
+        "lastDays": _("last {days} d"),
         "noConversionsYet": _("No conversions yet."),
         "noJobsToday": _("No conversion or compression jobs today yet."),
+        # Under the failure rate; {count} is the number of today's outcomes.
+        "outcomesToday": _("n={count} today"),
+        "pageViews": _("Page views"),
+        # The refused sign-ins card names its budgets: "email 3 · IP 0 · IPv6 /48 0".
+        "refusalBudgetEmail": _("email"),
+        "refusedSignIns": _("Refused sign-ins"),
+        "registrations": _("Registrations"),
         "saveFailed": _("Could not save — please try again."),
         "softDeleteConfirm": _("Soft-delete this user (sets is_active=false)?"),
+        # A card's line chart, named for screen readers.
+        "sparklineChart": _("Sparkline chart"),
         # forgot-password.js / login.js / register.js — auth flows
         "createAccount": _("Create Account"),
         "creatingAccount": _("Creating account…"),

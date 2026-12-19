@@ -366,6 +366,8 @@ class DailyMetric(Base):
     - ``compress.jpg`` — successful compression per format
     - ``registrations`` — successful new-user registrations
     - ``failures.convert`` — failed conversions (any cause)
+    - ``refused.login.ip`` — requests to a route that one of its budgets
+      refused (``refused.<route>.<budget>``, app/core/rate_limit.py)
 
     Counters are not personal data: they're aggregates, comparable to standard
     web-server access-log roll-ups, so no Privacy-Policy update or DSGVO Art. 13
