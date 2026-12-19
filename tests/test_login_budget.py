@@ -165,25 +165,40 @@ def test_a_successful_sign_in_starts_the_count_afresh(client, rate_limiter_enabl
     assert _login(2 * PER_WINDOW, user.email, _PASSWORD).status_code == 429
 
 
-def test_signing_in_to_another_spelling_leaves_the_count_alone(client, rate_limiter_enabled):
-    """Two accounts whose addresses differ only in case before the ``@``:
-    signing in to the one must not start the other's count afresh, or whoever
-    holds the one could guess at the other without end."""
-    user = asyncio.run(_insert_user(_new_address("victim")))
-    variant = asyncio.run(_insert_user(user.email.capitalize()))
+def test_every_case_of_the_address_counts_toward_one_budget(client, rate_limiter_enabled):
+    """The sign-in finds the account whatever the case of its address, so its
+    attempts count together, or each spelling would bring ten more guesses.
+    A successful sign-in in one case starts the count afresh for all."""
+    user = asyncio.run(_insert_user(_new_address("case")))
+    local, domain = user.email.split("@")
+    spellings = [user.email.upper(), f"{local.capitalize()}@{domain}", user.email]
     for n in range(PER_WINDOW - 1):
-        assert _login(n, user.email, _WRONG_PASSWORD).status_code == 401
-    assert _login(PER_WINDOW - 1, variant.email, _PASSWORD).status_code == 200
-    assert _login(PER_WINDOW, user.email, _WRONG_PASSWORD).status_code == 401
-    assert _login(PER_WINDOW + 1, user.email, _PASSWORD).status_code == 429
+        assert _login(n, spellings[n % 3], _WRONG_PASSWORD).status_code == 401
+    assert _login(PER_WINDOW - 1, local.title() + "@" + domain, _PASSWORD).status_code == 200
+
+    for n in range(PER_WINDOW, 2 * PER_WINDOW):
+        assert _login(n, spellings[n % 3], _WRONG_PASSWORD).status_code == 401
+    assert _login(2 * PER_WINDOW, user.email, _PASSWORD).status_code == 429
+
+
+def test_the_budget_folds_only_a_to_z(client, rate_limiter_enabled):
+    """The key folds the address as the lookup does: A–Z alone. ``ÄRGER-…``
+    and ``ärger-…`` are two addresses, so ``ÄRGER-…`` neither finds the
+    account nor spends its budget. Python's ``lower()`` would have spent it."""
+    user = asyncio.run(_insert_user(f"\u00e4rger-{uuid4().hex[:12]}@example.com"))
+    other = "\u00c4RGER" + user.email[len("\u00e4rger") :]
+    for n in range(PER_WINDOW):
+        assert _login(n, other, _PASSWORD).status_code == 401
+    assert _login(PER_WINDOW, user.email, _PASSWORD).status_code == 200
 
 
 def test_a_password_reset_lifts_the_block(client, rate_limiter_enabled):
     """Whoever holds the reset link reads the account's mail: the new
-    password signs in at once, without waiting out the 15 minutes."""
-    user = asyncio.run(_insert_user(_new_address("reset")))
+    password signs in at once, without waiting out the 15 minutes — also
+    when the failed attempts spelled the address in another case."""
+    user = asyncio.run(_insert_user(_new_address("reset").capitalize()))
     for n in range(PER_WINDOW):
-        assert _login(n, user.email, _WRONG_PASSWORD).status_code == 401
+        assert _login(n, user.email.upper(), _WRONG_PASSWORD).status_code == 401
     assert _login(PER_WINDOW, user.email, _PASSWORD).status_code == 429
 
     token = create_password_reset_token(str(user.id), password_hash_version(user.password_hash))
@@ -227,14 +242,13 @@ def test_the_budget_is_off_while_the_limiter_is(client):
 @pytest.mark.parametrize(
     "other",
     [
-        "Anna.Berg@example.com",
         "anna.berg+news@example.com",
         "annaberg@example.com",
         "anna.berg@example.org",
     ],
 )
-def test_every_other_spelling_is_another_address(other):
-    """Unlike the email budget, nothing is folded: the sign-in looks an
-    account up by its address exactly as stored, so another spelling, upper
-    or lower case included, is another account with a count of its own."""
+def test_every_other_address_has_a_count_of_its_own(other):
+    """Only A–Z are folded, by ``fold_email`` before the key is made (above).
+    Unlike for the email budget, a ``+tag``, a dot or another domain is
+    another account to the sign-in, with a count of its own."""
     assert login_attempt_key(other) != login_attempt_key("anna.berg@example.com")

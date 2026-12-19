@@ -8,7 +8,7 @@ account and receives the confirmation. These tests pin
 * the automatic path — exactly one live subscription of the named plan →
   ``cancel_at_period_end`` in Stripe, a confirmation with the end date, no
   operator mail;
-* every manual path (no or ambiguous account, extraordinary, specific date,
+* every manual path (no account, extraordinary, specific date,
   no / several / another subscription, Stripe error) → confirmation plus
   operator mail, nothing changed in Stripe;
 * a filled honeypot → operator mail only (suspected spam, maybe a password
@@ -445,14 +445,10 @@ def test_ordinary_cancellation_drops_the_reason(client, send_mock):
         assert "my very private reason" not in mail["html"]
 
 
-@pytest.mark.parametrize("accounts", [0, 2], ids=["unknown-address", "ambiguous-address"])
-def test_reason_is_not_echoed_to_an_address_without_one_account(client, send_mock, accounts):
-    """Free text from the form only goes back to one account's own mailbox —
+def test_reason_is_not_echoed_to_an_address_without_an_account(client, send_mock):
+    """Free text from the form only goes back to an account's own mailbox —
     otherwise anyone could send their words to any address from our mail
     domain. The Reason row stays, with a fixed text; the operator gets it."""
-    if accounts == 2:
-        asyncio.run(_insert_user(email=CUSTOMER))
-        asyncio.run(_insert_user(email=CUSTOMER.upper(), stripe_customer_id="cus_other"))
     spam = "Cheap pills at http://spam.example"
     _assert_received_ok(_post(client, _form(kind="extraordinary", reason=spam)))
 
@@ -580,16 +576,6 @@ def test_soft_deleted_account_is_not_matched(client, stripe_api):
     stripe_api.list.assert_not_called()
     assert _events("billing.cancellation.received")[0].actor_user_id is None
     assert _payload("billing.cancellation.manual_review") == {"reason": "no_account"}
-
-
-def test_two_accounts_differing_in_case_are_ambiguous(client, send_mock, stripe_api):
-    asyncio.run(_insert_user(email="dup@example.com"))
-    asyncio.run(_insert_user(email="DUP@example.com", stripe_customer_id="cus_other"))
-    res = _post(client, _form(email="dup@example.com"))
-    _assert_received_ok(res)
-    stripe_api.list.assert_not_called()
-    assert _payload("billing.cancellation.manual_review") == {"reason": "ambiguous_account"}
-    assert "Konto: mehrdeutig" in _operator_mails(send_mock)[0]["text"]
 
 
 def test_contract_mismatch_is_manual(client, send_mock, stripe_api):

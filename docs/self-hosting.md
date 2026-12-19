@@ -1259,10 +1259,11 @@ to `/cockpit`:
 docker compose exec filemorph python scripts/promote_admin.py you@example.com
 ```
 
-It looks the user up by email and sets `role=admin`; running it again
-on an already-promoted address is a no-op. A deleted account kept for
-the tax records is never promoted; if the address was registered
-again, the new account is. This is also the recovery path if the last
+It looks the user up by email, whatever the case of the letters A–Z,
+and sets `role=admin`; its output names the address as registered.
+Running it again on an already-promoted address is a no-op. A deleted
+account kept for the tax records is never promoted; if the address was
+registered again, the new account is. This is also the recovery path if the last
 admin was demoted — there is no other way back into the cockpit. It
 only sets the role: it does not reactivate a deactivated account.
 Requires `DATABASE_URL` (Cloud Edition).
@@ -1276,6 +1277,26 @@ docker compose up -d
 ```
 
 API keys in `./data/` are preserved across updates.
+
+The container applies new database migrations when it starts. Since
+migration `016_email_case_insensitive`, an email address is unique among
+live accounts whatever the case of its letters A–Z. If two live accounts
+have addresses that differ only in upper and lower case
+(`Anna@example.com`, `anna@example.com`), that migration stops before it
+changes anything and the container does not start; its log gives the
+number of such addresses, never the addresses. To list them, run in the database:
+
+```sql
+SELECT lower(email COLLATE "C") AS address, count(*) AS accounts
+FROM users WHERE deleted_at IS NULL
+GROUP BY lower(email COLLATE "C") HAVING count(*) > 1;
+```
+
+Start the release you ran before again (the database is as it was), ask
+the account holders which account to keep, and have them delete the other
+in the dashboard. An account deactivated in the cockpit still counts and
+cannot sign in to do so: reactivate it there first. A deleted account
+kept for the tax records does not count. Then update again.
 
 ---
 

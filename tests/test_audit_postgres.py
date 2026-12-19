@@ -47,9 +47,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, literal, select, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -67,10 +67,13 @@ from app.core.audit import (
     verify_chain,
 )
 from app.core.auth import hash_password
+from app.db.accounts import live_user_by_email
 from app.db.base import get_db
+from app.db.email_case import email_key, fold_email
 from app.db.models import AuditEvent, RoleEnum, User
 from app.main import app
 from tests.support.audit_records import RECORD_CASES, record_payload
+from tests.support.email_case import FOLDED_ADDRESSES
 
 _ROOT = Path(__file__).resolve().parent.parent
 _ENV = "FILEMORPH_TEST_POSTGRES_URL"
@@ -872,6 +875,139 @@ def test_015_downgrade_refuses_expired_deletions_again(pg):
         asyncio.run(_run())
     finally:
         _upgrade_to_head()
+
+
+# ── Migration 016: an address unique among live accounts in any case ─────────
+
+_BEFORE_016 = "015_audit_retention"
+
+
+async def _add_user(
+    factory: async_sessionmaker[AsyncSession], email: str, *, deleted: bool = False
+) -> None:
+    async with factory() as s:
+        s.add(
+            User(
+                email=email,
+                password_hash="x",
+                deleted_at=func.now() if deleted else None,
+            )
+        )
+        await s.commit()
+
+
+async def _delete_user(factory: async_sessionmaker[AsyncSession], email: str) -> None:
+    async with factory() as s:
+        await s.execute(delete(User).where(User.email == email))
+        await s.commit()
+
+
+async def _user_indexes(factory: async_sessionmaker[AsyncSession]) -> dict[str, str]:
+    async with factory() as s:
+        rows = await s.execute(
+            text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'users'")
+        )
+        return dict(rows.all())
+
+
+@needs_postgres
+def test_016_refuses_while_live_accounts_differ_only_in_case(pg):
+    """The migration stops, names counts but no address, and changes
+    nothing; once one of the accounts is gone, it goes through."""
+    down = _alembic("downgrade", _BEFORE_016)  # the pg fixture left the table empty
+    assert down.returncode == 0, down.stdout + down.stderr
+    try:
+        for email, deleted in [
+            ("Twin@example.com", False),
+            ("twin@example.com", False),
+            ("TWIN@example.com", True),  # kept for the tax records: no clash
+            ("other@example.com", False),
+        ]:
+            asyncio.run(_add_user(pg, email, deleted=deleted))
+        up = _alembic("upgrade", "head")
+        output = up.stdout + up.stderr
+        assert up.returncode != 0
+        assert "1 email address(es) belong to more than one live account" in output
+        assert "(2 accounts)" in output
+        assert "twin@" not in output.lower(), "an address reached the deploy log"
+        indexes = asyncio.run(_user_indexes(pg))
+        assert "ix_users_email_active" in indexes
+        assert "ix_users_email_lower_active" not in indexes
+    finally:
+        # One of the two accounts gone, the migration goes through.
+        asyncio.run(_delete_user(pg, "twin@example.com"))
+        _upgrade_to_head()
+
+
+@needs_postgres
+def test_016_makes_the_address_unique_in_any_case_and_back(pg):
+    """On a populated table: the rows keep their addresses as typed, a second
+    live account in another case is refused, a deleted one still frees the
+    address. The downgrade brings back the index on the address as typed."""
+    down = _alembic("downgrade", _BEFORE_016)
+    assert down.returncode == 0, down.stdout + down.stderr
+    try:
+        asyncio.run(_add_user(pg, "Anna@example.com"))
+        asyncio.run(_add_user(pg, "ANNA@example.com", deleted=True))
+    finally:
+        _upgrade_to_head()
+
+    indexes = asyncio.run(_user_indexes(pg))
+    assert "ix_users_email_active" not in indexes
+    lower = indexes["ix_users_email_lower_active"]
+    assert lower.startswith("CREATE UNIQUE INDEX"), lower
+    # Brackets and the cast to text as PostgreSQL happens to write them.
+    bare = re.sub(r"[()]|::text", "", lower)
+    assert 'loweremail COLLATE "C" WHERE deleted_at IS NULL' in bare, lower
+
+    async def _emails() -> list[str]:
+        async with pg() as s:
+            return sorted((await s.execute(select(User.email))).scalars().all())
+
+    assert asyncio.run(_emails()) == ["ANNA@example.com", "Anna@example.com"]
+    with pytest.raises(IntegrityError):
+        asyncio.run(_add_user(pg, "anna@example.com"))
+    asyncio.run(_add_user(pg, "anna@EXAMPLE.com", deleted=True))
+
+    down = _alembic("downgrade", _BEFORE_016)
+    try:
+        assert down.returncode == 0, down.stdout + down.stderr
+        indexes = asyncio.run(_user_indexes(pg))
+        assert "ix_users_email_lower_active" not in indexes
+        active = indexes["ix_users_email_active"]
+        assert active.startswith("CREATE UNIQUE INDEX"), active
+        assert "(email) WHERE (deleted_at IS NULL)" in active, active
+    finally:
+        _upgrade_to_head()
+
+
+@needs_postgres
+@pytest.mark.parametrize(("address", "folded"), FOLDED_ADDRESSES)
+def test_postgresql_folds_only_a_to_z(pg, address, folded):
+    """The lookup and the index fold as ``fold_email``, which keys the sign-in
+    budget: by its locale, PostgreSQL's ``lower()`` would turn ``İ`` into
+    ``i``."""
+
+    async def _in_the_database() -> str:
+        async with pg() as s:
+            return (await s.execute(select(email_key(literal(address))))).scalar_one()
+
+    assert asyncio.run(_in_the_database()) == folded == fold_email(address)
+
+
+@needs_postgres
+def test_a_lookalike_letter_takes_no_address(pg):
+    """``admİn@…`` is another account than ``admin@…``: both can live, and
+    the lookup for either address finds only its own account."""
+    asyncio.run(_add_user(pg, "admin@example.com"))
+    asyncio.run(_add_user(pg, "adm\u0130n@example.com"))
+
+    async def _found(address: str) -> list[str]:
+        async with pg() as s:
+            return [u.email for u in (await s.execute(live_user_by_email(address))).scalars()]
+
+    assert asyncio.run(_found("ADMIN@example.com")) == ["admin@example.com"]
+    assert asyncio.run(_found("adm\u0130n@example.com")) == ["adm\u0130n@example.com"]
 
 
 _TEST_JOBS = {"ci.yml": "lint-and-test", "deps-latest.yml": "test-latest"}

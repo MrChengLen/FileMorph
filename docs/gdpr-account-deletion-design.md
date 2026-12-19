@@ -19,6 +19,10 @@ pass), ``alembic/versions/010_account_deletion_paid_path.py``
 (``users.deleted_at`` + the partial unique index
 ``ix_users_email_active``, which replaces the old unconditional
 ``UNIQUE`` on ``users.email``),
+``alembic/versions/016_email_case_insensitive.py`` (the same partial
+index on the address with A–Z in lower case,
+``ix_users_email_lower_active``, so the address is unique whatever the
+case of A–Z),
 ``app/templates/emails/account_deleted.{html,txt}`` (the
 ``deletion_mode == "tax_retained"`` paragraph),
 ``app/templates/dashboard.html`` + ``app/static/js/dashboard.js`` (the

@@ -83,6 +83,12 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day, or once the address has had its account emails for the day (see Rate Limiting). |
 | `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
+An email address is one account whatever the case of its letters A–Z:
+`Anna@example.com` and `anna@example.com` cannot be two accounts, and
+signing in and a password reset find the account in either. Other letters
+count as typed (`Ä` is not `ä`). Emails go to the address as it was
+registered.
+
 **API keys (`/api/v1/keys`)**
 
 | Method + Path | Auth | Purpose |
@@ -936,9 +942,10 @@ how many passwords someone with many addresses (a botnet, a large IPv6
 block) can try for one account. `POST /api/v1/auth/login` therefore also
 counts the attempts with each email address, wherever they come from,
 and refuses the address after 10 failed attempts in the 15 minutes from
-the first. The address counts as the sign-in looks it up — the domain
-in any case, the part before the `@` as written — so each account has a
-count of its own. A successful sign-in, and a password reset
+the first. The address counts as the sign-in looks it up: upper and
+lower case of A–Z are one address, so `Anna@example.com` and `anna@example.com`
+share one count, while a `+tag`, a dot or another domain is another
+address with a count of its own. A successful sign-in, and a password reset
 (`POST /api/v1/auth/reset-password`), start the count afresh.
 
 Past the 10, every sign-in with the address answers `429` — with the
