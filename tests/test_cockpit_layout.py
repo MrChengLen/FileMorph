@@ -23,7 +23,9 @@ These checks keep it from drifting back to hand-made markup:
   says so in its error box with "Try again", which stays off while the part
   loads and then leaves the focus close;
 - every API call, the analytics card's too, goes through the one helper
-  that sends a lapsed sign-in to the login page.
+  that sends a lapsed sign-in to the login page;
+- every text the scripts ask for by key is in the FM_I18N catalogue, so
+  /de/ shows it in German.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from bs4 import BeautifulSoup, Tag
 from fastapi.testclient import TestClient
 
 from app.api.routes.cockpit import _MAX_SEARCH_LENGTH
+from app.core.i18n import _js_i18n_strings
 from app.core.templates import templates
 from app.db.models import RoleEnum, TierEnum
 
@@ -318,3 +321,12 @@ def test_every_api_call_goes_through_one_helper():
     assert "return call === state.calls[part] ? data : DROP;" in js
     for name in SCRIPTS:
         assert not re.search(r"if \(!res\.ok\)\s*\{?\s*return\b", _script(name)), name
+
+
+def test_every_text_the_scripts_ask_for_is_in_the_catalogue():
+    """A key the catalogue lacks shows the English fallback on /de/ too."""
+    keys = set(_js_i18n_strings(lambda message: message))
+    for name in SCRIPTS:
+        asked = set(re.findall(r"\b_t\('(\w+)'", _script(name)))
+        assert asked, f"{name} asks for no text"
+        assert asked <= keys, f"{name}: {asked - keys} missing in _js_i18n_strings"

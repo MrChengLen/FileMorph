@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The shared slowapi limiter, plus the budget for failed API-key attempts.
+"""The shared slowapi limiter, the budget for failed API-key attempts, and
+the daily counters of refused requests.
 
 Every limit is per route, set by an explicit ``@limiter.limit(...)`` on the
 route, and counted per client IP (an IPv6 client per /64 network, see
@@ -13,18 +14,27 @@ limited nothing). A blanket default via the middleware would also throttle
 HTML pages for offices behind one IP. ``key_style="endpoint"`` counts per
 route, not per URL, so ``DELETE /keys/<a>`` and ``DELETE /keys/<b>`` share
 one budget.
+
+Every request a route's limit refuses, and every sign-in the budget per
+address refuses (app/core/login_budget.py), adds one to a per-day counter
+``refused.<route>.<budget>`` in the anonymous usage counters
+(app/core/metrics.py): the route's name and which budget refused it, never
+an address, an IP or a key. The cockpit shows the sign-in route's.
 """
 
 import ipaddress
 import logging
 import math
 import time
+from enum import Enum
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, Response, status
 from limits import parse
-from slowapi import Limiter
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+from app.core.metrics import increment as metric_increment
 from app.core.tokens import decode_token
 
 # An IPv6 connection usually gets a whole /64 network for its devices.
@@ -148,3 +158,50 @@ def reject_failed_api_key(request: Request) -> None:
         detail="Too many invalid API key attempts. Try again later.",
         headers={"Retry-After": str(max(1, math.ceil(reset_at - time.time())))},
     )
+
+
+# ── Refusal counters ─────────────────────────────────────────────────────────
+
+
+class RefusalBudget(str, Enum):
+    """The budget that refused a request. Besides the route's name it is all
+    a refusal counter says about the request."""
+
+    ADDRESS = "address"  # failed sign-ins per email address (app/core/login_budget.py)
+    IP = "ip"  # the route's limit per client IP, an IPv6 client per /64
+    IPV6_NETWORK = "ipv6-48"  # the route's limit per IPv6 /48 network
+    ACCOUNT = "account"  # the route's limit per signed-in account
+
+
+def refusal_metric_key(route_name: str, budget: RefusalBudget) -> str:
+    """The daily counter of requests to the route ``route_name`` that
+    ``budget`` refused."""
+    return f"refused.{route_name}.{budget.value}"
+
+
+async def count_refusal(request: Request, budget: RefusalBudget) -> None:
+    """Add one to today's counter for the request's route and ``budget``.
+
+    Like every usage counter, a no-op without a database or with
+    ``METRICS_ENABLED=false``, and never raises. One write per refusal, as
+    one per page view, which anyone can already cause without a limit."""
+    route = request.scope.get("route")
+    if route is not None:
+        await metric_increment(refusal_metric_key(route.name, budget))
+
+
+# Which budget a route's limit is, by the key it counts under. A limit
+# without a ``key_func`` of its own counts per IP: the limiter's default.
+_BUDGET_OF_KEY_FUNC = {
+    client_ip_key: RefusalBudget.IP,
+    client_site_key: RefusalBudget.IPV6_NETWORK,
+    account_or_ip: RefusalBudget.ACCOUNT,
+}
+
+
+async def rate_limit_exceeded(request: Request, exc: RateLimitExceeded) -> Response:
+    """slowapi's ``429`` for a route past one of its limits, counted first."""
+    budget = _BUDGET_OF_KEY_FUNC.get(exc.limit.key_func)
+    if budget is not None:
+        await count_refusal(request, budget)
+    return _rate_limit_exceeded_handler(request, exc)

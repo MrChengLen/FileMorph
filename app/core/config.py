@@ -80,10 +80,10 @@ class Settings(BaseSettings):
     status_page_url: str = ""
 
     # S10-lite analytics: per-day counter increments for page views,
-    # conversions, registrations, failures. Default on — the counters are
-    # aggregates only, no personal data, no cookie-banner implication.
-    # Self-hosters who don't want the table populated can set this false;
-    # the cockpit then renders an empty-state notice.
+    # conversions, registrations, failures and refused requests. Default on —
+    # the counters are aggregates only, no personal data, no cookie-banner
+    # implication. Self-hosters who don't want the table populated can set
+    # this false; the cockpit then renders an empty-state notice.
     metrics_enabled: bool = True
 
     # Compliance-Edition audit log (NEU-B.1). When false, ``record_event``

@@ -765,7 +765,13 @@ those five budgets — 20 sign-ins a minute, for example. If that is too
 tight, let people reach the instance over IPv4, where each device
 keeps its own address, or raise the limits: the per-minute ones in the
 route decorators (`@limiter.limit(...)` in `app/api/routes/*.py`), the
-simultaneous conversions per tier in `app/core/quotas.py`.
+simultaneous conversions per tier in `app/core/quotas.py`. A refusal by
+a route's limit is counted per day by route and budget
+(`refused.<route>.<budget>` in the `daily_metrics` table, with
+`METRICS_ENABLED`; `<route>` is the route's function name, as in
+`refused.convert_file.ip`); the cockpit shows the refused sign-ins per
+budget under "Anonymous analytics", so a sign-in budget that is too
+tight shows up there.
 
 ---
 
