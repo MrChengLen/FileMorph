@@ -317,6 +317,14 @@ All four run in their own process with memory, time and file size limits; a
 table too large or complex for them gets a `400` (`file_too_complex`): split it
 into smaller files.
 
+**A CSV in Excel**: Excel under regional settings with the semicolon as list
+separator, the default in Germany and most regions that write decimals with a
+comma, splits a CSV at semicolons, not commas, when it opens it by
+double-click. The columns then come out wrong, and the apostrophe, which marks
+the start of each comma-separated cell, no longer sits at the start of every
+cell Excel makes, so formula text there can run as a formula. Open the file
+through Data → From Text/CSV instead and check that the delimiter says Comma.
+
 **Common use cases**:
 - Export Excel data for Python/pandas analysis (XLSX → CSV)
 - Import data from APIs into spreadsheets (JSON → CSV → XLSX)

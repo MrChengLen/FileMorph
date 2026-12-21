@@ -47,7 +47,11 @@ class _CappedText:
 
 def _as_text(value: object) -> object:
     """``value`` for a CSV cell: text a spreadsheet program would run as a
-    formula behind an apostrophe (``_FORMULA_STARTS``), anything else as it is."""
+    formula behind an apostrophe (``_FORMULA_STARTS``), anything else as it is.
+
+    Only the start of the text counts: text inside a cell, such as a list or a
+    smiley, is ordinary text and stays as it is (docs/security-overview.md,
+    "Formulas in table output")."""
     if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
         return f"'{value}"
     return value
