@@ -534,6 +534,9 @@ msgid ""
 "retained as anonymous aggregate data under DSGVO Art. 4(1)."
 msgstr ""
 
+msgid "Conversions"
+msgstr ""
+
 msgid "Convert"
 msgstr ""
 
@@ -1435,9 +1438,16 @@ msgstr ""
 msgid "Online cancellation is not available right now."
 msgstr ""
 
+msgid "Only 1 outcome today — too few to compute a rate."
+msgstr ""
+
 msgid ""
 "Only the first page of this TIFF was converted. Convert it to PDF to keep"
 " every page."
+msgstr ""
+
+#, python-brace-format
+msgid "Only {count} outcomes today — too few to compute a rate."
 msgstr ""
 
 msgid "Open Source · Self-Hosted"
@@ -1549,6 +1559,9 @@ msgid "Page not found"
 msgstr ""
 
 msgid "Page number"
+msgstr ""
+
+msgid "Page views"
 msgstr ""
 
 msgid "Pages to keep"
@@ -1753,6 +1766,9 @@ msgstr ""
 msgid "Redirecting…"
 msgstr ""
 
+msgid "Refused sign-ins"
+msgstr ""
+
 msgid "Register free"
 msgstr ""
 
@@ -1760,6 +1776,9 @@ msgid "Register free for more →"
 msgstr ""
 
 msgid "Registration failed."
+msgstr ""
+
+msgid "Registrations"
 msgstr ""
 
 msgid "Related conversions"
@@ -2087,6 +2106,9 @@ msgid "Sorry, we could not send your message right now."
 msgstr ""
 
 msgid "Source code"
+msgstr ""
+
+msgid "Sparkline chart"
 msgstr ""
 
 msgid "Split PDF"
@@ -3053,6 +3075,9 @@ msgstr ""
 msgid "e.g. HEIC, Word, MP4 or “heic to jpg”"
 msgstr ""
 
+msgid "email"
+msgstr ""
+
 msgid "escalation, post-mortem template ↗"
 msgstr ""
 
@@ -3084,7 +3109,15 @@ msgstr ""
 msgid "hint. Large batches are processed sequentially inside the request."
 msgstr ""
 
+#, python-brace-format
+msgid "last {days} d"
+msgstr ""
+
 msgid "min 0.05 MB"
+msgstr ""
+
+#, python-brace-format
+msgid "n={count} today"
 msgstr ""
 
 msgid "not applicable"

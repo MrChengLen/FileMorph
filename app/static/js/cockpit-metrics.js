@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Anonymous Analytics widget on the admin cockpit.
 //
-// Renders three counter cards (page views, conversions, registrations) with
-// SVG sparklines, plus the top-format-pairs list and the today failure-rate
-// indicator. Data source: `/api/v1/cockpit/usage-summary?days=N`, loaded
-// and retried through cockpit.js's getJson and wireRetry (window.FMCockpit)
-// like the cockpit's other parts. Uses vanilla SVG instead of Chart.js for
+// Renders four counter cards (page views, conversions, registrations,
+// refused sign-ins) with SVG sparklines, plus the top-format-pairs list and
+// the today failure-rate indicator. Data source:
+// `/api/v1/cockpit/usage-summary?days=N`, loaded and retried through
+// cockpit.js's getJson and wireRetry (window.FMCockpit) like the cockpit's
+// other parts. Uses vanilla SVG instead of Chart.js for
 // the sparklines — they're tiny enough (40px tall) that the 70 KB bundle
 // would dwarf the value. The Chart.js instance for the signups line-chart
 // on this page is unaffected.
@@ -23,6 +24,10 @@
 
   const $ = (id) => document.getElementById(id);
   const state = { days: 7, bound: false };
+
+  function _t(key, fallback) {
+    return (window.FM_I18N && window.FM_I18N[key]) || fallback;
+  }
 
   function escapeHtml(s) {
     return String(s)
@@ -60,24 +65,35 @@
           `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="transparent" stroke="none"><title>${escapeHtml(p.date)}: ${p.count.toLocaleString()}</title></circle>`,
       )
       .join('');
-    return `<svg viewBox="0 0 ${w} ${h}" class="h-10 w-full" preserveAspectRatio="none" role="img" aria-label="Sparkline chart"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${dots}</svg>`;
+    return `<svg viewBox="0 0 ${w} ${h}" class="h-10 w-full" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(_t('sparklineChart', 'Sparkline chart'))}"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${dots}</svg>`;
   }
 
   // One tile, the same as the overview's in cockpit.js. The line takes the
-  // number's colour unless it gets its own.
-  function card(label, value, series, color, lineColor) {
+  // number's colour unless it gets its own; a note goes under the range.
+  function card(label, value, series, color, lineColor, note) {
+    const noteLine = note ? `<p class="mt-1 text-xs text-ink-faint">${escapeHtml(note)}</p>` : '';
     return `
       <div class="min-w-0 rounded-control border border-hairline bg-surface-sunken p-4">
         <p class="text-eyebrow uppercase text-ink-faint">${escapeHtml(label)}</p>
         <p class="mt-1 text-2xl font-bold tabular-nums sm:text-3xl ${color}">${value.toLocaleString()}</p>
         <div class="mt-3 ${lineColor || color}">${sparkline(series)}</div>
-        <p class="mt-1 text-xs text-ink-faint">last ${state.days} d</p>
+        <p class="mt-1 text-xs text-ink-faint">${escapeHtml(_t('lastDays', 'last {days} d').replace('{days}', String(state.days)))}</p>
+        ${noteLine}
       </div>`;
+  }
+
+  // The refused sign-ins card's line: the sign-in route's budgets, in this
+  // order. Non-breaking spaces: the line breaks only between the budgets.
+  function refusalNote(byBudget) {
+    const budgets = [['address', _t('refusalBudgetEmail', 'email')], ['ip', 'IP'], ['ipv6-48', 'IPv6\u00a0/48']];
+    return budgets
+      .map(([key, name]) => `${name}\u00a0${((byBudget || {})[key] || 0).toLocaleString()}`)
+      .join(' · ');
   }
 
   function renderPairs(pairs) {
     if (!pairs || pairs.length === 0) {
-      const label = (window.FM_I18N && window.FM_I18N.noConversionsYet) || 'No conversions yet.';
+      const label = _t('noConversionsYet', 'No conversions yet.');
       const empty = document.createElement('li');
       empty.className = 'text-xs text-ink-faint';
       empty.textContent = label;
@@ -115,9 +131,12 @@
       // The endpoint returns null + a sample_size for both, so we read the
       // count to pick the right user-facing copy.
       if (sampleSize && sampleSize > 0) {
-        hint.textContent = `Only ${sampleSize} outcome${sampleSize === 1 ? '' : 's'} today — too few to compute a rate.`;
+        hint.textContent = sampleSize === 1
+          ? _t('fewOutcomesOne', 'Only 1 outcome today — too few to compute a rate.')
+          : _t('fewOutcomesMany', 'Only {count} outcomes today — too few to compute a rate.')
+            .replace('{count}', String(sampleSize));
       } else {
-        hint.textContent = (window.FM_I18N && window.FM_I18N.noJobsToday) || 'No conversion or compression jobs today yet.';
+        hint.textContent = _t('noJobsToday', 'No conversion or compression jobs today yet.');
       }
       return;
     }
@@ -126,7 +145,7 @@
     if (rate < 0.01) setRateColor(el, 'text-tone-ok');
     else if (rate < 0.05) setRateColor(el, 'text-tone-warn');
     else setRateColor(el, 'text-tone-err');
-    hint.textContent = sampleSize ? `n=${sampleSize} today` : '';
+    hint.textContent = sampleSize ? _t('outcomesToday', 'n={count} today').replace('{count}', String(sampleSize)) : '';
   }
 
   // The grid is hidden rather than emptied: an empty grid would keep its gaps
@@ -169,11 +188,20 @@
     $('metrics-grid').classList.remove('hidden');
     $('metrics-extras').classList.remove('hidden');
 
-    const t = data.totals || { page_views: 0, conversions: 0, registrations: 0 };
+    const t = data.totals || { page_views: 0, conversions: 0, registrations: 0, refused_sign_ins: 0 };
+    const refused = t.refused_sign_ins || 0;
     $('metrics-grid').innerHTML = [
-      card('Page views', t.page_views, data.page_views_series, 'text-ink-strong', 'text-ink-muted'),
-      card('Conversions', t.conversions, data.conversions_series, 'text-brand'),
-      card('Registrations', t.registrations, data.registrations_series, 'text-emerald-400'),
+      card(_t('pageViews', 'Page views'), t.page_views, data.page_views_series, 'text-ink-strong', 'text-ink-muted'),
+      card(_t('conversions', 'Conversions'), t.conversions, data.conversions_series, 'text-brand'),
+      card(_t('registrations', 'Registrations'), t.registrations, data.registrations_series, 'text-emerald-400'),
+      card(
+        _t('refusedSignIns', 'Refused sign-ins'),
+        refused,
+        data.refused_sign_ins_series,
+        refused > 0 ? 'text-tone-warn' : 'text-ink-strong',
+        refused > 0 ? null : 'text-ink-muted',
+        refusalNote(data.refused_sign_ins_by_budget),
+      ),
     ].join('');
     $('metrics-grid').setAttribute('aria-busy', 'false');
     renderPairs(data.top_format_pairs);
