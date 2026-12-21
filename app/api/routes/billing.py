@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import stripe
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.auth import get_current_user
@@ -18,6 +18,7 @@ from app.core.billing import cancel_subscription_at_period_end
 from app.core.config import settings
 from app.core.i18n import get_locale
 from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
+from app.db.accounts import live_user_by_email
 from app.db.base import get_db
 from app.db.models import TierEnum, User
 from app.models.schemas import CancellationRequest, CheckoutRequest
@@ -212,8 +213,6 @@ def _tier_for_price(price_id: str) -> TierEnum | None:
 
 
 async def _user_for_customer(customer_id: str, db: AsyncSession) -> User | None:
-    from sqlalchemy import select
-
     if not customer_id:
         return None
     # ``deleted_at IS NULL``: a tax-retained (paid-path-deleted) row keeps
@@ -407,7 +406,6 @@ _KIND_DE = {"ordinary": "ordentliche Kündigung", "extraordinary": "außerordent
 
 _MANUAL_REASON_DE = {
     "no_account": "Kein Konto mit dieser E-Mail-Adresse gefunden.",
-    "ambiguous_account": "Mehrere Konten mit dieser Adresse (nur Groß-/Kleinschreibung verschieden).",
     "extraordinary": "Außerordentliche Kündigung – Grund prüfen.",
     "specific_date": "Kündigung zu einem bestimmten Datum gewünscht.",
     "no_live_subscription": "Kein laufendes Stripe-Abonnement gefunden.",
@@ -438,16 +436,16 @@ async def submit_cancellation(
     identifies the account. The confirmation of content, date and time of
     receipt and the end of the contract that § 312k (4) requires immediately
     in text form goes to the address stored on the matching account — its
-    owner's mailbox is the only check there is — or, without exactly one
-    matching account, to the address entered. It is sent in every case but
+    owner's mailbox is the only check there is — or, without a matching
+    account, to the address entered. It is sent in every case but
     a filled honeypot (below). The free-text reason is repeated in it only
     for a matching account's own mailbox; anywhere else a fixed text stands
     in, or anyone could send their words to any address from our domain.
 
     An ordinary cancellation "at the earliest possible date" for an address
     with exactly one live subscription of the named plan is executed at once
-    (Stripe ``cancel_at_period_end``). Every other case — no account or more
-    than one, extraordinary, a specific date, no, several or a different
+    (Stripe ``cancel_at_period_end``). Every other case — no account,
+    extraordinary, a specific date, no, several or a different
     subscription, a Stripe error, a filled honeypot — is emailed to the
     operator to handle.
 
@@ -487,23 +485,9 @@ async def submit_cancellation(
     received_at = received.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     email = body.email.strip()
-    normalised = email.lower()
-    email_domain = normalised.rsplit("@", 1)[-1]
-    # ``lower() ==`` rather than ``ilike``: ``_`` and ``%`` are legal in an
-    # address and would act as wildcards. Two live rows (addresses differing
-    # only in case) are ambiguous — a person decides.
-    rows = (
-        (
-            await db.execute(
-                select(User)
-                .where(func.lower(User.email) == func.lower(email), User.deleted_at.is_(None))
-                .limit(2)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    user = rows[0] if len(rows) == 1 else None
+    email_domain = email.lower().rsplit("@", 1)[-1]
+    # The address in any case.
+    user = (await db.execute(live_user_by_email(email))).scalar_one_or_none()
     # Ends the read transaction so the pooled connection goes back before the
     # slow part (Stripe, SMTP) — on a public route, held connections would let
     # slow upstreams drain the pool. ``expire_on_commit=False`` keeps ``user``.
@@ -535,7 +519,7 @@ async def submit_cancellation(
     if body.website.strip():
         manual_reason = "honeypot"  # a bot, or a password manager — a person checks
     elif user is None:
-        manual_reason = "ambiguous_account" if rows else "no_account"
+        manual_reason = "no_account"
     elif body.kind == "extraordinary":
         manual_reason = "extraordinary"
     elif body.end == "date":
@@ -607,7 +591,6 @@ async def submit_cancellation(
                 email=email,
                 body=body,
                 user=user,
-                ambiguous=len(rows) > 1,
                 manual_reason=manual_reason,
                 ends_on=ends_on,
                 email_sent=email_sent,
@@ -681,7 +664,6 @@ def _cancellation_operator_text(
     email: str,
     body: CancellationRequest,
     user: User | None,
-    ambiguous: bool,
     manual_reason: str | None,
     ends_on: str | None,
     email_sent: bool,
@@ -691,8 +673,6 @@ def _cancellation_operator_text(
     fields above it."""
     if user is not None:
         account = f"gefunden (ID {user.id}, Tarif {user.tier.value})"
-    elif ambiguous:
-        account = "mehrdeutig – mehrere Konten mit dieser Adresse"
     else:
         account = "nicht gefunden"
     requested_end = (

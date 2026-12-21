@@ -75,7 +75,7 @@ Every conversion or compression request follows the same path:
    has sent 30 rejected keys in a minute. Web-UI flows
    use JWT bearer tokens issued by the auth router and carried in the
    `Authorization: Bearer` header; the browser keeps them in `localStorage`,
-   not a cookie — FileMorph sets **no cookies** (see `privacy.html` §6).
+   not a cookie — FileMorph sets **no cookies** (see § 6 of filemorph.io's privacy policy).
    `get_optional_user` (`app/api/routes/auth.py`) resolves a bearer token or
    a dashboard key to the account whose tier limits apply; a key from the
    key file runs on `API_KEYS_FILE_TIER` (default: anonymous), and
@@ -105,12 +105,14 @@ Every conversion or compression request follows the same path:
    (`app/converters/_pdf_text.py`) for the same reason: it is stopped after
    30 s, and on Linux its address space is capped at 1 GiB, its CPU time
    at 35 s and the file it writes at 1 GiB. The table conversions
-   (XLSX/CSV/JSON), PDF compression, page extraction, splitting and
-   PDF → PDF run in a child process the same way
+   (XLSX/CSV/JSON), DOCX → TXT, TXT → PDF, the Markdown step of Markdown
+   conversions, the mammoth step of DOCX → PDF, PDF compression, page
+   extraction, splitting and PDF → PDF run in a child process the same way
    (`app/converters/_isolated.py`): stopped after 90 s, on Linux capped at
    1 GiB of address space (the PDF ones: 3 GiB) and 2 GiB per file
    written (the PDF ones: 1 GiB), with their temporary files in the
-   request's own temp folder.
+   request's own temp folder. The HTML of the Markdown and mammoth steps
+   comes back into the app process only up to the request's output cap.
 7. **Output stream + temp cleanup.** Converted bytes are returned via a
    streaming response. The upload is deleted as soon as the result exists,
    together with the web framework's own copy of it (PDF → PDF writes its

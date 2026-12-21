@@ -1,7 +1,8 @@
 {# Informational no-tracking notice — deliberately NOT a consent dialog.
    FileMorph sets no cookies and loads no third-party resources, so there is
    nothing to consent to (§ 25 Abs. 2 Nr. 2 TDDDG); this bar only informs and
-   deep-links the privacy policy's cookie section. Hidden by default;
+   deep-links the privacy policy's cookie section, where the instance has
+   one (OPERATOR_PAGES_DIR). Hidden by default;
    cookie-notice.js reveals it until dismissed (localStorage key
    fm_cookie_notice_dismissed — a cookie here would contradict the claim the
    notice makes). Lives in partials/ (not _components/) so babel picks up
@@ -15,7 +16,7 @@
   <div class="mx-auto flex w-full max-w-page flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
     <p class="text-sm text-ink-soft flex-1">
       {{ _('FileMorph sets no cookies and runs no tracking. In your browser we store only what is strictly necessary: your sign-in session, and a note that you closed this bar.') }}
-      <a href="{{ localized_url('/privacy', current_prefix) }}#cookies" class="text-brand-light hover:underline whitespace-nowrap">{{ _('Details') }}</a>
+      {% if operator_page_available('privacy') %}<a href="{{ localized_url('/privacy', current_prefix) }}#cookies" class="text-brand-light hover:underline whitespace-nowrap">{{ _('Details') }}</a>{% endif %}
     </p>
     {{ ub.button(_('Got it'), id='cookie-notice-dismiss') }}
   </div>

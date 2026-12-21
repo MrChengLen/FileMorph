@@ -32,6 +32,7 @@ from app.api.routes import billing as billing_route
 from app.api.routes import cockpit as cockpit_route
 from app.api.routes import keys as keys_route
 from app.compat import base_dir, setup_ffmpeg_path
+from app.core import operator_pages
 from app.core.assets import file_version, static_url, tailwind_css_filename
 from app.core.audit import delete_expired_events
 from app.core.config import jwt_secret_error, settings
@@ -124,6 +125,10 @@ templates.env.globals["stripe_enabled"] = bool(settings.stripe_secret_key)
 templates.env.globals["email_enabled"] = smtp_configured
 # Status page link (footer): empty for self-hosters, set per deployment.
 templates.env.globals["status_page_url"] = settings.status_page_url
+# The legal pages exist where the operator put their texts in
+# OPERATOR_PAGES_DIR; called per render, like the route, so every link to a
+# page goes with it.
+templates.env.globals["operator_page_available"] = operator_pages.available
 # Accounts: the function itself, called per render like the limit messages and
 # the account-page routes, so one switch (app/db/base.py) decides all three.
 # Without accounts (Community Edition) the navigation and the developer teaser
@@ -224,6 +229,7 @@ async def lifespan(app: FastAPI):
     # The translation catalogues compile from locale/*/messages.po; doing it
     # here logs a broken one at start-up instead of on the first page.
     load_catalogs()
+    operator_pages.log_status()
 
     # Set when the app shuts down; ends the background loops below.
     stop = asyncio.Event()
@@ -444,7 +450,7 @@ async def locale_resolver(request: Request, call_next):
     No cookie is written. The URL is the single source of truth — see
     ``app/core/i18n.py`` module docstring for the rationale and the
     privacy-policy commitment ("FileMorph sets no cookies on its own
-    domain", ``app/templates/privacy.html`` §6).
+    domain", § 6 of filemorph.io's privacy policy).
     """
     request.state.locale = resolve_locale(request)
     return await call_next(request)

@@ -13,10 +13,9 @@ This test extracts each regex literally from the hook script, compiles it
 with Python's ``re`` (POSIX ERE is a subset of Python regex for the patterns
 we use here), and pins the contract:
 
-- Files that MUST be allowed (locale/*.po, the impressum/privacy/terms HTML
-  templates, ``.env.example``, the public DPA template, etc.) match
-  ``ALLOW_RE``. A future commit that drops one of these silently breaks
-  the corresponding workflow (i18n update, GDPR doc edit, ...).
+- Files that MUST be allowed (``.env.example``, the public DPA template,
+  etc.) match ``ALLOW_RE``. A future commit that drops one of these
+  silently breaks the corresponding workflow (GDPR doc edit, ...).
 - Files that MUST be forbidden in the public repo (``CLAUDE.md`` at root,
   ``compose.prod.yml``, ``runbooks/...``, ``docs-internal/...``) match
   ``FORBIDDEN_PATHS``.
@@ -108,16 +107,6 @@ def test_hooks_and_the_scope_guard_workflow_block_the_same_paths(hooks, hook_var
 @pytest.mark.parametrize(
     "path",
     [
-        # Locale catalogues — extracted mechanically from impressum/privacy/
-        # terms templates which carry the operator's business address. Must stay
-        # allowed or every pybabel update is rejected by the hook.
-        "locale/de/LC_MESSAGES/messages.po",
-        "locale/messages.pot",
-        # Public legal templates that intentionally contain the operator's
-        # business address.
-        "app/templates/impressum.html",
-        "app/templates/privacy.html",
-        "app/templates/terms.html",
         # GDPR / DPA / commercial documents — public, but contain the
         # business address by design.
         "COMMERCIAL-LICENSE.md",
@@ -169,6 +158,12 @@ def test_allow_re_includes_required_path(hooks, path):
         # Changelog fragments: unlike CHANGELOG.md, every entry is scanned.
         "changelog.d/README.md",
         "changelog.d/2026-10-01-example.md",
+        # The legal pages' texts live outside the repo (OPERATOR_PAGES_DIR):
+        # a template or catalogue that carries the address again is a leak.
+        "app/templates/privacy.html",
+        "app/templates/impressum.html",
+        "locale/messages.pot",
+        "locale/de/LC_MESSAGES/messages.po",
     ],
 )
 def test_allow_re_excludes_normal_files(hooks, path):

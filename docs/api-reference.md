@@ -83,6 +83,12 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day, or once the address has had its account emails for the day (see Rate Limiting). |
 | `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
+An email address is one account whatever the case of its letters A–Z:
+`Anna@example.com` and `anna@example.com` cannot be two accounts, and
+signing in and a password reset find the account in either. Other letters
+count as typed (`Ä` is not `ä`). Emails go to the address as it was
+registered.
+
 **API keys (`/api/v1/keys`)**
 
 | Method + Path | Auth | Purpose |
@@ -95,7 +101,7 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 
 | Method + Path | Auth | Purpose |
 |---|---|---|
-| `POST /api/v1/billing/checkout/{tier}` | Bearer | Start a Stripe Checkout for `pro` / `business`. Body MUST include `withdrawal_waiver_acknowledged: true` (BGB §356 (5) consent — see `terms.html` § 9). Returns the Stripe Checkout URL; a `billing.checkout.withdrawal_waiver_recorded` audit event is written before the redirect. |
+| `POST /api/v1/billing/checkout/{tier}` | Bearer | Start a Stripe Checkout for `pro` / `business`. Body MUST include `withdrawal_waiver_acknowledged: true` (BGB §356 (5) consent — see § 9 of filemorph.io's Terms of Use). Returns the Stripe Checkout URL; a `billing.checkout.withdrawal_waiver_recorded` audit event is written before the redirect. |
 | `POST /api/v1/billing/portal` | Bearer | Return a Stripe Customer Portal URL so the user can manage card / cancel / re-subscribe. |
 | `POST /api/v1/billing/cancellation` | none | Cancel a Pro / Business contract online without logging in (§ 312k BGB). JSON body: `email` (identifies the account; the confirmation goes to the address stored on a matching account, otherwise to this one), `contract` (`pro` / `business`), `kind` (`ordinary` / `extraordinary`), `reason` (at most 1000 characters, kept only for `extraordinary`, with control and invisible formatting characters removed), `end` (`earliest` / `date`) and `end_date` (ISO date, required for `end: "date"`, not before yesterday in UTC, so the visitor's own today is accepted in every time zone) — anything else is a `422`. Answers every valid request with `200 {"received_at": "2026-09-29T12:05:31Z", "email_sent": true}`, the same whether or not the address belongs to an account; `email_sent` is `false` when the confirmation (content, time of receipt, end of the contract) could not be handed to the mail server or was held back (filled honeypot, below). The reason is repeated in the confirmation only for an address that belongs to an account. An ordinary cancellation at the earliest date for an account with exactly one live subscription of that plan is set to end with the billing period in Stripe; every other case is emailed to the operator (`CONTACT_FORM_RECIPIENT_EMAIL` → `SMTP_REPLY_TO` → `SMTP_FROM_EMAIL`) to handle. Writes the audit events `billing.cancellation.received` and `billing.cancellation.scheduled` or `billing.cancellation.manual_review` (the matching account, if any; nothing derived from the email address, no IP address); with `AUDIT_FAIL_CLOSED`, a receipt that can't be recorded is a `500` before anything is done. Unlike `/contact`, a filled honeypot field is not dropped — a password manager may fill it on a real cancellation: the request goes to the operator marked as suspected spam, nothing is changed in Stripe, no confirmation is sent, and the answer says `email_sent: false`. `503` when `STRIPE_SECRET_KEY` or `DATABASE_URL` is unset. |
 | `POST /api/v1/billing/webhook` | Stripe signature | Stripe → FileMorph webhook receiver. Handles `customer.subscription.{created,updated,deleted}` (tier sync from price + status) and `invoice.payment_failed` (dunning: marks `subscription_status=past_due`, sends a "payment failed — update your card" email once per retry cycle, keeps the paid tier during Stripe's grace window, and downgrades to Free only on a terminal status). Not exposed in OpenAPI. |
@@ -465,9 +471,10 @@ the two files or the position carries `X-FileMorph-Error-Field: file`,
   non-PDF `file` is a `422`. A malformed field (e.g. a negative `after_page`)
   is FastAPI's validation `422`, without `X-FileMorph-Error-Field`.
 - A Word file on a server without LibreOffice (or one set to the `mammoth`
-  engine), a file named `.docx` that isn't one, or one LibreOffice can't
-  convert, is a `400` with `word_not_converted`: save it as a PDF in Word and
-  insert the PDF. An image that can't be decoded is a `400` with
+  engine), a file named `.docx` that isn't one, one over 300 MB unpacked or
+  packed in a way Word doesn't use, or one LibreOffice can't convert, is a
+  `400` with `word_not_converted`: save it as a PDF in Word and insert the
+  PDF. An image that can't be decoded is a `400` with
   `image_unreadable`, a damaged page of a multi-page TIFF one with
   `tiff_damaged`, one over the size limit `decompression_bomb`.
 - An unreadable or locked PDF is a `400` with `invalid_pdf`, `pdf_encrypted` or
@@ -604,9 +611,9 @@ Public contact form, linked from the German Impressum as the second, fast-direct
 
 **Authentication**: Not required · **Rate limit**: 5 / hour per IP, 20 / hour per IPv6 /48
 
-**Request body** (JSON): `email` (required), `message` (required, 20–5000 chars), `name` (optional, ≤120), `subject` (optional, ≤160). Anti-spam: a hidden honeypot field plus the rate limit — automated-looking submissions receive a normal `200` and are silently dropped.
+**Request body** (JSON): `email` (required), `message` (required, 20–5000 chars), `name` (optional, ≤120), `subject` (optional, ≤160; sent on one line — line breaks and runs of whitespace become a single space). Anti-spam: a hidden honeypot field plus the rate limit — automated-looking submissions receive a normal `200` and are silently dropped.
 
-**Responses**: `200 {"detail": "Message sent."}` on success; `422` on validation errors; `429` when rate-limited; `502` if delivery fails (the UI then offers the direct `mailto:` fallback).
+**Responses**: `200 {"detail": "Message sent."}` on success; `422` on validation errors; `429` when rate-limited; `502` if the mail cannot be sent; `503` if this server has no mail set up (both times the UI offers the direct `mailto:` fallback).
 
 ---
 
@@ -670,14 +677,14 @@ can branch on (the `detail` text may change):
 | Code | Status | Meaning |
 |---|---|---|
 | `input_too_large` | `413` | A file is larger than your tier allows per file. The JSON body adds `max_size_mb`, that limit in MB |
-| `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it |
+| `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it; Markdown → HTML, Markdown → PDF and DOCX → PDF through mammoth stop once their HTML passes it |
 | `request_too_large` | `413` | The request is larger than this server takes: `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint, 1 MB on any other — refused before any work. The JSON body adds `max_size_mb`, that limit in MB |
 | `target_size_exceeds_cap` | `413` | `target_size_kb` (`/compress`, `/compress/batch`) or `target_kb` (`/pdf/compress`) is above your tier's output cap — rejected before any work |
 | `batch_too_large` | `400` | `/convert/batch`, `/compress/batch`: more files than your tier allows per request — rejected before any work |
 | `compress_failed` | `500` | `/compress`: the compression failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `convert_failed` | `500` | `/convert`: the conversion failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `decompression_bomb` | `400` | The image's dimensions exceed the decoder's safety limit (`/convert`, `/compress`, an image for `/pdf/insert`) |
-| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV) or a PDF → PDF; a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files |
+| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV), DOCX → TXT, TXT → PDF, Markdown, DOCX → PDF through mammoth, or a PDF → PDF; a Word file over 300 MB unpacked or packed in a way Word doesn't use (DOCX → PDF, DOCX → TXT); a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files |
 | `file_type_not_permitted` | `400` | The file starts like a program or script (PE, ELF, shell, PHP), whatever its extension — refused on every upload route before any decoder runs. In a batch only that file fails, as a per-file error without the header |
 | `image_unreadable` | `400` | An image that isn't in a supported format or is too damaged to be recognised (`/convert`, `/compress`, `/pdf/insert`) |
 | `invalid_input` | `400` | A problem you can fix that has no code of its own, named in `detail`. The problems this table lists have their own codes; treat it as the general case |
@@ -704,7 +711,7 @@ can branch on (the `detail` text may change):
 | `video_too_complex` | `400` | `/convert` video → GIF: the video has more than 4096 × 2160 pixels, or can't be turned into a GIF within 85 seconds. Use a shorter clip or a lower resolution |
 | `video_too_large` | `400` | `/convert`, `/compress`: the video has more than 4096 × 2160 pixels per frame (video → GIF: `video_too_complex`). Export it at 4K or lower |
 | `video_too_long` | `400` | `/convert` video → GIF: the video is longer than 30 seconds. It is refused, not cut short; shorten it first, or convert it to MP4 or WebM |
-| `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
+| `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, is over 300 MB unpacked or packed in a way Word doesn't use, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
 | `workbook_empty` | `400` | `/convert` XLSX → CSV: the workbook has no worksheet with cells, e.g. only chart sheets. Add a worksheet with the data |
 
 The redaction endpoints add codes of their own, listed under
@@ -935,9 +942,10 @@ how many passwords someone with many addresses (a botnet, a large IPv6
 block) can try for one account. `POST /api/v1/auth/login` therefore also
 counts the attempts with each email address, wherever they come from,
 and refuses the address after 10 failed attempts in the 15 minutes from
-the first. The address counts as the sign-in looks it up — the domain
-in any case, the part before the `@` as written — so each account has a
-count of its own. A successful sign-in, and a password reset
+the first. The address counts as the sign-in looks it up: upper and
+lower case of A–Z are one address, so `Anna@example.com` and `anna@example.com`
+share one count, while a `+tag`, a dot or another domain is another
+address with a count of its own. A successful sign-in, and a password reset
 (`POST /api/v1/auth/reset-password`), start the count afresh.
 
 Past the 10, every sign-in with the address answers `429` — with the

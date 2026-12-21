@@ -97,10 +97,12 @@ def stripe_off(monkeypatch):
 
 @pytest.fixture(params=["off", "on"])
 def switches(request):
-    """Every gate off (a Community self-host), then every gate on."""
+    """Every gate off (a Community self-host without legal pages), then every
+    gate on and the legal pages there."""
     if request.param == "on":
         request.getfixturevalue("pricing_on")
         request.getfixturevalue("redact_enabled")
+        request.getfixturevalue("operator_pages")
     else:
         request.getfixturevalue("pricing_off")
         request.getfixturevalue("redact_off")
@@ -109,9 +111,9 @@ def switches(request):
 
 @pytest.fixture(params=["community", "cloud", "all"])
 def edition(request):
-    """A Community self-host (every switch off); a Cloud-Edition instance with
-    commercial pages, redaction and accounts on but no bookable plan; then
-    every gated page open, a bookable plan included (/cancel)."""
+    """A Community self-host (every switch off, no legal pages); a Cloud-Edition
+    instance with commercial pages, redaction, accounts and legal pages but no
+    bookable plan; then every gated page open, a bookable plan included (/cancel)."""
     if request.param == "all":
         request.getfixturevalue("every_page_on")
     elif request.param == "cloud":
@@ -119,6 +121,7 @@ def edition(request):
         request.getfixturevalue("pricing_on")
         request.getfixturevalue("redact_enabled")
         request.getfixturevalue("accounts_on")
+        request.getfixturevalue("operator_pages")
     else:
         request.getfixturevalue("stripe_off")
         request.getfixturevalue("pricing_off")
@@ -148,7 +151,7 @@ def _ids(page: catalog.Page) -> str:
 
 
 @pytest.mark.parametrize("page", catalog.PAGES, ids=_ids)
-def test_every_page_renders_with_one_h1(client, pricing_on, redact_enabled, page):
+def test_every_page_renders_with_one_h1(client, pricing_on, redact_enabled, operator_pages, page):
     for url in _urls(page):
         r = client.get(url)
         assert r.status_code == 200, f"{url} returned {r.status_code}"
@@ -255,7 +258,9 @@ def test_internal_links_lead_to_pages(client, edition):
 
 
 @pytest.mark.parametrize("page", [p for p in catalog.PAGES if p.localized], ids=_ids)
-def test_title_and_meta_fit_the_search_snippet(client, pricing_on, redact_enabled, page):
+def test_title_and_meta_fit_the_search_snippet(
+    client, pricing_on, redact_enabled, operator_pages, page
+):
     # Google cuts a title at about 60 characters and a description at about 160.
     for url in _urls(page)[1:]:
         html = client.get(url).text

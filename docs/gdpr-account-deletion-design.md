@@ -19,6 +19,10 @@ pass), ``alembic/versions/010_account_deletion_paid_path.py``
 (``users.deleted_at`` + the partial unique index
 ``ix_users_email_active``, which replaces the old unconditional
 ``UNIQUE`` on ``users.email``),
+``alembic/versions/016_email_case_insensitive.py`` (the same partial
+index on the address with A–Z in lower case,
+``ix_users_email_lower_active``, so the address is unique whatever the
+case of A–Z),
 ``app/templates/emails/account_deleted.{html,txt}`` (the
 ``deletion_mode == "tax_retained"`` paragraph),
 ``app/templates/dashboard.html`` + ``app/static/js/dashboard.js`` (the
@@ -44,7 +48,7 @@ design trail).
 
 ## 1. Why this doc exists
 
-FileMorph's privacy policy (`app/templates/privacy.html`, § 5)
+[filemorph.io's privacy policy](https://filemorph.io/privacy) (§ 5)
 documents one path for account deletion: emailing
 `privacy@filemorph.io`. There is no self-service "Delete account"
 button in the dashboard. This document is the design specification
@@ -71,9 +75,9 @@ This document keeps that name to avoid internal inconsistency.
 
 - `docs/gdpr-privacy-analysis.md` — data-flow analysis, Art. 17
   cascade requirements, and the EDPB one-month timeline.
-- `app/templates/privacy.html` — privacy text (§ 2b and § 5 will
+- [filemorph.io's privacy policy](https://filemorph.io/privacy) — § 2b and § 5 will
   be updated when the feature ships; the new wording is specified
-  in § 10 below).
+  in § 10 below.
 - `docs/security-overview.md` — defensive-transparency overview
   (auth, validation, data privacy).
 
@@ -188,7 +192,7 @@ cascades. The relevant `ON DELETE` clauses live in
 | `UsageRecord.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Tier-metric continuity. Billing is a flat subscription fee per plan (prices on `/pricing`) — usage rows do not feed invoice line items, so anonymization is permissible even on paid accounts. |
 | `UsageRecord.api_key_id` | `ON DELETE SET NULL` | Anonymized via the `api_keys` cascade | Anonymized via the application-level ApiKey delete | Same reasoning, applied transitively. |
 | `AiUsageRecord.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Same reasoning as `UsageRecord`: AI credits are a monthly allotment per plan, not invoice line items. |
-| Stripe customer record | (external) | Subscription cancelled; customer record retained by Stripe | Subscription cancelled; customer record retained by Stripe | Stripe's tax-retention obligation; already disclosed in `privacy.html` § 3a. |
+| Stripe customer record | (external) | Subscription cancelled; customer record retained by Stripe | Subscription cancelled; customer record retained by Stripe | Stripe's tax-retention obligation; already disclosed in § 3a of the privacy policy. |
 
 ### Why anonymize and not delete `FileJob` / `UsageRecord`?
 
@@ -258,7 +262,7 @@ deleting at all.
 
 Stripe retains customer records under its own tax and accounting
 obligations, which it documents in its data-processing agreement
-and which we already disclose in `privacy.html` § 3a. We do not
+and which we already disclose in § 3a of the privacy policy. We do not
 attempt to delete the Stripe customer record. The confirmation
 email (§ 8) tells the user this in plain language.
 
@@ -508,7 +512,7 @@ logger.info(
 ```
 
 The log carries the `email_domain` rather than the full address.
-That matches the promise in `privacy.html` § 2d: for email events the
+That matches the promise in § 2d of the privacy policy: for email events the
 application logs "only the domain of the address […], never the
 address itself."
 
@@ -648,7 +652,7 @@ through the SSO provider; that is a future design.
 ## 10. Privacy-policy text update
 
 The deletion feature requires two paragraph rewrites in
-`app/templates/privacy.html`. Both are fully specified here so
+[filemorph.io's privacy policy](https://filemorph.io/privacy). Both are fully specified here so
 the implementing sprint can apply them verbatim.
 
 ### § 2b — User accounts (Cloud Edition)

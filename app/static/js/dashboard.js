@@ -263,7 +263,7 @@ async function confirmDeleteAccount() {
     });
   } catch (err) { /* network error: the generic message below */ }
   if (res && res.status === 204) {
-    // Drop exactly the three keys the app writes (see privacy.html §6).
+    // Drop exactly the three keys the app writes, the legacy one included.
     localStorage.removeItem('fm_access_token');
     localStorage.removeItem('fm_refresh_token');
     localStorage.removeItem('filemorph_api_key');

@@ -216,28 +216,3 @@ def test_no_audit_payload_keeps_email_derived_data(client, monkeypatch):
         for column, stored in row.items():
             for value in forbidden:
                 assert value not in str(stored), f"{row['event_type']}.{column} keeps {value!r}"
-
-
-@pytest.mark.parametrize(
-    ("path", "phrases", "foreign"),
-    [
-        (
-            "/en/privacy",
-            ["not a hash of it, not its domain", "up to and including 12 October 2026"],
-            [],
-        ),
-        (
-            "/de/privacy",
-            [
-                "weder die Adresse noch einen Hash davon noch ihre Domain",
-                "bis einschließlich 12. Oktober 2026",
-            ],
-            # A missing or fuzzy translation falls back to English silently.
-            ["New entries record your email address", "Entries written up to and including"],
-        ),
-    ],
-)
-def test_privacy_page_says_audit_entries_keep_no_email_data(client, path, phrases, foreign):
-    body = client.get(path).text
-    assert [p for p in phrases if p not in body] == []
-    assert [p for p in foreign if p in body] == []

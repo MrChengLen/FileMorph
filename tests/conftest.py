@@ -171,12 +171,28 @@ def redact_enabled():
     g.update(saved_g)
 
 
+OPERATOR_PAGES = Path(__file__).parent / "support" / "operator_pages"
+
+
 @pytest.fixture
-def every_page_on(monkeypatch, redact_enabled, accounts_on):
+def operator_pages(monkeypatch):
+    """Give the instance an imprint, privacy policy and terms of use, as
+    OPERATOR_PAGES_DIR does: stand-in texts in both languages
+    (tests/support/operator_pages/). Without them the three pages 404 and
+    nothing links to them. One surface: routes and templates both read the
+    setting per request."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "operator_pages_dir", str(OPERATOR_PAGES))
+
+
+@pytest.fixture
+def every_page_on(monkeypatch, redact_enabled, accounts_on, operator_pages):
     """Open every gated page as well: /pricing, /enterprise, /cancel, /redact,
-    /device-check and the account pages (/login, /dashboard …, via
-    ``accounts_on``). Same two surfaces as ``redact_enabled``: ``settings`` for
-    the route's 404 gate, the Jinja globals for the template."""
+    /device-check, the account pages (/login, /dashboard …, via
+    ``accounts_on``) and the legal pages (``operator_pages``). Same two
+    surfaces as ``redact_enabled``: ``settings`` for the route's 404 gate,
+    the Jinja globals for the template."""
     from app.core.config import settings
     from app.core.templates import templates
 

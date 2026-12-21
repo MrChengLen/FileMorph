@@ -238,9 +238,10 @@
           <div class="space-y-2">
             <p class="text-eyebrow uppercase text-ink-faint">{{ _('Legal') }}</p>
             <nav class="flex flex-col" aria-label="{{ _('Legal') }}">
-              <a href="{{ localized_url('/privacy', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Privacy Policy') }}</a>
-              <a href="{{ localized_url('/terms', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Terms of Use') }}</a>
-              <a href="{{ localized_url('/impressum', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Impressum') }}</a>
+              {# The operator's own texts (OPERATOR_PAGES_DIR): only those that exist. #}
+              {% if operator_page_available('privacy') %}<a href="{{ localized_url('/privacy', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Privacy Policy') }}</a>{% endif %}
+              {% if operator_page_available('terms') %}<a href="{{ localized_url('/terms', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Terms of Use') }}</a>{% endif %}
+              {% if operator_page_available('impressum') %}<a href="{{ localized_url('/impressum', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Impressum') }}</a>{% endif %}
               <a href="{{ localized_url('/contact', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Contact') }}</a>
               {# § 312k BGB "Kündigungsbutton": permanently reachable without login on every page. Deliberately a notch brighter than its neighbours — the law requires it to be clearly legible. #}
               {% if stripe_enabled %}<a href="{{ localized_url('/cancel', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Cancel contracts here') }}</a>{% endif %}

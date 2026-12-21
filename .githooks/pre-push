@@ -17,7 +17,7 @@ ZERO=0000000000000000000000000000000000000000
 REMOTE=$1
 
 # Same patterns as pre-commit — keep in sync.
-ALLOW_RE='^(app/templates/(impressum|privacy|terms)\.html|COMMERCIAL-LICENSE\.md|docs/gdpr-account-deletion-design\.md|docs/api-usage-guide\.md|docs/self-hosting\.md|docs/dpa-template\.md|docs/dpa-tom-annex\.md|docs/records-of-processing-template\.md|docs/commercial-license-agreement-template\.md|docs/vendor-security-questionnaire\.md|docs/email-setup\.md|docs-internal/.*|\.githooks/.*|\.github/workflows/scope-guard\.yml|\.github/workflows/notify-ops\.yml|CHANGELOG\.md|locale/.*\.(po|pot)|\.env\.example)$'
+ALLOW_RE='^(COMMERCIAL-LICENSE\.md|docs/gdpr-account-deletion-design\.md|docs/api-usage-guide\.md|docs/self-hosting\.md|docs/dpa-template\.md|docs/dpa-tom-annex\.md|docs/records-of-processing-template\.md|docs/commercial-license-agreement-template\.md|docs/vendor-security-questionnaire\.md|docs/email-setup\.md|docs-internal/.*|\.githooks/.*|\.github/workflows/scope-guard\.yml|\.github/workflows/notify-ops\.yml|CHANGELOG\.md|\.env\.example)$'
 PATTERNS='lennart@filemorph\.io|Reetwerder|21029 Hamburg'
 OPS_PATTERNS='/opt/filemorph(/|$|[[:space:]])|/var/log/filemorph|/home/deploy([[:space:]]|/)|Hetzner CX|HETZNER_HOST|HETZNER_SSH_USER|HETZNER_SSH_KEY|OPS_REPO_DISPATCH_PAT|GHCR_PAT|appleboy/ssh-action'
 SECRET_ASSIGN='(JWT_SECRET|SMTP_PASSWORD|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|DATABASE_URL|API_KEY|POSTGRES_PASSWORD|GHCR_PAT|OPS_REPO_DISPATCH_PAT|HETZNER_SSH_KEY)[[:space:]]*=[[:space:]]*[^[:space:]$]'
@@ -28,6 +28,16 @@ FORBIDDEN_PATHS='^(compose\.prod\.yml|deploy\.sh|\.env\.production(\..*)?|CLAUDE
 # Private identifiers: checked by the shared private-identifiers.sh against a
 # local, untracked list.
 . "$(dirname "$0")/private-identifiers.sh"
+
+# For the file list of each pushed ref below. This trap replaces the private
+# check's, so it removes that one's directory too.
+NAMES_TMP=$(mktemp -d)
+trap 'rm -rf "$NAMES_TMP" ${PRIVATE_TMP:+"$PRIVATE_TMP"}' EXIT
+trap 'exit 1' HUP INT TERM
+# The diffs below take a file name literally (--literal-pathspecs), which git
+# refuses next to the glob or the case-insensitive pathspec setting from the
+# environment.
+unset GIT_GLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 FAIL=0
 
@@ -43,9 +53,10 @@ while read local_ref local_sha remote_ref remote_sha; do
     base="$remote_sha"
   fi
 
-  # Before the file list below: it skips renamed files and can be empty. Every
-  # commit not yet on this remote counts, back to the first commit of a history
-  # unrelated to origin's. Skipped: what this remote had when last fetched (its
+  # Commit by commit, not from the net change the file list below shows, in
+  # which a value added and removed again leaves no trace. Every commit not
+  # yet on this remote counts, back to the first commit of a history unrelated
+  # to origin's. Skipped: what this remote had when last fetched (its
   # remote-tracking refs), its old tip if the clone has that commit (git log
   # fails on an unknown SHA), and what origin, the public repository, has,
   # also when the push goes to a URL. The private check never shows the value,
@@ -63,43 +74,87 @@ while read local_ref local_sha remote_ref remote_sha; do
     FAIL=1
   fi
 
-  CHANGED=$(git diff --name-only --diff-filter=ACM "$base".."$local_sha" --)
-  if [ -z "$CHANGED" ]; then
-    continue
+  # The changed files, one name per line, exactly as stored. Without -z, git
+  # quotes a name with a tab or an umlaut, which no rule below would match,
+  # and a loop over its output would split names at spaces. --no-renames: git
+  # lists a moved file as a rename, which --diff-filter=AMT leaves out, so it
+  # counts as added under its new name; T is a file whose type changed, such
+  # as a symlink that became a regular file. A name with a line break, another
+  # control character or a backslash blocks before any rule prints it: in a
+  # list of one name per line, a line feed would make it two names, a carriage
+  # return or an escape sequence would rewrite the terminal, as would a
+  # control character beyond ASCII (U+0080 to U+009F; terminals may read
+  # U+009B as the start of an escape sequence), and Git for Windows reads a
+  # backslash as a slash, so the diff below would show another file. git's
+  # own list, with core.quotePath on, shows such a name in quotes, with
+  # escape codes.
+  git diff --no-renames --name-only -z --diff-filter=AMT "$base".."$local_sha" -- > "$NAMES_TMP/z"
+  if ! LC_ALL=C tr -d '\001-\010\012-\037\177\\' < "$NAMES_TMP/z" | cmp -s - "$NAMES_TMP/z" ||
+    LC_ALL=C grep -aq "$(printf '\302[\200-\237]')" "$NAMES_TMP/z"; then
+    echo "BLOCK [pre-push]: a file name up to $local_sha contains a line break, another control character or a backslash. Rename the file:" >&2
+    git -c core.quotePath=true diff --no-renames --name-only --diff-filter=AMT "$base".."$local_sha" -- | LC_ALL=C grep -E '\\([abfnrv\\]|[01][0-7][0-7]|302\\2[0-3][0-7])' >&2 || true
+    exit 1
   fi
+  LC_ALL=C tr '\000' '\n' < "$NAMES_TMP/z" > "$NAMES_TMP/names"
 
-  for f in $CHANGED; do
+  # printf, not echo: the echo of dash and of macOS's sh turns backslash
+  # sequences in a name or line into control codes, and ends at a "\c".
+  # --literal-pathspecs: a name with '*', '?' or '[' means that one file.
+  # Limited to that one name, the diff of a moved file shows all its lines as
+  # added: it has no old name to pair them with.
+  # --no-color and --no-ext-diff: colors and an external diff tool from the
+  # user's git config would hide the '+' of an added line. --text: git shows
+  # no line of a file it takes for binary, such as UTF-16 text (Windows
+  # PowerShell 5.1 writes it with ">"), one with a NUL byte in its first 8,000
+  # bytes, or one marked -diff. Text conversion stays on: Git for Windows
+  # shows Word files as text through it. Where conversion fails, as Git for
+  # Windows' does for an ending in mixed case such as ".Pdf", the diff runs
+  # again without it. A diff git cannot show at all blocks, as it leaves
+  # nothing to check. Added lines count from a file's first hunk (@@) on: one
+  # whose text starts with "++" shows as "+++", like the line above the hunks
+  # that names the file. The lines are read byte by byte (LC_ALL=C), as grep
+  # leaves lines out otherwise: in a UTF-8 locale one that is not UTF-8, such
+  # as one saved in Latin-1, and the lines of a diff that holds a NUL byte.
+  # The NUL bytes go first: the shell would drop them anyway, with a warning,
+  # and without them the ASCII characters of UTF-16 text match.
+  while IFS= read -r f <&3; do
     # Forbidden ops-only filenames — check unconditionally (no ALLOW_RE bypass).
-    if echo "$f" | grep -Eq "$FORBIDDEN_PATHS"; then
-      echo "BLOCK [pre-push]: $f is ops-only and must never land in the public repo. Move to MrChengLen/filemorph-ops instead." >&2
+    if printf '%s\n' "$f" | LC_ALL=C grep -Eq "$FORBIDDEN_PATHS"; then
+      printf '%s\n' "BLOCK [pre-push]: $f is ops-only and must never land in the public repo. Move to MrChengLen/filemorph-ops instead." >&2
       FAIL=1
     fi
-    if echo "$f" | grep -Eq "$INTERNAL_PATHS"; then
-      echo "BLOCK [pre-push]: $f belongs in docs-internal/ (operations-internal, not for self-hosters)." >&2
+    if printf '%s\n' "$f" | LC_ALL=C grep -Eq "$INTERNAL_PATHS"; then
+      printf '%s\n' "BLOCK [pre-push]: $f belongs in docs-internal/ (operations-internal, not for self-hosters)." >&2
       FAIL=1
     fi
     # Content-pattern checks honor ALLOW_RE.
-    if echo "$f" | grep -Eq "$ALLOW_RE"; then
+    if printf '%s\n' "$f" | LC_ALL=C grep -Eq "$ALLOW_RE"; then
       continue
     fi
-    ADDITIONS=$(git diff "$base".."$local_sha" -- "$f" | grep -E "^\+" | grep -Ev "^\+\+\+" || true)
-    if echo "$ADDITIONS" | grep -Eq "$PATTERNS"; then
-      echo "BLOCK [pre-push]: $f contains a personal identifier (Impressum e-mail / address)." >&2
+    if ! git --literal-pathspecs diff --no-color --no-ext-diff --text "$base".."$local_sha" -- "$f" > "$NAMES_TMP/diff" 2>/dev/null &&
+      ! git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv --text "$base".."$local_sha" -- "$f" > "$NAMES_TMP/diff"; then
+      printf '%s\n' "BLOCK [pre-push]: git could not show the changes of $f up to $local_sha (see above)." >&2
+      FAIL=1
+      continue
+    fi
+    ADDITIONS=$(LC_ALL=C tr -d '\000' < "$NAMES_TMP/diff" | LC_ALL=C awk '/^diff --git /{h=1} /^@@/{h=0; next} !h && /^[+]/')
+    if printf '%s\n' "$ADDITIONS" | LC_ALL=C grep -Eq "$PATTERNS"; then
+      printf '%s\n' "BLOCK [pre-push]: $f contains a personal identifier (Impressum e-mail / address)." >&2
       FAIL=1
     fi
-    if echo "$ADDITIONS" | grep -Eq "$OPS_PATTERNS"; then
-      echo "BLOCK [pre-push]: $f contains an ops-content pattern (server path / Hetzner / deploy-secret variable). This belongs in MrChengLen/filemorph-ops." >&2
+    if printf '%s\n' "$ADDITIONS" | LC_ALL=C grep -Eq "$OPS_PATTERNS"; then
+      printf '%s\n' "BLOCK [pre-push]: $f contains an ops-content pattern (server path / Hetzner / deploy-secret variable). This belongs in MrChengLen/filemorph-ops." >&2
       FAIL=1
     fi
-    if echo "$ADDITIONS" | grep -Eq "$SECRET_ASSIGN"; then
-      echo "BLOCK [pre-push]: $f appears to contain a secret-value assignment (.env-like)." >&2
+    if printf '%s\n' "$ADDITIONS" | LC_ALL=C grep -Eq "$SECRET_ASSIGN"; then
+      printf '%s\n' "BLOCK [pre-push]: $f appears to contain a secret-value assignment (.env-like)." >&2
       FAIL=1
     fi
-    if echo "$ADDITIONS" | grep -Eq "$SECRET_VALUES"; then
-      echo "BLOCK [pre-push]: $f looks like it contains a leaked secret token. Rotate the credential immediately." >&2
+    if printf '%s\n' "$ADDITIONS" | LC_ALL=C grep -Eq "$SECRET_VALUES"; then
+      printf '%s\n' "BLOCK [pre-push]: $f looks like it contains a leaked secret token. Rotate the credential immediately." >&2
       FAIL=1
     fi
-  done
+  done 3< "$NAMES_TMP/names"
 done
 
 if [ "$FAIL" = "1" ]; then

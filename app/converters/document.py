@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
+import codecs
 import email.message
 import logging
 import os
@@ -10,12 +11,14 @@ import signal
 import subprocess
 import zipfile
 from pathlib import Path
+from typing import IO
 
 from app.converters._ghostscript import _GS_BINARY_NAMES
 from app.converters.base import (
     BaseConverter,
     EncryptedPdfError,
     InvalidInputError,
+    OutputTooLargeError,
     UnsupportedPdfEncryptionError,
     read_utf8_text,
 )
@@ -44,6 +47,28 @@ def _deny_url_fetcher():
             raise OSError("Network access disabled")
 
     return _DenyURLFetcher()
+
+
+def _in_child(
+    converter: BaseConverter, input_path: Path, output_path: Path, *, max_output_bytes: int | None
+) -> str:
+    """The text an ``isolated`` converter writes for ``input_path``.
+
+    The converter runs in a child process with memory and time limits
+    (``BaseConverter.run``) and writes into a file next to ``output_path``,
+    which is gone again afterwards: once the response starts, only the result
+    may be left in the request's temp folder. A file past ``max_output_bytes``
+    (the caller's output cap) is not read in: a small upload can make the
+    child write hundreds of megabytes.
+    """
+    part = output_path.with_name(f"{output_path.stem}.part")
+    try:
+        converter.run(input_path, part)
+        if max_output_bytes is not None and part.stat().st_size > max_output_bytes:
+            raise OutputTooLargeError
+        return part.read_bytes().decode("utf-8")
+    finally:
+        part.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -78,20 +103,80 @@ _COMPLEXITY_FEATURE_TO_LABEL = {
 }
 
 
+# A Word document whose parts add up to more than this unpacked is refused
+# before anything unpacks it: a small upload can unpack to gigabytes (a "zip
+# bomb"), and LibreOffice, mammoth and python-docx hold a document several
+# times its unpacked size in memory. The sizes come from the ZIP's directory,
+# and Python's zipfile (mammoth, python-docx) returns no more of a part than
+# that for the two ways Word packs a part, stored and deflated. Some Python
+# versions unpack a part packed any other way (bzip2, LZMA) whole, whatever
+# size the directory states, so such a file is refused too.
+_MAX_UNPACKED_BYTES = 300 * 1024 * 1024
+_WORD_PACKING = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+_DOCX_TOO_LARGE = (
+    "This Word document is too large to convert once unpacked, or packed in a way "
+    "Word doesn't use. Split it into smaller documents, or save it as a PDF in "
+    "Word, and try again."
+)
+
+
+def _unpacked_within_limit(path: Path) -> bool:
+    """Whether the parts of the ZIP at ``path`` are packed the way Word
+    packs them (``_WORD_PACKING``) and add up to at most
+    ``_MAX_UNPACKED_BYTES`` unpacked, read from its directory without
+    unpacking anything. A file that isn't a readable ZIP passes: whatever
+    reads it next reports that itself."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            parts = zf.infolist()
+    except (zipfile.BadZipFile, OSError):
+        return True
+    return (
+        all(part.compress_type in _WORD_PACKING for part in parts)
+        and sum(part.file_size for part in parts) <= _MAX_UNPACKED_BYTES
+    )
+
+
+# ``word/document.xml`` is scanned a chunk at a time: unpacked it can be far
+# larger than the upload. Each chunk is scanned together with the end of the
+# one before, so a tag split between the two is found too.
+_SCAN_CHUNK_BYTES = 1024 * 1024
+_SCAN_OVERLAP_CHARS = 256  # longer than any tag the scan looks for
+_SECTION_TAG = "<w:sectPr"
+# Bounded and ending at the next tag, so the search takes time in step
+# with the text.
+_MULTILEVEL_ITEM = re.compile(r'<w:ilvl\b[^<>]{0,200}w:val="[1-9]')
+
+
+def _scan_document_xml(xml: IO[bytes]) -> tuple[int, bool, bool]:
+    """The number of ``<w:sectPr>`` tags in ``word/document.xml`` and whether
+    it holds equations and multi-level list items."""
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="ignore")
+    sections, equations, multilevel = 0, False, False
+    carried = ""
+    while chunk := xml.read(_SCAN_CHUNK_BYTES):
+        text = carried + decoder.decode(chunk)
+        # Only the tags that end in the new chunk: the others were counted before.
+        sections += text.count(_SECTION_TAG, max(0, len(carried) - len(_SECTION_TAG) + 1))
+        equations = equations or "<m:oMath" in text
+        multilevel = multilevel or _MULTILEVEL_ITEM.search(text) is not None
+        carried = text[-_SCAN_OVERLAP_CHARS:]
+    return sections, equations, multilevel
+
+
 def _detect_docx_complexity(input_path: Path) -> dict[str, bool]:
     """Inspect the DOCX as a ZIP and return a feature-presence map.
 
     A DOCX is an OPC ZIP container; complex features ship as additional
-    XML parts. Probing the namelist + a quick regex over
-    ``word/document.xml`` is enough to decide whether the doc carries
+    XML parts. Probing the namelist + a scan of ``word/document.xml``
+    (``_scan_document_xml``) is enough to decide whether the doc carries
     anything mammoth would silently lose. We deliberately don't parse the
     XML — feature detection is a routing hint, not a validator.
     """
     flags = {key: False for key in _COMPLEXITY_FEATURE_TO_LABEL}
     try:
         with zipfile.ZipFile(input_path) as zf:
-            names = zf.namelist()
-            for name in names:
+            for name in zf.namelist():
                 if name == "word/footnotes.xml":
                     flags["footnotes"] = True
                 elif name == "word/endnotes.xml":
@@ -103,9 +188,11 @@ def _detect_docx_complexity(input_path: Path) -> dict[str, bool]:
                 elif name.startswith("word/embeddings/"):
                     flags["ole"] = True
             try:
-                document_xml = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+                xml = zf.open("word/document.xml")
             except KeyError:
-                document_xml = ""
+                return flags
+            with xml:
+                sections, equations, multilevel = _scan_document_xml(xml)
     except (zipfile.BadZipFile, OSError):
         # Not a valid DOCX (or unreadable) — let the engine itself raise
         # a clearer error downstream. No complexity flags = mammoth path.
@@ -114,17 +201,13 @@ def _detect_docx_complexity(input_path: Path) -> dict[str, bool]:
     # Multi-section layout — more than one ``<w:sectPr>`` means at least
     # one mid-document section break (landscape pages, two-column inserts,
     # different headers per section).
-    if document_xml.count("<w:sectPr") > 1:
-        flags["sections"] = True
+    flags["sections"] = sections > 1
     # OMML / MathML equations — Word stores them inline as ``<m:oMath>``.
-    if "<m:oMath" in document_xml:
-        flags["equations"] = True
+    flags["equations"] = equations
     # Multi-level numbered lists — ``<w:ilvl w:val="N">`` with N>0.
     # mammoth flattens these to nested <ol> without the original number
     # format strings, breaking § references in legal briefs.
-    if re.search(r'<w:ilvl[^>]+w:val="[1-9]', document_xml):
-        flags["multilevel_lists"] = True
-
+    flags["multilevel_lists"] = multilevel
     return flags
 
 
@@ -230,8 +313,8 @@ def _soffice_child_env(shim_dir: Path, scratch_dir: Path) -> dict[str, str]:
     instead of piling up in the system temp dir after a timeout. The app
     process environment is never mutated, so FileMorph's own PDF/A path
     (``_ghostscript._GS_BINARY``, resolved in this process) still finds the
-    real ``gs``; the pure-Python (mammoth) path runs in-process and is
-    unaffected either way.
+    real ``gs``; the pure-Python (mammoth) path runs in a child of its own
+    (``BaseConverter.run``) and is unaffected either way.
     """
     env = {k: v for k, v in os.environ.items() if not _is_secret_env_name(k)}
     env["PATH"] = os.pathsep.join(filter(None, [str(shim_dir), os.environ.get("PATH", "")]))
@@ -335,20 +418,39 @@ def _convert_via_libreoffice(input_path: Path, output_path: Path, timeout_s: int
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def _convert_via_mammoth(input_path: Path, output_path: Path) -> bool:
-    """Pure-Python fallback: mammoth → HTML → WeasyPrint.
+class _DocxToHtmlBody(BaseConverter):
+    """DOCX → the HTML of its body, with mammoth, in a child process with
+    memory and time limits (``BaseConverter.run``): a small upload can hold a
+    document mammoth needs gigabytes and minutes for. The first line it
+    writes is ``1`` if mammoth reported a warning, else ``0``; the HTML
+    follows."""
+
+    isolated = True
+
+    def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
+        import mammoth  # local import — keeps startup fast for self-hosters who only convert images
+
+        with input_path.open("rb") as f:
+            result = mammoth.convert_to_html(f)
+        had_warnings = any(m.type == "warning" for m in result.messages)
+        output_path.write_bytes(f"{int(had_warnings)}\n{result.value}".encode())
+        return output_path
+
+
+def _convert_via_mammoth(
+    input_path: Path, output_path: Path, *, max_output_bytes: int | None
+) -> bool:
+    """Pure-Python fallback: mammoth → HTML (in a child process) → WeasyPrint.
 
     Returns True iff mammoth raised conversion warnings (i.e. structural
-    fidelity loss the caller should know about).
+    fidelity loss the caller should know about). HTML past
+    ``max_output_bytes`` raises :class:`OutputTooLargeError` before
+    WeasyPrint gets it.
     """
-    import mammoth  # local import — keeps startup fast for self-hosters who only convert images
     import weasyprint
 
-    with open(input_path, "rb") as f:
-        result = mammoth.convert_to_html(f)
-    html_body = result.value
-    had_warnings = any(m.type == "warning" for m in result.messages)
-
+    html = _in_child(_DocxToHtmlBody(), input_path, output_path, max_output_bytes=max_output_bytes)
+    warned, _, html_body = html.partition("\n")
     full_html = (
         "<!DOCTYPE html><html><head>"
         "<style>body{font-family:sans-serif;margin:2cm;line-height:1.6}"
@@ -357,7 +459,7 @@ def _convert_via_mammoth(input_path: Path, output_path: Path) -> bool:
         f"</head><body>{html_body}</body></html>"
     )
     weasyprint.HTML(string=full_html, url_fetcher=_deny_url_fetcher()).write_pdf(str(output_path))
-    return had_warnings
+    return warned == "1"
 
 
 @register(("docx", "pdf"))
@@ -380,6 +482,8 @@ class DocxToPdfConverter(BaseConverter):
         # picking up a stale module-level reference.
         from app.core.config import settings
 
+        if not _unpacked_within_limit(input_path):
+            raise InvalidInputError(_DOCX_TOO_LARGE, code="file_too_complex")
         flags = _detect_docx_complexity(input_path)
         is_complex = _docx_is_complex(flags)
         soffice = _soffice_available()
@@ -411,7 +515,9 @@ class DocxToPdfConverter(BaseConverter):
                 )
                 self.warnings.append("engine=mammoth_fallback")
                 self.warnings.append("reason=soffice_runtime_error")
-                had = _convert_via_mammoth(input_path, output_path)
+                had = _convert_via_mammoth(
+                    input_path, output_path, max_output_bytes=kwargs.get("max_output_bytes")
+                )
                 self.engine_used = "mammoth"
                 if had:
                     # mammoth flagged structural simplifications. Surface the
@@ -422,7 +528,9 @@ class DocxToPdfConverter(BaseConverter):
             return output_path
 
         # engine == "mammoth"
-        had = _convert_via_mammoth(input_path, output_path)
+        had = _convert_via_mammoth(
+            input_path, output_path, max_output_bytes=kwargs.get("max_output_bytes")
+        )
         self.engine_used = "mammoth"
         if is_complex:
             for feat, present in flags.items():
@@ -438,9 +546,15 @@ class DocxToPdfConverter(BaseConverter):
 # ---------------------------------------------------------------------------
 @register(("docx", "txt"))
 class DocxToTxtConverter(BaseConverter):
+    # In a child process with memory and time limits: python-docx holds the
+    # whole document, several times its unpacked size.
+    isolated = True
+
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         from docx import Document  # python-docx
 
+        if not _unpacked_within_limit(input_path):
+            raise InvalidInputError(_DOCX_TOO_LARGE, code="file_too_complex")
         # Closed on every path: an upload that is still open can't be deleted on Windows.
         with input_path.open("rb") as upload:
             doc = Document(upload)
@@ -454,6 +568,10 @@ class DocxToTxtConverter(BaseConverter):
 # ---------------------------------------------------------------------------
 @register(("txt", "pdf"))
 class TxtToPdfConverter(BaseConverter):
+    # In a child process with memory and time limits: reportlab keeps every
+    # page in memory until it saves, so a long text holds a lot of it.
+    isolated = True
+
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         from reportlab.lib.pagesizes import A4
         from reportlab.pdfgen import canvas
@@ -545,13 +663,30 @@ class PdfToTxtConverter(BaseConverter):
 # ---------------------------------------------------------------------------
 # Markdown → HTML
 # ---------------------------------------------------------------------------
-@register(("md", "html"))
-class MarkdownToHtmlConverter(BaseConverter):
+class _MarkdownToHtmlBody(BaseConverter):
+    """Markdown → the HTML of its body, in a child process with memory and
+    time limits (``BaseConverter.run``): for some input python-markdown needs
+    time that grows with the square of the text, over ten seconds for 40 KB."""
+
+    isolated = True
+
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         import markdown
 
-        src = read_utf8_text(input_path)
-        html = markdown.markdown(src, extensions=["tables", "fenced_code"])
+        html = markdown.markdown(read_utf8_text(input_path), extensions=["tables", "fenced_code"])
+        output_path.write_bytes(html.encode())
+        return output_path
+
+
+@register(("md", "html"))
+class MarkdownToHtmlConverter(BaseConverter):
+    def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
+        html = _in_child(
+            _MarkdownToHtmlBody(),
+            input_path,
+            output_path,
+            max_output_bytes=kwargs.get("max_output_bytes"),
+        )
         output_path.write_text(f"<!DOCTYPE html><html><body>{html}</body></html>", encoding="utf-8")
         return output_path
 
@@ -562,11 +697,14 @@ class MarkdownToHtmlConverter(BaseConverter):
 @register(("md", "pdf"))
 class MarkdownToPdfConverter(BaseConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
-        import markdown
         import weasyprint
 
-        src = read_utf8_text(input_path)
-        html = markdown.markdown(src, extensions=["tables", "fenced_code"])
+        html = _in_child(
+            _MarkdownToHtmlBody(),
+            input_path,
+            output_path,
+            max_output_bytes=kwargs.get("max_output_bytes"),
+        )
         full_html = (
             "<!DOCTYPE html><html><head>"
             "<style>body{font-family:sans-serif;margin:2cm;line-height:1.6}</style>"

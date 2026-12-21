@@ -147,11 +147,12 @@ def _new_address(label: str) -> str:
 def test_register_stops_at_the_address_budget(client, rate_limiter_enabled, mail_sent, caplog):
     """Ten accounts for one inbox, each from a new IP and spelled another
     way, each get their verification email. The eleventh spelling gets a 429
-    without Retry-After and no account; another address is not affected."""
+    without Retry-After and no account; another address is not affected.
+    (Upper and lower case alone would not make another account.)"""
     caplog.set_level(logging.INFO)
     local = _new_address("reg").split("@")[0]
-    spellings = [f"{local}@example.com", f"{local.upper()}@Example.com"] + [
-        f"{local}+{i}@example.com" for i in range(PER_DAY - 2)
+    spellings = [f"{local}@example.com", f"{local.upper()}+0@Example.com"] + [
+        f"{local}+{i}@example.com" for i in range(1, PER_DAY - 1)
     ]
     for n, email in enumerate(spellings):
         res = _register(n, email)

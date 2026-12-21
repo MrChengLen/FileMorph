@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     # its operator runs one. filemorph.io sets its own in its deployment env.
     status_page_url: str = ""
 
+    # The folder with the operator's imprint, privacy policy and terms of use
+    # (app/core/operator_pages.py; docs/self-hosting.md, "Add your legal pages").
+    # FileMorph ships none: each instance needs texts of its own. Empty = none
+    # of the three pages exists and nothing links to them.
+    operator_pages_dir: str = ""
+
     # S10-lite analytics: per-day counter increments for page views,
     # conversions, registrations, failures and refused requests. Default on —
     # the counters are aggregates only, no personal data, no cookie-banner

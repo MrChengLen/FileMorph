@@ -1113,11 +1113,11 @@ prior-notice rule.
 
 | Artefact | Where |
 |---|---|
-| Public privacy notice | `https://filemorph.io/privacy` and `app/templates/privacy.html` |
-| Imprint (TMG § 5 / DDG § 5) | `https://filemorph.io/impressum` and `app/templates/impressum.html` |
-| Terms of service | `https://filemorph.io/terms` and `app/templates/terms.html` |
+| Public privacy notice | `https://filemorph.io/privacy` |
+| Imprint (TMG § 5 / DDG § 5) | `https://filemorph.io/impressum` |
+| Terms of service | `https://filemorph.io/terms` |
 | Public contact form (DDG § 5 second channel) | `https://filemorph.io/contact` |
-| Cookie / consent posture | No consent banner needed and none shown — the application sets no HTTP cookies at all, uses no analytics and no advertising cookies, and its pages load nothing from other domains. A dismissible, purely informational notice states this to first-time visitors; its dismissal flag and the signed-in JWT tokens live in browser localStorage and are strictly-necessary, not subject to consent under TDDDG § 25(2) (formerly TTDSG). On filemorph.io, Cloudflare may set its `cf_clearance` cookie once a visitor passes a security check — strictly necessary as well (TDDDG § 25(2) no. 2). The reasoning is documented in `app/templates/privacy.html`. |
+| Cookie / consent posture | No consent banner needed and none shown — the application sets no HTTP cookies at all, uses no analytics and no advertising cookies, and its pages load nothing from other domains. A dismissible, purely informational notice states this to first-time visitors; its dismissal flag and the signed-in JWT tokens live in browser localStorage and are strictly-necessary, not subject to consent under TDDDG § 25(2) (formerly TTDSG). On filemorph.io, Cloudflare may set its `cf_clearance` cookie once a visitor passes a security check — strictly necessary as well (TDDDG § 25(2) no. 2). The reasoning is documented in § 6 of filemorph.io's privacy policy. |
 | Sub-processors | [`docs/sub-processors.md`](./sub-processors.md) |
 | DPA template | [`docs/dpa-template.md`](./dpa-template.md) + [`docs/dpa-tom-annex.md`](./dpa-tom-annex.md) |
 | Records of processing | [`docs/records-of-processing-template.md`](./records-of-processing-template.md) |

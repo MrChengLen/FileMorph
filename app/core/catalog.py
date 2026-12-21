@@ -22,8 +22,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.core import operator_pages
 from app.core.config import settings
 from app.core.convert_pairs import format_label
+from app.core.operator_pages import OperatorPage
 
 
 # eq=False: the label dicts make a Page unhashable, and nothing compares pages.
@@ -39,6 +41,9 @@ class Page:
     # nowhere. Its route has to 404 then too (IA rule G5: one flag,
     # identical on every surface); tests/test_catalog.py checks that it does.
     gate: str | None = None
+    # A legal page whose text the operator supplies (app/core/operator_pages.py):
+    # without one, the page is listed nowhere and its route 404s, like a gate.
+    operator: OperatorPage | None = None
     # The page's ``/llms.txt`` bullet as (link text, description). Convert
     # pages get theirs from the format labels.
     llms: tuple[str, str] | None = None
@@ -389,9 +394,9 @@ PAGES: tuple[Page, ...] = (
     Page("/pricing", "info", priority="0.8", gate="pricing_page_enabled"),
     Page("/enterprise", "info", priority="0.8", gate="pricing_page_enabled"),
     Page("/security", "info"),
-    Page("/privacy", "legal", priority="0.3"),
-    Page("/terms", "legal", priority="0.3"),
-    Page("/impressum", "legal", priority="0.3"),
+    Page("/privacy", "legal", priority="0.3", operator=OperatorPage.PRIVACY),
+    Page("/terms", "legal", priority="0.3", operator=OperatorPage.TERMS),
+    Page("/impressum", "legal", priority="0.3", operator=OperatorPage.IMPRESSUM),
     Page("/contact", "legal", priority="0.3"),
 )
 
@@ -427,6 +432,8 @@ assert all(page.gate is None and page.icon in ICONS for page in _CHIPS), (
 
 def enabled(page: Page) -> bool:
     """Whether the page exists on this deployment, read at call time."""
+    if page.operator is not None:
+        return operator_pages.available(page.operator)
     return page.gate is None or bool(getattr(settings, page.gate))
 
 

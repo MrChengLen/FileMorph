@@ -46,7 +46,7 @@ def test_sitemap_xml_serves_valid_with_url_entries(client):
     )
 
 
-def test_sitemap_includes_hreflang_alternates_per_url(client):
+def test_sitemap_includes_hreflang_alternates_per_url(client, operator_pages):
     """Each ``<url>`` block must carry ``<xhtml:link rel="alternate">``
     tags for x-default, de, and en — without these Google treats
     /de/impressum and /en/imprint as duplicate content rather than
@@ -278,8 +278,8 @@ def test_pricing_renders_live_buttons_with_waiver_gate_when_stripe_enabled(clien
     """Live mode: upgrade buttons are gated behind a §356 (5) BGB withdrawal-
     waiver checkbox. The button starts as ``disabled`` and ``pricing.js``
     unlocks it once the user actively ticks the matching waiver checkbox.
-    Without this two-step consent the §356 (5) BGB waiver in ``terms.html``
-    §9 cannot be enforced. We assert the structural anchors AND the
+    Without this two-step consent the §356 (5) BGB waiver in the terms of use
+    (§ 9 on filemorph.io) cannot be enforced. We assert the structural anchors AND the
     legally load-bearing label text here so a future refactor that removes
     either the gate or the §356/14-day disclosure fails loudly.
     """

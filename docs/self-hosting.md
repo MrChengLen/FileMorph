@@ -108,7 +108,7 @@ curl http://localhost:8000/api/v1/health
 
 ### 5. Set up outgoing email (once)
 
-The contact form (`/contact`, linked from the Impressum and the footer) sends
+The contact form (`/contact`, linked from the footer) sends
 each message to your inbox by email. Without SMTP it cannot: it tells visitors
 that sending is not set up and offers your address instead. Set the `SMTP_*`
 variables and `CONTACT_FORM_RECIPIENT_EMAIL` in `.env`, restart the container
@@ -116,6 +116,62 @@ and send yourself a test message through `/contact` — the walk-through,
 provider examples and a verification step are in
 [`docs/email-setup.md`](email-setup.md). The Cloud Edition's password resets,
 verification and cancellation confirmations use the same settings.
+
+### 6. Add your legal pages
+
+FileMorph ships no imprint, privacy policy or terms of use: they name the
+operator and say what the operator does with visitors' data, so each instance
+needs texts of its own. Until you add them, `/impressum`, `/privacy` and
+`/terms` answer 404 and nothing links to them, and the log says so at start-up.
+Whether you must publish them depends on where and how you run the instance
+(in Germany, for example, § 5 DDG and Art. 13 GDPR).
+
+Put one HTML file per page and language in a folder, mount it read-only and
+point `OPERATOR_PAGES_DIR` at it:
+
+```env
+# .env
+OPERATOR_PAGES_DIR=/app/legal-pages
+```
+
+```yaml
+# docker-compose.yml, service filemorph (the line is there, commented out)
+    volumes:
+      - ./legal-pages:/app/legal-pages:ro
+```
+
+| File | Page |
+|---|---|
+| `impressum.de.html`, `impressum.en.html` | imprint, `/impressum` (`/en/imprint`) |
+| `privacy.de.html`, `privacy.en.html` | privacy policy, `/privacy` |
+| `terms.de.html`, `terms.en.html` | terms of use, `/terms` |
+
+- **One language is enough.** A page exists as soon as it has a file in one
+  language; visitors in the other language get that text. The footer, the
+  sign-up and contact forms, the cookie notice and the note under each upload
+  button link only to pages that exist.
+- **Only the page's content.** Each file is plain HTML in UTF-8, at most
+  512 KiB, without `<html>`, `<head>`, `<body>` or `<h1>`: FileMorph renders
+  the heading and the page around it and styles the elements, so leave out
+  `class` and `style`. Use:
+  - `<section>` with an `<h2>` for each part, and a `<section>` with an `<h3>`
+    inside it for a subsection;
+  - `<p>`, `<ul>` or `<ol>` with `<li>`, `<a>`, `<strong>`, `<em>`, `<code>`,
+    `<small>`, `<br>` and `<address>`;
+  - `<aside>` for a highlighted box, such as the right to object, and a
+    `<footer>` at the end for a closing note.
+- **The line under the heading.** A file that opens with
+  `<p><small>…</small></p>`, such as the date of the text, shows it under
+  the page heading.
+- **Anchors.** The cookie notice links to `/privacy#cookies`: give that
+  section `id="cookies"`.
+- **Yours, as they are.** FileMorph inserts the files unchanged, like the
+  values in your `.env`, so put there only HTML you wrote or checked: the
+  Content Security Policy stops an inline script, not a form, a redirect or
+  a link. An edited file shows on the next page view, without a restart, and
+  so does one whose permissions you fixed. A file that is empty, larger than
+  512 KiB, not UTF-8, not readable for the container's user or a link to a
+  file outside the folder is skipped, with a warning in the log.
 
 ---
 
@@ -1209,10 +1265,11 @@ to `/cockpit`:
 docker compose exec filemorph python scripts/promote_admin.py you@example.com
 ```
 
-It looks the user up by email and sets `role=admin`; running it again
-on an already-promoted address is a no-op. A deleted account kept for
-the tax records is never promoted; if the address was registered
-again, the new account is. This is also the recovery path if the last
+It looks the user up by email, whatever the case of the letters A–Z,
+and sets `role=admin`; its output names the address as registered.
+Running it again on an already-promoted address is a no-op. A deleted
+account kept for the tax records is never promoted; if the address was
+registered again, the new account is. This is also the recovery path if the last
 admin was demoted — there is no other way back into the cockpit. It
 only sets the role: it does not reactivate a deactivated account.
 Requires `DATABASE_URL` (Cloud Edition).
@@ -1226,6 +1283,26 @@ docker compose up -d
 ```
 
 API keys in `./data/` are preserved across updates.
+
+The container applies new database migrations when it starts. Since
+migration `016_email_case_insensitive`, an email address is unique among
+live accounts whatever the case of its letters A–Z. If two live accounts
+have addresses that differ only in upper and lower case
+(`Anna@example.com`, `anna@example.com`), that migration stops before it
+changes anything and the container does not start; its log gives the
+number of such addresses, never the addresses. To list them, run in the database:
+
+```sql
+SELECT lower(email COLLATE "C") AS address, count(*) AS accounts
+FROM users WHERE deleted_at IS NULL
+GROUP BY lower(email COLLATE "C") HAVING count(*) > 1;
+```
+
+Start the release you ran before again (the database is as it was), ask
+the account holders which account to keep, and have them delete the other
+in the dashboard. An account deactivated in the cockpit still counts and
+cannot sign in to do so: reactivate it there first. A deleted account
+kept for the tax records does not count. Then update again.
 
 ---
 

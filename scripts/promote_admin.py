@@ -24,10 +24,9 @@ from pathlib import Path
 # Allow running from any working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import select
-
+from app.db.accounts import live_user_by_email
 from app.db.base import AsyncSessionLocal, engine
-from app.db.models import RoleEnum, User
+from app.db.models import RoleEnum
 
 
 async def _promote(email: str) -> int:
@@ -36,25 +35,24 @@ async def _promote(email: str) -> int:
         return 2
 
     async with AsyncSessionLocal() as session:
-        # ``deleted_at IS NULL``: a deleted account kept for the tax records
-        # is no account to promote, and it may share its address with one
-        # signed up since.
-        result = await session.execute(
-            select(User).where(User.email == email, User.deleted_at.is_(None))
-        )
+        # The address in any case. A deleted account kept for the tax
+        # records is no account to promote, and it may share its address
+        # with one signed up since: the lookup skips it.
+        result = await session.execute(live_user_by_email(email))
         user = result.scalar_one_or_none()
         if user is None:
             print(f"No user with email {email!r} found.", file=sys.stderr)
             return 1
 
+        # Named as registered: the address typed may differ in case.
         if user.role == RoleEnum.admin:
-            print(f"{email} is already an admin (no change).")
+            print(f"{user.email} is already an admin (no change).")
             return 0
 
         previous = user.role.value
         user.role = RoleEnum.admin
         await session.commit()
-        print(f"Promoted {email}: {previous} → admin")
+        print(f"Promoted {user.email}: {previous} → admin")
         return 0
 
 

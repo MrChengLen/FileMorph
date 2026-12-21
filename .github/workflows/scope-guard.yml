@@ -52,11 +52,33 @@ jobs:
           set -e
           BASE="${{ steps.range.outputs.BASE }}"
           HEAD="${{ steps.range.outputs.HEAD }}"
-          CHANGED=$(git diff --name-only "$BASE".."$HEAD" --diff-filter=ACM)
+          # The changed files, one name per line, exactly as stored. Without
+          # -z, git quotes a name with a tab or an umlaut, which no pattern
+          # below would match. --no-renames: git lists a moved file as a
+          # rename, which --diff-filter=AMT leaves out, so it counts as added
+          # under its new name; T is a file whose type changed, such as a
+          # symlink that became a regular file. A name with a line break,
+          # another control character or a backslash fails before the log
+          # shows it: in a list of one name per line, a line feed would make
+          # it two names, a carriage return or an escape sequence would
+          # rewrite the log, as would a control character beyond ASCII
+          # (U+0080 to U+009F), and the hooks, as Git for Windows reads a
+          # backslash as a slash, would read another file. git's own list,
+          # with core.quotePath on, shows such a name in quotes, with escape
+          # codes. The list in the log puts a dash before each name: the
+          # runner reads a line that starts with "::" as a command.
+          git diff -z --no-renames --name-only "$BASE".."$HEAD" --diff-filter=AMT > "$RUNNER_TEMP/changed.z"
+          if ! LC_ALL=C tr -d '\001-\010\012-\037\177\\' < "$RUNNER_TEMP/changed.z" | cmp -s - "$RUNNER_TEMP/changed.z" ||
+            LC_ALL=C grep -aq "$(printf '\302[\200-\237]')" "$RUNNER_TEMP/changed.z"; then
+            echo "::error::A changed file name contains a line break, another control character or a backslash. Rename the file:"
+            git -c core.quotePath=true diff --no-renames --name-only "$BASE".."$HEAD" --diff-filter=AMT | LC_ALL=C grep -E '\\([abfnrv\\]|[01][0-7][0-7]|302\\2[0-3][0-7])' || true
+            exit 1
+          fi
+          LC_ALL=C tr '\000' '\n' < "$RUNNER_TEMP/changed.z" > "$RUNNER_TEMP/changed"
           echo "Changed files in range:"
-          echo "$CHANGED"
+          LC_ALL=C sed 's/^/- /' "$RUNNER_TEMP/changed"
           FORBIDDEN_RE='^(compose\.prod\.yml|deploy\.sh|\.env\.production(\..*)?|CLAUDE\.md)$|^runbooks/|^docs-internal/'
-          BAD=$(echo "$CHANGED" | grep -E "$FORBIDDEN_RE" || true)
+          BAD=$(LC_ALL=C grep -E "$FORBIDDEN_RE" "$RUNNER_TEMP/changed" || true)
           if [ -n "$BAD" ]; then
             echo "::error::Forbidden ops-only paths in public repo (move to MrChengLen/filemorph-ops):"
             echo "$BAD"
@@ -68,7 +90,16 @@ jobs:
           set -e
           BASE="${{ steps.range.outputs.BASE }}"
           HEAD="${{ steps.range.outputs.HEAD }}"
-          CHANGED=$(git diff --name-only "$BASE".."$HEAD" --diff-filter=ACM)
+          # The changed files, one name per line, exactly as stored, a moved
+          # file under its new name (see the step above).
+          git diff -z --no-renames --name-only "$BASE".."$HEAD" --diff-filter=AMT > "$RUNNER_TEMP/changed.z"
+          if ! LC_ALL=C tr -d '\001-\010\012-\037\177\\' < "$RUNNER_TEMP/changed.z" | cmp -s - "$RUNNER_TEMP/changed.z" ||
+            LC_ALL=C grep -aq "$(printf '\302[\200-\237]')" "$RUNNER_TEMP/changed.z"; then
+            echo "::error::A changed file name contains a line break, another control character or a backslash. Rename the file:"
+            git -c core.quotePath=true diff --no-renames --name-only "$BASE".."$HEAD" --diff-filter=AMT | LC_ALL=C grep -E '\\([abfnrv\\]|[01][0-7][0-7]|302\\2[0-3][0-7])' || true
+            exit 1
+          fi
+          LC_ALL=C tr '\000' '\n' < "$RUNNER_TEMP/changed.z" > "$RUNNER_TEMP/changed"
           # Keep in sync with .githooks/pre-commit::INTERNAL_PATHS and
           # .githooks/pre-push::INTERNAL_PATHS. The hard-coded names cover
           # the historical 13 docs that triggered this rule; the *-strategy
@@ -78,7 +109,7 @@ jobs:
           # future ``docs/foo-strategy.md`` would otherwise slip past the
           # blocklist by virtue of having a fresh filename).
           INTERNAL_RE='^docs/(admin-cockpit|open-tasks|filemorph-io-runbook|marketing-plan|seo-strategy|business-case|claims-audit|launch-gate-snapshot|launch-readiness-tracker|seo-audit|user-acquisition-strategy|requirements-v2|sprint-5-multi-file-plan|.*-strategy|.*-plan|.*-roadmap|.*-internal|.*-runbook|marketing-.*|persona-.*|competitive-.*|engineering-pm-.*|business-case-.*|sprint-.*|launch-.*-tracker|launch-.*-snapshot|launch-.*-readiness)\.md$'
-          BAD=$(echo "$CHANGED" | grep -E "$INTERNAL_RE" || true)
+          BAD=$(LC_ALL=C grep -E "$INTERNAL_RE" "$RUNNER_TEMP/changed" || true)
           if [ -n "$BAD" ]; then
             echo "::error::Strategic/internal docs in public repo (move to docs-internal/ — gitignored):"
             echo "$BAD"
@@ -91,22 +122,34 @@ jobs:
           BASE="${{ steps.range.outputs.BASE }}"
           HEAD="${{ steps.range.outputs.HEAD }}"
           # Excluded paths use these strings legitimately (Self-Hoster-Doku,
-          # Impressum/Privacy/Terms, GDPR-Design, COMMERCIAL-LICENSE, the
-          # hooks that *define* the patterns, the workflows that reference
-          # the secret *names*, .env.example which carries SMTP/STRIPE
-          # placeholder var names, the locale catalogues which mirror the
-          # impressum/privacy address strings, and CHANGELOG.md which
-          # documents the very rules being enforced here).
+          # GDPR-Design, COMMERCIAL-LICENSE, the hooks that *define* the
+          # patterns, the workflows that reference the secret *names*,
+          # .env.example which carries SMTP/STRIPE placeholder var names,
+          # and CHANGELOG.md which documents the very rules being enforced
+          # here). Templates and locale catalogues are scanned: the legal
+          # pages each instance loads from OPERATOR_PAGES_DIR are not in
+          # the repo.
           #
           # Keep this list in sync with ALLOW_RE in .githooks/pre-commit
           # and .githooks/pre-push — drift between client- and server-side
           # exclusions causes the exact failure mode we hit on 2026-05-16
           # (local commit succeeded, server CI failed).
-          ADDED=$(git diff "$BASE".."$HEAD" -- \
+          #
+          # A moved file shows the lines it adds, and one moved here from an
+          # excluded path all its lines, as the pathspec leaves its old name
+          # out. --text: git shows no line of a file it takes for binary, such
+          # as UTF-16 text, one with a NUL byte in its first 8,000 bytes, or
+          # one a .gitattributes marks -diff. Added lines count from a file's
+          # first hunk (@@) on: one whose text starts with "++" shows as
+          # "+++", like the line above the hunks that names the file. The
+          # lines are read byte by byte (LC_ALL=C), as grep leaves lines out
+          # otherwise: in a UTF-8 locale one that is not UTF-8, such as one
+          # saved in Latin-1, and the lines of a diff that holds a NUL byte.
+          # The NUL bytes go first: bash would drop them anyway, with a
+          # warning, and without them the ASCII characters of UTF-16 text
+          # match.
+          ADDED=$(git diff --text "$BASE".."$HEAD" -- \
             ':!docs/self-hosting.md' \
-            ':!app/templates/privacy.html' \
-            ':!app/templates/impressum.html' \
-            ':!app/templates/terms.html' \
             ':!COMMERCIAL-LICENSE.md' \
             ':!docs/gdpr-account-deletion-design.md' \
             ':!docs/api-usage-guide.md' \
@@ -118,21 +161,18 @@ jobs:
             ':!docs/email-setup.md' \
             ':!CHANGELOG.md' \
             ':!.env.example' \
-            ':!locale/messages.pot' \
-            ':!locale/de/LC_MESSAGES/messages.po' \
-            ':!locale/en/LC_MESSAGES/messages.po' \
             ':!.githooks/pre-commit' \
             ':!.githooks/pre-push' \
             ':!.github/workflows/scope-guard.yml' \
             ':!.github/workflows/notify-ops.yml' \
-            | grep -E "^\+" | grep -Ev "^\+\+\+" || true)
+            | LC_ALL=C tr -d '\000' | LC_ALL=C awk '/^diff --git /{h=1} /^@@/{h=0; next} !h && /^[+]/')
           # Private identifiers (a personal e-mail address, say) are not in
           # PATTERN: naming them in this public file would publish them, and
           # a pull-request job holds no secret (test_supply_chain_hygiene.py).
           # The local hooks check them (.githooks/private-identifiers.sh).
           echo "Notice: private identifiers are checked by the local hooks only; this job cannot see their list."
           PATTERN='/opt/filemorph(/|$|[[:space:]])|/var/log/filemorph|/home/deploy([[:space:]]|/)|Hetzner CX|HETZNER_HOST|HETZNER_SSH_USER|HETZNER_SSH_KEY|OPS_REPO_DISPATCH_PAT|GHCR_PAT|appleboy/ssh-action|lennart@filemorph\.io'
-          MATCHES=$(echo "$ADDED" | grep -E "$PATTERN" || true)
+          MATCHES=$(echo "$ADDED" | LC_ALL=C grep -a -E "$PATTERN" || true)
           if [ -n "$MATCHES" ]; then
             echo "::error::Forbidden ops-content in additions (move to MrChengLen/filemorph-ops):"
             echo "$MATCHES"

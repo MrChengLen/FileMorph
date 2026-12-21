@@ -147,7 +147,7 @@ get a pointer to target-size mode instead), and only up to 16 megapixels
 | From | To | Notes |
 |------|-----|-------|
 | **DOCX** | PDF | Two-engine routing — see [Notes on DOCX → PDF](#notes-on-docx--pdf) below. Word-grade fidelity in the `filemorph:office` image; pure-Python fallback in the slim image. |
-| **DOCX** | TXT | Extracts plain text from all paragraphs. Formatting (bold, tables) is lost. |
+| **DOCX** | TXT | Extracts plain text from all paragraphs. Formatting (bold, tables) is lost. A document over 300 MB unpacked, or packed in a way Word doesn't use, gets a `400`. |
 | **TXT** | PDF | Creates a clean PDF with Helvetica font, A4 page size. |
 | **PDF** | TXT | Extracts text from each page using PyPDF. Complex layouts (columns, forms) may not extract cleanly. Up to 10 000 pages; the extraction runs in its own process and is stopped after 30 seconds — a PDF too large or complex for that gets a `400`: extract fewer pages with `/api/v1/pdf/extract` and convert them in parts. |
 | **PDF** | PDF/A-2b | Archival PDF (`target_format=pdfa`; the result is still a `.pdf`, named `<name>_pdfa.pdf`). Full conformance (passes [veraPDF](https://verapdf.org/) validation) needs Ghostscript, which the Docker image bundles; without it, output from the markup-only fallback can fail veraPDF, e.g. when the source PDF has unembedded fonts. Either way the conversion removes the active content PDF/A-2 forbids: JavaScript and the other forbidden action types on the document, its links and bookmarks, every action of form fields, additional actions (`/AA`) and presentation steps, XFA forms, files attached to the document, its pages and annotations, and the file-attachment, sound, movie, screen, 3D and rich-media annotations on its pages. Links and page navigation stay, without actions chained after them. A PDF with an extreme number of annotations, form fields and bookmarks gets a `400` (`file_too_complex`) instead of a half-checked PDF/A. |
@@ -171,6 +171,9 @@ wins).
 |---|---|---|---|---|
 | **High-fidelity** | LibreOffice headless (`soffice --convert-to pdf`) | `filemorph:office` | Word-grade — preserves footnotes, headers / footers, multi-section layout, table-of-contents fields, multi-level numbered lists, OLE objects, equations | Slower (cold ~3–5 s, subsequent ~1–2 s) |
 | **Pure-Python** | `mammoth` (DOCX → HTML) + `WeasyPrint` (HTML → PDF) | Either — runs everywhere | Best-effort — strips footnotes / headers / footers / OLE, multi-level numbering flattens to nested lists, multi-section layout collapses to the document defaults | Fast (~0.5–1 s) |
+
+A DOCX over 300 MB unpacked, or packed in a way Word doesn't use, gets a
+`400` (`file_too_complex`) before either engine runs.
 
 #### How routing works (`auto` mode)
 
@@ -305,10 +308,10 @@ formats page — it is plumbing, not a conversion a user picks.
 
 | From | To | Notes |
 |------|-----|-------|
-| **XLSX** | CSV | Exports the active sheet (the first worksheet when a chart sheet is active). Only cell values — no formatting, formulas, charts or images. Stops at your tier's output cap (`413`). |
-| **CSV** | XLSX | All data imported into a single sheet. No type detection — all values are stored as text. The file must be UTF-8 text. |
+| **XLSX** | CSV | Exports the active sheet (the first worksheet when a chart sheet is active). Only cell values — no formatting, formulas, charts or images. Text starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in front, so a spreadsheet program shows it as text instead of running it as a formula. Stops at your tier's output cap (`413`). |
+| **CSV** | XLSX | All data imported into a single sheet. No type detection — all values are stored as text, those starting with `=` too (never as a formula). The file must be UTF-8 text. |
 | **CSV** | JSON | Headers become keys. Result is a JSON array of objects. The file must be UTF-8 text. Stops at your tier's output cap (`413`). |
-| **JSON** | CSV | Input must be a JSON array of objects with consistent keys. Nested values are flattened as strings. The file must be UTF-8 text. Stops at your tier's output cap (`413`). |
+| **JSON** | CSV | Input must be a JSON array of objects with consistent keys. Nested values are flattened as strings. Text starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in front, as with XLSX → CSV. The file must be UTF-8 text. Stops at your tier's output cap (`413`). |
 
 All four run in their own process with memory, time and file size limits; a
 table too large or complex for them gets a `400` (`file_too_complex`): split it

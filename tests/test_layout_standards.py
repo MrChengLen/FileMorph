@@ -217,14 +217,15 @@ _FRAME = {"mx-auto", "w-full", "max-w-page", "px-4", "sm:px-6", "lg:px-8"}
 @pytest.mark.parametrize(
     "path", ["/en/", "/en/compress", "/en/privacy", "/en/tools", "/en/no-such-page"]
 )
-def test_header_main_and_footer_share_the_page_frame(client, path):
+def test_header_main_and_footer_share_the_page_frame(client, operator_pages, path):
     soup = BeautifulSoup(client.get(path).text, "html.parser")
     body = set(soup.find("body")["class"])
     # min-h-dvh behind @supports: a plain min-h-dvh sorts before min-h-screen in
     # Tailwind's output and would never win, so phones would keep 100vh.
     assert {"flex", "flex-col"} | _BODY_HEIGHT <= body
     header_row = soup.find("nav").find("div", recursive=False)
-    footer = soup.find("footer")
+    # The site footer, not the closing <footer> of a legal page's text.
+    footer = soup.find("body").find("footer", recursive=False)
     assert "mt-auto" in footer["class"], "the footer sits at the bottom of a short page"
     for name, element in (
         ("header", header_row),

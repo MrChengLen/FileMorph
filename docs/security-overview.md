@@ -238,6 +238,16 @@ forbids in a name are stripped; a name beyond ASCII travels
 RFC 8187-encoded, so a malicious filename cannot inject header bytes
 or break the parser.
 
+### Formulas in table output
+
+A spreadsheet program that opens a CSV runs a cell that starts with `=`,
+`+`, `-` or `@` as a formula, and a formula can, for example, send the
+sheet's data to a web address. XLSX → CSV and JSON → CSV therefore put an
+apostrophe in front of text that starts with one of these, a tab or a
+carriage return, in the header row too, so the program shows it as text;
+numbers stay as they are. CSV → XLSX stores text that starts with `=` as
+text, never as a formula. `tests/test_csv_formulas.py` pins both.
+
 ### WeasyPrint SSRF hardening
 
 WeasyPrint accepts HTML and CSS, both of which can reference
@@ -254,7 +264,7 @@ attachment) through all four call sites and fails if any of them
 loads; CI fails if WeasyPrint cannot render on the test runner, so
 that test cannot skip there. Self-hosters should not disable this.
 
-### PDF → TXT, table conversions and the PDF tools in a child process
+### PDF → TXT, table and text conversions and the PDF tools in a child process
 
 pypdf's text extraction runs in a child Python process
 (`app/converters/_pdf_text.py`), started by `PdfToTxtConverter` in
@@ -268,8 +278,10 @@ class). `tests/test_pdf_to_text_process.py` pins the page cap, the time limit,
 the environment and the memory, CPU and file size caps.
 
 The table conversions (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV),
-PDF compression, page extraction (`/pdf/extract`), splitting (`/pdf/split`)
-and PDF → PDF run the same way, through `app/converters/_isolated.py`:
+DOCX → TXT, TXT → PDF, the Markdown step of Markdown → HTML and → PDF, the
+mammoth step of DOCX → PDF, PDF compression, page
+extraction (`/pdf/extract`), splitting (`/pdf/split`) and PDF → PDF run the
+same way, through `app/converters/_isolated.py`:
 stopped after 90 seconds, on Linux capped at 1 GiB of address space (the PDF
 ones: 3 GiB), slightly more CPU time than the time limit and 2 GiB per file
 written (the PDF ones: 1 GiB), where a write past the limit ends the child.
@@ -285,7 +297,8 @@ writes its pages there as files; the route reads them back under names it
 makes itself, taking only their number from the child, and only plain files,
 together at most the caller's output cap. A page selection or
 PDF the user can fix comes back from extract and split as data with the
-route's error code.
+route's error code. WeasyPrint still renders HTML to PDF in the app process
+(Markdown → PDF, DOCX → PDF through mammoth, HTML → PDF, EML → PDF).
 Inserting pages into a PDF (`/pdf/insert`) reads, checks and combines the
 two files in such a child too: stopped after 30 seconds, capped at 1 GiB of
 address space and 1 GiB per file written, and a `400` with `pdf_too_complex`
@@ -396,6 +409,15 @@ of the file (a scanner's stray pointer) ends it quietly. The per-tier
 output cap (see "Output Bandwidth Guards") remains in place as a
 defence-in-depth second layer for any pathological input that passes
 the pixel check but produces an oversized output.
+
+A Word file (DOCX → PDF, DOCX → TXT, a `.docx` inserted into a PDF) whose
+parts add up to more than 300 MB unpacked, as its ZIP directory states, is
+refused before anything unpacks it: a `400` with `file_too_complex`, on
+`/pdf/insert` with `word_not_converted`. Python's `zipfile`, through which
+mammoth and python-docx read the file, never returns more of a stored or
+deflated part than the directory states; a file with a part packed any
+other way (bzip2, LZMA; Word never writes one) is refused the same way.
+The DOCX → PDF router reads `word/document.xml` a megabyte at a time.
 
 ### Image formats
 

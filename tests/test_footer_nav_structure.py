@@ -113,7 +113,7 @@ def test_footer_product_group_omits_gated_links_when_pricing_disabled(client):
     assert 'href="/en/#self-hosted"' in footer
 
 
-def test_footer_legal_group_links(client):
+def test_footer_legal_group_links(client, operator_pages):
     footer = _footer(client.get("/en/").text)
     assert 'href="/en/privacy"' in footer
     assert 'href="/en/terms"' in footer
@@ -123,7 +123,7 @@ def test_footer_legal_group_links(client):
     assert 'href="/en/contact"' in footer
 
 
-def test_footer_groups_localized_on_de(client):
+def test_footer_groups_localized_on_de(client, operator_pages):
     footer = _footer(client.get("/de/").text)
     assert 'href="/de/pdf/split"' in footer
     assert 'href="/de/privacy"' in footer

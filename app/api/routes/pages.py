@@ -13,12 +13,15 @@ context decides whether the user sees DE or EN copy.
 The pricing-gated pages (``/pricing``, ``/enterprise``) honour
 ``settings.pricing_page_enabled`` and 404 on self-host deployments
 that don't run the commercial offer. The account pages (``/login``,
-``/register``, ``/dashboard`` …) 404 where the instance has no accounts.
+``/register``, ``/dashboard`` …) 404 where the instance has no accounts,
+and the legal pages (``/impressum``, ``/privacy``, ``/terms``) where its
+operator has put no text of their own in ``OPERATOR_PAGES_DIR``.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from fastapi.responses import Response
 
 from app.api.routes.ai import _TEXT_EXTS as REDACT_TEXT_FORMATS
 from app.api.routes.pdf_pages import INSERT_FORMATS
@@ -27,6 +30,7 @@ from app.compressors.video import _SUPPORTED_FORMATS as VIDEO_COMPRESS_FMTS
 from app.converters.registry import get_public_conversions, get_supported_conversions
 from app.core import catalog
 from app.core import email as email_mod
+from app.core import operator_pages
 from app.core import pricing as pricing_mod
 from app.core.compress_content import get_compress_content
 from app.core.config import settings
@@ -42,6 +46,7 @@ from app.core.csp import use_csp_profile
 from app.core.device_check_content import get_device_check_content
 from app.core.engine import engine_modules, engine_url
 from app.core.i18n import localized_context, normalize_locale
+from app.core.operator_pages import OperatorPage
 from app.core.pdf_tools_content import get_pdf_tool_content
 from app.core.redact_content import get_redact_content
 from app.core.templates import templates
@@ -63,22 +68,26 @@ _CONVERTER_PAGES = frozenset(
 )
 
 
-def _render(request: Request, name: str, **extra):
+def _render(request: Request, name: str, **extra: object) -> Response:
     if name in _CONVERTER_PAGES:
         use_csp_profile(request.scope, "hybrid")
     return templates.TemplateResponse(request, name, context=localized_context(request, **extra))
 
 
-def _render_account_page(request: Request, name: str):
+def _not_found(request: Request) -> Response:
+    return templates.TemplateResponse(
+        request, "404.html", context=localized_context(request), status_code=404
+    )
+
+
+def _render_account_page(request: Request, name: str) -> Response:
     # Accounts live in the database. Without one (Community Edition) nothing
     # on these pages can work: the auth API answers 503, and the
     # forgot-password form even reports an email it never sent. So the pages
     # 404 there, same gating shape as /pricing; the navigation and the
     # developer teaser link none of them.
     if not accounts_enabled():
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     return _render(request, name)
 
 
@@ -353,9 +362,7 @@ async def device_check_page(request: Request):
     # the page catalogue (so neither in the sitemap nor llms.txt,
     # tests/test_catalog.py _NOT_LISTED), and with noindex in its header.
     if not settings.local_tools_enabled:
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     use_csp_profile(request.scope, "local")
     locale = normalize_locale(getattr(request.state, "locale", settings.lang_default))
     response = _render(
@@ -435,9 +442,7 @@ async def convert_pair_page(request: Request, pair_slug: str):
     page = catalog.get(f"/convert/{pair_slug.lower()}")
     pair = get_pair_content(src, tgt, locale) if sep and page else None
     if pair is None or tgt not in get_supported_conversions().get(src, []):
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     return _render(
         request,
         "convert_pair.html",
@@ -450,20 +455,30 @@ async def convert_pair_page(request: Request, pair_slug: str):
     )
 
 
+def _operator_page(request: Request, page: OperatorPage) -> Response:
+    # The operator's own text (app/core/operator_pages.py); without one in
+    # any language the page does not exist here.
+    locale = normalize_locale(getattr(request.state, "locale", settings.lang_default))
+    text = operator_pages.text(page, locale)
+    if text is None:
+        return _not_found(request)
+    return _render(request, "operator_page.html", page=page, text=text)
+
+
 @router.get("/impressum")
-@router.get("/imprint")  # EN-locale URL alias; same handler, same template
+@router.get("/imprint")  # EN-locale URL alias; same handler, same page
 async def impressum(request: Request):
-    return _render(request, "impressum.html")
+    return _operator_page(request, OperatorPage.IMPRESSUM)
 
 
 @router.get("/privacy")
 async def privacy(request: Request):
-    return _render(request, "privacy.html")
+    return _operator_page(request, OperatorPage.PRIVACY)
 
 
 @router.get("/terms")
 async def terms(request: Request):
-    return _render(request, "terms.html")
+    return _operator_page(request, OperatorPage.TERMS)
 
 
 @router.get("/security")
@@ -543,9 +558,7 @@ async def cancel_page(request: Request):
     # logo, language switcher and the © line + Legal group (Impressum/Privacy
     # stay reachable everywhere, DDG § 5).
     if not settings.stripe_secret_key:
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     return _render(
         request,
         "cancel.html",
@@ -558,9 +571,7 @@ async def cancel_page(request: Request):
 async def pricing_page(request: Request):
     # Self-host default: no commercial pricing surface at all.
     if not settings.pricing_page_enabled:
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     locale = getattr(request.state, "locale", settings.lang_default)
     return _render(
         request,
@@ -579,9 +590,7 @@ async def enterprise_page(request: Request):
     # advertise the upstream enterprise@filemorph.io contact as if it were
     # their own. Operators forking the commercial offer rewrite both pages.
     if not settings.pricing_page_enabled:
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     locale = getattr(request.state, "locale", settings.lang_default)
     return _render(
         request,
@@ -597,9 +606,7 @@ async def redact_page(request: Request):
     # The catalogue entry carries that gate, so it is the one switch here.
     page = catalog.get("/redact")
     if page is None:
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     locale = normalize_locale(getattr(request.state, "locale", settings.lang_default))
     return _render(
         request,
@@ -621,9 +628,7 @@ async def pdf_tool_page(request: Request, tool: str):
     page = catalog.get(f"/pdf/{tool}")
     content = get_pdf_tool_content(tool, locale) if page else None
     if content is None:
-        return templates.TemplateResponse(
-            request, "404.html", context=localized_context(request), status_code=404
-        )
+        return _not_found(request)
     return _render(
         request,
         "pdf_tool.html",
