@@ -1,4 +1,4 @@
-### Security — Word, text and Markdown conversions get limits; CSV output keeps formulas inert
+### Security — Word, text and Markdown conversions get limits; formula text starting a CSV cell stays text
 
 - A Word file whose parts add up to more than 300 MB unpacked is refused
   before anything unpacks it (`400`, `file_too_complex`; inserted into a PDF:

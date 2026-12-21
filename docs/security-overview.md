@@ -238,7 +238,19 @@ sheet's data to a web address. XLSX → CSV and JSON → CSV therefore put an
 apostrophe in front of text that starts with one of these, a tab or a
 carriage return, in the header row too, so the program shows it as text;
 numbers stay as they are. CSV → XLSX stores text that starts with `=` as
-text, never as a formula. `tests/test_csv_formulas.py` pins both.
+text, never as a formula.
+
+The apostrophe guards the cells as the file separates them, with commas.
+Text inside a cell stays as it is: guarding it too would change ordinary
+text, such as a list in a cell, in every program that reads the file. A
+program that splits the file at another character reads other cells, which
+the guard does not cover, so formula text at their start can run as a
+formula. Excel splits a CSV that way when it opens it by double-click under
+regional settings with the semicolon as list separator, the default in
+Germany and most regions that write decimals with a comma. Opened through
+Data → From Text/CSV with Comma as the delimiter, Excel reads the cells the
+guard covers. `tests/test_csv_formulas.py` pins the apostrophe, the text
+left as it is inside a cell and CSV → XLSX.
 
 ### WeasyPrint SSRF hardening
 
@@ -1001,6 +1013,17 @@ Bandwidth amplification is bounded per file, not aggregated
 across the files in a batch upload. A batch designed to scrape
 the per-file cap many times over could still produce a large
 total egress. An aggregate cap is on the backlog.
+
+### CSV formula guard follows the commas
+
+The apostrophe XLSX → CSV and JSON → CSV put in front of formula text
+guards each cell as the file's commas separate it; text inside a cell
+stays as it is. A program that splits a CSV at another character, such as
+Excel opening it by double-click under regional settings with the
+semicolon as list separator (the default in Germany and most regions that
+write decimals with a comma), reads cells the guard does not cover; formula
+text at their start can run as a formula. "Formulas in table output"
+above says how to open such a file instead.
 
 ### No published PGP key for encrypted reports
 
