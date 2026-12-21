@@ -368,6 +368,26 @@ def test_a_refusal_that_cannot_be_audited_stays_a_429_and_the_next_one_is_audite
     assert _counters()[refusal_metric_key("login", RefusalBudget.ADDRESS)] == 2
 
 
+def test_every_spelling_of_an_address_shares_its_budget_and_its_audit_entry(
+    client, rate_limiter_enabled, monkeypatch
+):
+    """Budget, refusal note and account lookup take the address as the sign-in
+    folds it: an entry that could not be written under one spelling is
+    written with the next refusal under another, once, linked to the
+    account."""
+    user = asyncio.run(_insert_user(_new_address("spelling")))
+    upper = user.email.upper()
+    _spend_budget(upper)
+    _fail_once(monkeypatch, "audit_record", None)
+
+    assert _login_from(_network(PER_ADDRESS), upper).status_code == 429
+    assert _refused_events() == []
+
+    for n in range(PER_ADDRESS + 1, PER_ADDRESS + 3):
+        assert _login_from(_network(n), user.email).status_code == 429
+    assert [event.actor_user_id for event in _refused_events()] == [user.id]
+
+
 def test_neither_counters_nor_audit_entries_keep_an_address_or_an_ip(client, rate_limiter_enabled):
     """Every column of what a refusal leaves behind: no address, nothing
     derived from it, no client IP."""

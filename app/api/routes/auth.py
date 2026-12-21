@@ -15,7 +15,12 @@ from app.core.account_deletion import deletion_mode_for, perform_account_deletio
 from app.core.audit import record_event as audit_record
 from app.core.auth import DUMMY_PASSWORD_HASH, hash_password, verify_password
 from app.core.i18n import SUPPORTED_LOCALES, get_locale
-from app.core.login_budget import clear_login_budget, require_login_budget
+from app.core.login_budget import (
+    LoginBudgetSpent,
+    clear_login_budget,
+    forget_first_refusal,
+    require_login_budget,
+)
 from app.core.mail_budget import require_mail_budget, spend_mail_budget
 from app.core.tokens import (
     create_access_token,
@@ -29,7 +34,14 @@ from app.core.tokens import (
 )
 from app.core.config import settings
 from app.core.metrics import increment as metric_increment
-from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
+from app.core.rate_limit import (
+    RefusalBudget,
+    account_or_ip,
+    client_site_key,
+    count_refusal,
+    limiter,
+    not_ipv6_client,
+)
 from app.core.security import find_active_api_key
 from app.db.accounts import live_user_by_email
 from app.db.base import get_db
@@ -367,6 +379,41 @@ async def register(
     return _token_pair(user)
 
 
+async def _sign_in_account(db: AsyncSession, address: str) -> User | None:
+    """The active account a sign-in with ``address`` is for, if there is one."""
+    result = await db.execute(live_user_by_email(address).where(User.is_active.is_(True)))
+    return result.scalar_one_or_none()
+
+
+async def _record_login_refusal(
+    request: Request, db: AsyncSession, address: str, *, first: bool
+) -> None:
+    """Count a sign-in the budget per address refused. The first refusal of
+    an address in 15 minutes also goes to the audit log, linked like a failed
+    sign-in to the account the address belongs to, if there is one.
+
+    The answer stays a ``429`` whatever fails here; an entry that could not be
+    written is tried again with the next refusal."""
+    await count_refusal(request, RefusalBudget.ADDRESS)
+    if not first:
+        return
+    try:
+        account = await _sign_in_account(db, address)
+        written = await audit_record(
+            "auth.login.refused",
+            actor_user_id=account.id if account is not None else None,
+        )
+    except Exception as exc:
+        # The database out of reach, or AUDIT_FAIL_CLOSED with a failed write:
+        # a refusal serves nothing that would have to be on record.
+        logger.warning(
+            "auth: a refused sign-in could not be written to the audit log (%s)", type(exc).__name__
+        )
+        written = None
+    if written is None:
+        forget_first_refusal(address)
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("20/minute", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("5/minute")
@@ -377,11 +424,14 @@ async def login(request: Request, body: LoginRequest, db: AsyncSession | None = 
     # the lookup folds the address, so every spelling it takes for one
     # account counts toward one budget.
     address = fold_email(body.email)
-    require_login_budget(address)
+    try:
+        require_login_budget(address)
+    except LoginBudgetSpent as refusal:
+        await _record_login_refusal(request, db, address, first=refusal.first)
+        raise
     # The account in any case; a deactivated one is turned away like an
     # unknown address.
-    result = await db.execute(live_user_by_email(address).where(User.is_active.is_(True)))
-    user = result.scalar_one_or_none()
+    user = await _sign_in_account(db, address)
     # Without an account, check against a dummy hash: the same bcrypt work
     # as a wrong password.
     password_ok = await asyncio.to_thread(

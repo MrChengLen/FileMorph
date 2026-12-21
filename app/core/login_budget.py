@@ -18,11 +18,18 @@ password, until the 15 minutes from the first counted attempt are over.
 Someone else's attempts can therefore hold up a new sign-in for at most
 that long once they stop; signed-in sessions and API keys keep working.
 
+Each refusal is counted per day (``refused.login.address``,
+app/core/rate_limit.py), and the first refusal of an address in 15 minutes
+is written to the audit log by the sign-in route
+(``LoginBudgetSpent.first``): one entry per address and window, not one per
+refused request. An entry that could not be written is tried again with the
+next refusal (``forget_first_refusal``).
+
 The key is an HMAC of the address with A–Z in lower case, as the sign-in
 looks the account up, never the address itself, and nothing here is
-logged. Like every other limit it sits in the limiter's storage — in
-memory, so a restart starts it afresh — and is off whenever the limiter
-is (``RATELIMIT_ENABLED=0``).
+logged; the first refusal is noted under the same key. Like every other
+limit it sits in the limiter's storage — in memory, so a restart starts it
+afresh — and is off whenever the limiter is (``RATELIMIT_ENABLED=0``).
 """
 
 import hashlib
@@ -34,12 +41,26 @@ from limits import parse
 from app.core.config import settings
 from app.core.rate_limit import limiter
 
-_LOGIN_BUDGET = parse("10/15 minutes")
+_WINDOW = "15 minutes"
+_LOGIN_BUDGET = parse(f"10/{_WINDOW}")
 _LOGIN_BUDGET_SCOPE = "failed-login"
 _BUDGET_SPENT_DETAIL = (
     "Too many failed sign-ins with this email address. "
-    "Please try again in 15 minutes, or reset your password."
+    f"Please try again in {_WINDOW}, or reset your password."
 )
+# Spent by the first refusal of an address: later ones in the window from it
+# are not the first.
+_FIRST_REFUSAL = parse(f"1/{_WINDOW}")
+_FIRST_REFUSAL_SCOPE = "failed-login-refused"
+
+
+class LoginBudgetSpent(HTTPException):
+    """The ``429`` for an address past its budget. ``first`` is true for the
+    address's first refusal in 15 minutes."""
+
+    def __init__(self, *, first: bool) -> None:
+        super().__init__(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_BUDGET_SPENT_DETAIL)
+        self.first = first
 
 
 def login_attempt_key(address: str) -> str:
@@ -61,21 +82,31 @@ def login_attempt_key(address: str) -> str:
 
 def require_login_budget(address: str) -> None:
     """Count one sign-in attempt with ``address`` (folded as for
-    ``login_attempt_key``); a ``429`` once it is over budget.
+    ``login_attempt_key``); ``LoginBudgetSpent`` (a ``429``) once it is over
+    budget.
 
     Without ``Retry-After``: when the budget frees up depends on the first
     attempt with the address, which need not have been the caller's."""
     if not limiter.enabled:
         return
-    if not limiter.limiter.hit(_LOGIN_BUDGET, login_attempt_key(address), _LOGIN_BUDGET_SCOPE):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_BUDGET_SPENT_DETAIL
-        )
+    key = login_attempt_key(address)
+    if not limiter.limiter.hit(_LOGIN_BUDGET, key, _LOGIN_BUDGET_SCOPE):
+        raise LoginBudgetSpent(first=limiter.limiter.hit(_FIRST_REFUSAL, key, _FIRST_REFUSAL_SCOPE))
 
 
 def clear_login_budget(address: str) -> None:
     """Start the count for ``address`` (folded as for ``login_attempt_key``)
-    afresh: its owner has just proved who they are."""
+    afresh: its owner has just proved who they are. A refusal after that is a
+    first one again."""
     if not limiter.enabled:
         return
-    limiter.limiter.clear(_LOGIN_BUDGET, login_attempt_key(address), _LOGIN_BUDGET_SCOPE)
+    key = login_attempt_key(address)
+    limiter.limiter.clear(_LOGIN_BUDGET, key, _LOGIN_BUDGET_SCOPE)
+    limiter.limiter.clear(_FIRST_REFUSAL, key, _FIRST_REFUSAL_SCOPE)
+
+
+def forget_first_refusal(address: str) -> None:
+    """Make the next refusal for ``address`` (folded as for
+    ``login_attempt_key``) a first one again: the audit entry for this one
+    could not be written."""
+    limiter.limiter.clear(_FIRST_REFUSAL, login_attempt_key(address), _FIRST_REFUSAL_SCOPE)
