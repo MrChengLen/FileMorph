@@ -50,11 +50,7 @@ metrics at `/api/v1/metrics`, while dashboards and alerting are not
 set up yet (`docs/security-overview.md` § Known Limitations). Sign-ins
 are limited per IP (5 a minute; an IPv6 client per /64, and 20 a minute
 per /48) and per email address: after 10 failed attempts in 15 minutes
-the address is refused until the 15 minutes are over. Each refused
-request is counted per day by route and limit, without an address, an IP
-or a key; the first refusal of an address in 15 minutes is written to the
-audit log, linked only to the account the address belongs to, if there
-is one — like a failed sign-in.
+the address is refused until the 15 minutes are over.
 
 ---
 
@@ -86,7 +82,7 @@ The Community Edition (self-hosted) has a small but well-contained data footprin
 
 3. **Uvicorn access log** — uvicorn logs each request in the format `INFO: <IP> - "POST /api/v1/convert HTTP/1.1" 200`. The original filename is **not** logged in the access log (it is in the body, not the URL). However, if `app_debug=true` is set, FastAPI/Starlette may produce additional debug output that could include headers.
 
-4. **slowapi / rate limiter** — uses `get_remote_address` which extracts the client IP from the request. IP addresses are personal data under GDPR (Recital 30). slowapi stores rate-limit counters in memory (default: in-process dictionary, no persistence). These counters hold IPs as keys for the duration of the rate-limit window (from a minute up to a day, depending on the route). No log of IPs is written beyond what uvicorn already logs. For emails with an account link (registration, a new verification email, a password reset), a count per recipient is kept in the same memory under a keyed hash (HMAC) of the normalised address, never the address itself, for at most 24 hours (`app/core/mail_budget.py`). Failed sign-ins are counted the same way, under a keyed hash of the address, for at most 15 minutes (`app/core/login_budget.py`); under the same keyed hash, the first refusal of an address is noted for 15 minutes, so that the audit log gets one entry per address and window rather than one per refused attempt.
+4. **slowapi / rate limiter** — uses `get_remote_address` which extracts the client IP from the request. IP addresses are personal data under GDPR (Recital 30). slowapi stores rate-limit counters in memory (default: in-process dictionary, no persistence). These counters hold IPs as keys for the duration of the rate-limit window (from a minute up to a day, depending on the route). No log of IPs is written beyond what uvicorn already logs. For emails with an account link (registration, a new verification email, a password reset), a count per recipient is kept in the same memory under a keyed hash (HMAC) of the normalised address, never the address itself, for at most 24 hours (`app/core/mail_budget.py`). Failed sign-ins are counted the same way, under a keyed hash of the address, for at most 15 minutes (`app/core/login_budget.py`).
 
 ### What persists after the response
 
@@ -97,7 +93,6 @@ The Community Edition (self-hosted) has a small but well-contained data footprin
 | Uvicorn access logs | stdout / Docker log driver | Depends on Docker/host log rotation | Contains client IPs |
 | Rate-limit counters (IP) | In-process memory | The limit's window (a minute up to a day), then evicted | Ephemeral — no disk persistence |
 | Account-email counters (HMAC of the address) | In-process memory | 24 hours from the first email, then evicted | Ephemeral — no disk persistence |
-| Failed-sign-in counters and refusal note (HMAC of the address) | In-process memory | 15 minutes from the first failed attempt, or from the first refusal, then evicted | Ephemeral — no disk persistence |
 | Browser localStorage | Client browser | Until user clears it | API key stored in plaintext in localStorage |
 
 ### What the footer claim says vs. reality

@@ -968,9 +968,6 @@ msgstr ""
 "werden von Stripe aufgrund eigener steuerrechtlicher "
 "Aufbewahrungspflichten aufbewahrt."
 
-msgid "Conversions"
-msgstr "Konvertierungen"
-
 msgid "Convert"
 msgstr "Konvertieren"
 
@@ -2493,19 +2490,12 @@ msgstr "Docker-Deployment mit einem Befehl"
 msgid "Online cancellation is not available right now."
 msgstr "Die Online-Kündigung ist gerade nicht verfügbar."
 
-msgid "Only 1 outcome today — too few to compute a rate."
-msgstr "Heute erst 1 Ergebnis — zu wenige für eine Rate."
-
 msgid ""
 "Only the first page of this TIFF was converted. Convert it to PDF to keep"
 " every page."
 msgstr ""
 "Nur die erste Seite dieses TIFFs wurde umgewandelt. Wandle es in PDF um, "
 "um alle Seiten zu behalten."
-
-#, python-brace-format
-msgid "Only {count} outcomes today — too few to compute a rate."
-msgstr "Heute erst {count} Ergebnisse — zu wenige für eine Rate."
 
 msgid "Open Source · Self-Hosted"
 msgstr "Open Source · Self-Hosted"
@@ -2685,9 +2675,6 @@ msgstr "Seite nicht gefunden"
 
 msgid "Page number"
 msgstr "Seitenzahl"
-
-msgid "Page views"
-msgstr "Seitenaufrufe"
 
 msgid "Pages to keep"
 msgstr "Zu behaltende Seiten"
@@ -2982,9 +2969,6 @@ msgstr ""
 "innerhalb eines Abrechnungszeitraums kannst du auf Kulanzbasis eine "
 "Gutschrift anfragen unter:"
 
-msgid "Refused sign-ins"
-msgstr "Abgewiesene Anmeldungen"
-
 msgid "Register free"
 msgstr "Kostenlos registrieren"
 
@@ -2993,9 +2977,6 @@ msgstr "Kostenlos registrieren für mehr →"
 
 msgid "Registration failed."
 msgstr "Registrierung fehlgeschlagen."
-
-msgid "Registrations"
-msgstr "Registrierungen"
 
 msgid "Related conversions"
 msgstr "Verwandte Konvertierungen"
@@ -3417,9 +3398,6 @@ msgstr "Entschuldigung, deine Nachricht konnte gerade nicht gesendet werden."
 
 msgid "Source code"
 msgstr "Quellcode"
-
-msgid "Sparkline chart"
-msgstr "Verlaufsdiagramm"
 
 msgid "Split PDF"
 msgstr "PDF aufteilen"
@@ -5176,9 +5154,6 @@ msgstr "E-Mail"
 msgid "e.g. HEIC, Word, MP4 or “heic to jpg”"
 msgstr "z. B. HEIC, Word, MP4 oder „heic in jpg“"
 
-msgid "email"
-msgstr "E-Mail"
-
 msgid "escalation, post-mortem template ↗"
 msgstr "Eskalation, Post-Mortem-Vorlage ↗"
 
@@ -5228,10 +5203,6 @@ msgstr ""
 msgid "languages: German, English"
 msgstr "Sprachen: Deutsch, Englisch"
 
-#, python-brace-format
-msgid "last {days} d"
-msgstr "letzte {days} Tage"
-
 msgid ""
 "legacy; current versions no longer write it, but a value saved by an "
 "older version is still read. Cleared on logout and when you delete your "
@@ -5243,10 +5214,6 @@ msgstr ""
 
 msgid "min 0.05 MB"
 msgstr "min. 0,05 MB"
-
-#, python-brace-format
-msgid "n={count} today"
-msgstr "n={count} heute"
 
 msgid "no cookies"
 msgstr "keine Cookies"
