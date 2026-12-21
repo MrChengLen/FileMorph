@@ -4,7 +4,7 @@
 # so we are not actually vulnerable, but pip-audit correctly flags the version
 # and blocks every CI run. Re-allow once the maintainers ship a clean release
 # (drop the "!= 0.136.3" once 0.136.4+ is on PyPI without the bad dep).
-fastapi!=0.136.3,>=0.167.0
+fastapi!=0.136.3,>=0.168.3
 # FastAPI pulls in Starlette, which FileMorph imports directly as well: the
 # engine mount (app/core/engine.py), the request limits, the middlewares and
 # the routes' cleanup tasks. Listed here so that Dependabot proposes its
@@ -14,8 +14,8 @@ fastapi!=0.136.3,>=0.167.0
 # tests/test_engine_delivery.py names the new value for
 # app/static/engine/delivery.js.
 starlette>=1.10.0
-uvicorn[standard]>=0.56.0
-python-multipart>=0.0.34
+uvicorn[standard]>=0.58.0
+python-multipart>=0.0.36
 jinja2>=3.1.6
 pydantic>=2.14.4
 pydantic-settings>=2.16.4
@@ -41,7 +41,7 @@ mammoth>=1.13.1
 # of 2026-11-17); 7.3.1 the first with the fixes for the eleven advisories
 # published 2026-11-18 to 2026-12-08: large memory use on crafted PDFs (among
 # them GHSA-5chg-c4f3-fw2p, GHSA-qhwx-25gm-r8w7).
-pypdf>=7.3.1
+pypdf>=7.4.1
 # pypdf opens AES-encrypted PDFs only with cryptography installed
 # (DependencyError without it, which tests/test_pdf_error_messages.py catches),
 # e.g. an owner-password PDF, which FileMorph processes. It came in through
@@ -52,7 +52,7 @@ cryptography>=51.0.1
 # for PDF/A-2b output (NEU-C.1.a). Wheels bundle qpdf; no system
 # package required.
 # Lifting the cap also removes its ignore entry in .github/dependabot.yml.
-pikepdf>=10.18.4,<11
+pikepdf>=10.18.5,<11
 reportlab>=5.1.3
 # Capped below 71: the SSRF guard ``_deny_url_fetcher`` in
 # app/converters/document.py subclasses WeasyPrint's ``URLFetcher`` and
@@ -118,11 +118,11 @@ certifi>=2026.11.20
 # wrapper pins starlette<1.0.0, which would hold the dependency below the
 # 1.0.1 fix for PYSEC-2026-161 (Host-header URL-reconstruction). The
 # request middleware + endpoint live in app/core/observability.py.
-prometheus-client>=0.26.0
+prometheus-client>=0.27.0
 # FastAPI pulls in opentelemetry-api. Before 1.45.1 it parses the W3C
 # tracestate header without bound (GHSA-xcq7-p3pf-p88h). A re-lock keeps
 # existing pins, so this floor is what moves it past the advisory.
-opentelemetry-api>=1.46.1
+opentelemetry-api>=1.46.2
 
 # ── Future: Storage ───────────────────────────────────────────────
 # boto3>=1.34
