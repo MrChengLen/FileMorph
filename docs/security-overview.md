@@ -1121,11 +1121,16 @@ lockfile, not `requirements.txt`, is what the image installs.
 
 ### Accepted advisories
 
-No Python advisory is currently allow-listed in CI. A finding that is
-genuinely unfixable upstream and not reachable here would be
-allow-listed with `--ignore-vuln` in `.github/workflows/ci.yml`, with
-its reasoning next to the `pip-audit` step and a row here naming the
-reason and a re-evaluation trigger.
+One Python advisory is currently allow-listed in CI. A finding that is
+genuinely unfixable upstream and not reachable here is allow-listed
+with `--ignore-vuln` in `.github/workflows/ci.yml` and its weekly copy
+`.github/workflows/deps-latest.yml`, with its reasoning next to the
+`pip-audit` step and a row here naming the reason and when to
+re-evaluate it:
+
+| Advisory | Affected component | Reason | Re-evaluate |
+|---|---|---|---|
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | Pillow 13.0.0 (`requirements.lock`) | Moderate (CVSS 4.0 5.7); `ImageMath` checks its integer division and modulo for a zero divisor but not for `INT32_MIN` divided by `-1`, which raises a hardware exception and ends the process. No Pillow release fixes it yet. Not reachable here: FileMorph never calls `ImageMath`, Pillow 13.0.0 calls it nowhere itself, and neither does any other locked package that imports Pillow; `tests/test_supply_chain_hygiene.py` fails if FileMorph starts calling `ImageMath` or the lockfile moves off Pillow 13.0.0 while the ignore stands. Added 2026-12-22 | 2027-01-21 and at each release (Medium in [`docs/patch-policy.md`](./patch-policy.md)); dropped with the first Pillow release that fixes it |
 
 The vendored browser code is checked against OSV by
 `scripts/check_vendor_advisories.py`. Its `ACCEPTED` list holds these
@@ -1188,7 +1193,7 @@ For readers who want to jump directly to the code:
 
 ---
 
-*Last revised 2026-12-05. The findings synthesised here are
+*Last revised 2026-12-22. The findings synthesised here are
 sourced from the static code review dated 2026-04-19 and the
 current state of the repository. The 2026-09-28 revision corrects
 drift against the code: the account-deletion section now reflects
@@ -1214,4 +1219,6 @@ gate ask OSV as well and cover the lockfiles of CI's own tools; the
 revision accepts GHSA-qm7q-q8h9-jg8q, which no Swagger UI release fixes
 yet, against that DOMPurify 3.4.17 until 2026-12-31; the 2026-12-05
 revision moves that date to 2027-02-26 and accepts GHSA-hrxw-jjj6-2g2j
-(High), which no Swagger UI release fixes either, until the same date.*
+(High), which no Swagger UI release fixes either, until the same date;
+the 2026-12-22 revision allow-lists CVE-2026-137940 (`pillow`), which no
+Pillow release fixes yet.*
