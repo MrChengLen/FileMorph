@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.converters.base import BaseConverter, InvalidInputError, open_pikepdf
+from app.converters.document import DOCUMENT_OUTPUT_CAP_TIP
 from app.converters.registry import register
 
 if TYPE_CHECKING:
@@ -386,6 +387,8 @@ class PdfToPdfaConverter(BaseConverter):
 
     See module docstring for the layered conformance scope and for
     the reason ``pikepdf`` is imported lazily inside ``convert``."""
+
+    output_cap_tip = DOCUMENT_OUTPUT_CAP_TIP
 
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         # Lazy import — see module docstring for the Windows DLL-load

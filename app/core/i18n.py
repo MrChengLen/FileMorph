@@ -551,6 +551,10 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         # test keeps them equal), so English pages read as before. A code the
         # server sends with other texts too (file_too_complex) gets this one.
         # {seconds} comes from the body, as {max_size_mb} does above.
+        "errorDocxUnreadable": _(
+            "Could not read this Word document: it is damaged, protected with a password, or not "
+            "a .docx file. Open it in Word, save it as a .docx without a password, and try again."
+        ),
         "errorFileTooComplex": _(
             "This file is too large or complex to convert in one go. Split it into smaller "
             "files and convert them one by one."

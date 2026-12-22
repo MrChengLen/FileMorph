@@ -28,7 +28,7 @@ import pytest
 from PIL import Image
 
 from app.api.routes.auth import get_optional_user
-from app.converters import _ffmpeg, _isolated, _metadata, base, spreadsheet, video
+from app.converters import _ffmpeg, _isolated, _metadata, base, document, spreadsheet, video
 from app.converters.base import InvalidInputError
 from app.converters.registry import get_converter
 from app.core import image_hardening
@@ -188,6 +188,7 @@ def test_every_fixable_problem_names_its_code():
 @pytest.mark.parametrize(
     "key, module, name",
     [
+        ("errorDocxUnreadable", document, "_DOCX_UNREADABLE"),
         ("errorFileTooComplex", base, "_TOO_LARGE_TO_CONVERT"),
         ("errorImageUnreadable", image_hardening, "_UNREADABLE_IMAGE"),
         ("errorJsonNotTable", spreadsheet, "_NOT_A_TABLE"),
@@ -251,6 +252,7 @@ def test_a_new_api_key_is_named_in_the_pages_language():
 
 
 _NEW_KEYS = [
+    "errorDocxUnreadable",
     "errorFileTooComplex",
     "errorImageUnreadable",
     "errorInputTooLarge",
@@ -305,6 +307,9 @@ def _convert(client, headers, name: str, content: bytes, target: str):
         ("notes.md", "# Grüße\n".encode("cp1252"), "html", "text_not_utf8"),
         ("data.json", b'{"name": "x"}', "csv", "json_not_table"),
         ("photo.png", b"not an image", "jpg", "image_unreadable"),
+        # A renamed RTF: LibreOffice would convert it, as it would a DOC or HTML file.
+        ("letter.docx", b"{\\rtf1 hello}", "pdf", "docx_unreadable"),
+        ("letter.docx", b"{\\rtf1 hello}", "txt", "docx_unreadable"),
         ("doc.pdf", b"not a pdf", "txt", "invalid_pdf"),
         ("README", b"plain text", "pdf", "unsupported_format"),
         ("photo.png", _image("PNG"), "xyz", "unsupported_format"),

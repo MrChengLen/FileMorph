@@ -306,8 +306,8 @@ def test_no_fetch_slips_past_the_guard(fmt, tmp_path, monkeypatch, in_process_ch
     else:
         src.write_bytes(b"")
         result = SimpleNamespace(value=fragment, messages=[])
-        monkeypatch.setattr(mammoth, "convert_to_html", lambda f: result)
-        document._convert_via_mammoth(src, out, max_output_bytes=None)
+        monkeypatch.setattr(mammoth, "convert_to_html", lambda f, **kwargs: result)
+        document._convert_via_mammoth(src, out)
 
     assert not connects, connects
     assert set(urls) <= set(guarded), set(urls) - set(guarded)

@@ -384,6 +384,9 @@ class PdfPageExtractConverter(BaseConverter):
 
     isolated = True
     isolated_step = "pdf-to-pdf"
+    # The tip of the document conversions past the output cap, as
+    # ``DOCUMENT_OUTPUT_CAP_TIP`` in ``document``, which imports this module.
+    output_cap_tip = "Split the document into smaller files and convert them one by one"
 
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         spec = kwargs.get("pages")

@@ -1641,6 +1641,7 @@ const ERROR_TEXTS = {
   compress_failed: 'errorCompressFailed',
   convert_failed: 'errorConvertFailed',
   decompression_bomb: 'pdfImageTooLarge',
+  docx_unreadable: 'errorDocxUnreadable',
   file_too_complex: 'errorFileTooComplex',
   file_type_not_permitted: 'errorFileTypeNotPermitted',
   image_unreadable: 'errorImageUnreadable',

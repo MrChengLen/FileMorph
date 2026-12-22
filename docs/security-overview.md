@@ -310,7 +310,11 @@ makes itself, taking only their number from the child, and only plain files,
 together at most the caller's output cap. A page selection or
 PDF the user can fix comes back from extract and split as data with the
 route's error code. WeasyPrint still renders HTML to PDF in the app process
-(Markdown → PDF, DOCX → PDF through mammoth, HTML → PDF, EML → PDF).
+(Markdown → PDF, DOCX → PDF through mammoth, HTML → PDF, EML → PDF). The
+HTML it gets, whether uploaded, made from a mail or written by the Markdown
+and mammoth steps, has a cap of its own, far below the output caps: HTML
+over 10 MB (a few thousand pages of text) gets a `400` (`file_too_complex`)
+before WeasyPrint sees it.
 Inserting pages into a PDF (`/pdf/insert`) reads, checks and combines the
 two files in such a child too: stopped after 30 seconds, capped at 1 GiB of
 address space and 1 GiB per file written, and a `400` with `pdf_too_complex`
@@ -428,8 +432,23 @@ refused before anything unpacks it: a `400` with `file_too_complex`, on
 `/pdf/insert` with `word_not_converted`. Python's `zipfile`, through which
 mammoth and python-docx read the file, never returns more of a stored or
 deflated part than the directory states; a file with a part packed any
-other way (bzip2, LZMA; Word never writes one) is refused the same way.
-The DOCX → PDF router reads `word/document.xml` a megabyte at a time.
+other way (bzip2, LZMA; Word never writes one) is refused the same way,
+as is one with an encrypted part or a ZIP directory over 1 MB: `zipfile`
+reads the whole directory into the app process, an object per part, and a
+megabyte holds tens of thousands of empty parts, while Word's own directory
+takes a few kilobytes. Its size comes from the record at the end of the
+file, before the directory is read. A file that isn't a ZIP, or whose
+ZIP directory lists no Word main part (`word/document.xml`,
+`word/document2.xml` and so on), such as a renamed RTF or DOC, gets a `400`
+with `docx_unreadable` (on `/pdf/insert`: `word_not_converted`) before
+either engine runs: LibreOffice picks its importer from the content, not
+the name. The check goes by that list alone, not by what the parts hold. A
+file whose ZIP directory or `word/document.xml` is damaged gets the same
+`400`, as does damage that mammoth or python-docx meet later. Content
+nested deeper than mammoth can follow (from about 50 tables one inside
+the other) and parts linked in a chain longer than python-docx can follow
+(about a thousand) get a `400` with `file_too_complex`. The DOCX → PDF
+router reads `word/document.xml` a megabyte at a time.
 
 ### Image formats
 

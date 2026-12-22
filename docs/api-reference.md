@@ -471,8 +471,9 @@ the two files or the position carries `X-FileMorph-Error-Field: file`,
   non-PDF `file` is a `422`. A malformed field (e.g. a negative `after_page`)
   is FastAPI's validation `422`, without `X-FileMorph-Error-Field`.
 - A Word file on a server without LibreOffice (or one set to the `mammoth`
-  engine), a file named `.docx` that isn't one, one over 300 MB unpacked or
-  packed in a way Word doesn't use, or one LibreOffice can't convert, is a
+  engine), a file named `.docx` that isn't one, one over 300 MB unpacked,
+  with a ZIP directory over 1 MB or packed in a way Word doesn't use, or one
+  LibreOffice can't convert, is a
   `400` with `word_not_converted`: save it as a PDF in Word and insert the
   PDF. An image that can't be decoded is a `400` with
   `image_unreadable`, a damaged page of a multi-page TIFF one with
@@ -677,14 +678,15 @@ can branch on (the `detail` text may change):
 | Code | Status | Meaning |
 |---|---|---|
 | `input_too_large` | `413` | A file is larger than your tier allows per file. The JSON body adds `max_size_mb`, that limit in MB |
-| `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it; Markdown → HTML, Markdown → PDF and DOCX → PDF through mammoth stop once their HTML passes it |
+| `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it; Markdown → HTML and DOCX → TXT stop once their output passes it |
 | `request_too_large` | `413` | The request is larger than this server takes: `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint, 1 MB on any other — refused before any work. The JSON body adds `max_size_mb`, that limit in MB |
 | `target_size_exceeds_cap` | `413` | `target_size_kb` (`/compress`, `/compress/batch`) or `target_kb` (`/pdf/compress`) is above your tier's output cap — rejected before any work |
 | `batch_too_large` | `400` | `/convert/batch`, `/compress/batch`: more files than your tier allows per request — rejected before any work |
 | `compress_failed` | `500` | `/compress`: the compression failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `convert_failed` | `500` | `/convert`: the conversion failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `decompression_bomb` | `400` | The image's dimensions exceed the decoder's safety limit (`/convert`, `/compress`, an image for `/pdf/insert`) |
-| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV), DOCX → TXT, TXT → PDF, Markdown, DOCX → PDF through mammoth, or a PDF → PDF; a Word file over 300 MB unpacked or packed in a way Word doesn't use (DOCX → PDF, DOCX → TXT); a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files |
+| `docx_unreadable` | `400` | `/convert` DOCX → PDF, DOCX → TXT: the file isn't a Word document in `.docx` format (a renamed RTF or DOC, a Word file protected with a password) or is damaged. Open it in Word, save it as a `.docx` without a password and try again |
+| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV), DOCX → TXT, TXT → PDF, Markdown, DOCX → PDF through mammoth, or a PDF → PDF; a Word file over 300 MB unpacked, packed in a way Word doesn't use, or with a ZIP directory over 1 MB, i.e. tens of thousands of parts (DOCX → PDF, DOCX → TXT); HTML over 10 MB for the PDF, a few thousand pages of text: an HTML file, a mail's HTML or what Markdown or a DOCX makes (HTML → PDF, EML → PDF, Markdown → PDF, DOCX → PDF through mammoth); a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files. A Word document nested deeper than the converter can follow — from about 50 tables one inside the other (DOCX → PDF through mammoth) or a chain of about a thousand linked parts (DOCX → TXT) — gets the same code: save it in Word in the format you need instead |
 | `file_type_not_permitted` | `400` | The file starts like a program or script (PE, ELF, shell, PHP), whatever its extension — refused on every upload route before any decoder runs. In a batch only that file fails, as a per-file error without the header |
 | `image_unreadable` | `400` | An image that isn't in a supported format or is too damaged to be recognised (`/convert`, `/compress`, `/pdf/insert`) |
 | `invalid_input` | `400` | A problem you can fix that has no code of its own, named in `detail`. The problems this table lists have their own codes; treat it as the general case |
@@ -711,7 +713,7 @@ can branch on (the `detail` text may change):
 | `video_too_complex` | `400` | `/convert` video → GIF: the video has more than 4096 × 2160 pixels, or can't be turned into a GIF within 85 seconds. Use a shorter clip or a lower resolution |
 | `video_too_large` | `400` | `/convert`, `/compress`: the video has more than 4096 × 2160 pixels per frame (video → GIF: `video_too_complex`). Export it at 4K or lower |
 | `video_too_long` | `400` | `/convert` video → GIF: the video is longer than 30 seconds. It is refused, not cut short; shorten it first, or convert it to MP4 or WebM |
-| `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, is over 300 MB unpacked or packed in a way Word doesn't use, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
+| `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, is over 300 MB unpacked, has a ZIP directory over 1 MB or is packed in a way Word doesn't use, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
 | `workbook_empty` | `400` | `/convert` XLSX → CSV: the workbook has no worksheet with cells, e.g. only chart sheets. Add a worksheet with the data |
 
 The redaction endpoints add codes of their own, listed under
