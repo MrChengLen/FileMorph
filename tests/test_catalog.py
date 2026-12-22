@@ -40,6 +40,7 @@ from app.core.convert_pairs import PAIR_CONTENT
 from app.core.i18n import _PATH_ALIASES_REVERSE
 from app.core.pdf_tools_content import PDF_TOOL_CONTENT
 from app.core.templates import templates
+from tests.support.sitemap import LOC, sitemap_bodies, sitemap_locs
 
 _GOLDEN = Path(__file__).parent / "golden" / "page_texts.json"
 # The pages whose texts rank: /formats is left out because its headings list
@@ -64,7 +65,6 @@ _NOT_LISTED = {
 _TITLE_RE = re.compile(r"<title[^>]*>([^<]+)</title>", re.IGNORECASE)
 _META_RE = re.compile(r'<meta\s+name="description"\s+content="([^"]+)"', re.IGNORECASE)
 _HEADING_RE = re.compile(r"<(h[1-3])\b[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL)
-_LOC_RE = re.compile(r"<loc>([^<]+)</loc>")
 _MD_LINK_RE = re.compile(r"\]\((https?://[^)\s]+)\)")
 _HREF_RE = re.compile(r'<a\s[^>]*?href="(/[^"#?]*)')
 
@@ -208,7 +208,7 @@ def test_content_modules_hold_exactly_the_catalogued_pages():
 
 
 def test_sitemap_lists_exactly_the_catalogue(client, switches):
-    locs = _LOC_RE.findall(client.get("/sitemap.xml").text)
+    locs = sitemap_locs(client)
     listed = Counter(_base_path(url) for url in locs)
     assert set(listed) == {page.path for page in catalog.pages() if page.priority}
     assert set(listed.values()) == {3}, "each page needs its x-default, /de and /en URL"
@@ -216,6 +216,25 @@ def test_sitemap_lists_exactly_the_catalogue(client, switches):
     # /en, or a page whose real switch the catalogue doesn't name.
     dead = [url for url in locs if client.get(urlsplit(url).path).status_code != 200]
     assert not dead, f"sitemap URLs that do not render: {dead}"
+
+
+def test_each_sitemap_lists_one_group_of_pages(client, switches):
+    """The index lists one sitemap for the tools, one for the conversions and
+    one for every other page."""
+    listed = {
+        path: {_base_path(url) for url in LOC.findall(body)}
+        for path, body in sitemap_bodies(client).items()
+        if path != "/sitemap.xml"
+    }
+    in_sitemap = [page for page in catalog.pages() if page.priority]
+    tools = {page.path for page in in_sitemap if page.kind == "tool"}
+    conversions = {page.path for page in in_sitemap if page.kind == "convert"}
+    assert listed == {
+        "/sitemap-pages.xml": {page.path for page in in_sitemap} - tools - conversions,
+        "/sitemap-tools.xml": tools,
+        "/sitemap-conversions.xml": conversions,
+    }
+    assert all(listed.values()), "an empty sitemap"
 
 
 def test_llms_txt_lists_exactly_the_catalogue(client, switches):
