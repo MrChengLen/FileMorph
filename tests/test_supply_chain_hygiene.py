@@ -1750,3 +1750,30 @@ def test_dependabot_python_hold_lies_above_the_shipped_version() -> None:
                 f"{version.group(1)} the Dockerfile ships: drop the ignore together with "
                 f"the upgrade"
             )
+
+
+def test_cve_2026_137940_ignore_still_holds() -> None:
+    """ci.yml ignores CVE-2026-137940 only while nothing that ships calls ImageMath.
+
+    The Pillow advisory (ImageMath's integer division and modulo trap on
+    INT32_MIN / -1, which ends the process) needs an ImageMath call. FileMorph
+    makes none, and Pillow 13.0.0 makes none itself (12.3.0's GIF writer did).
+    This fails when FileMorph's code starts to use ImageMath while the ignore is
+    in ci.yml, and when requirements.lock leaves pillow 13.0.0: then drop the
+    ignore with the fix, or check the reasoning again for that version.
+    """
+    if "CVE-2026-137940" not in _workflow_code("ci.yml"):
+        pytest.skip("the CVE-2026-137940 ignore is gone from ci.yml")
+    assert _lock_pins(_LOCKFILE).get("pillow") == "13.0.0", (
+        "requirements.lock no longer pins pillow 13.0.0: drop the CVE-2026-137940 ignore "
+        "from ci.yml and deps-latest.yml with the fix, or check its reasoning again"
+    )
+    callers = sorted(
+        path.relative_to(_REPO_ROOT).as_posix()
+        for folder in ("app", "scripts")
+        for path in (_REPO_ROOT / folder).rglob("*.py")
+        if re.search(r"ImageMath|_imagingmath", path.read_text(encoding="utf-8"))
+    )
+    assert not callers, (
+        f"ImageMath in {callers}: the CVE-2026-137940 ignore in ci.yml assumes no caller"
+    )
