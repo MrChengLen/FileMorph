@@ -959,6 +959,18 @@ an external Redis backend, which is not currently installed.
 Single-instance deployments are not affected, though a restart
 starts every count afresh.
 
+### Failed sign-ins can hold up the owner's sign-in
+
+Failed sign-ins count per email address
+(`app/core/login_budget.py`), so whoever keeps guessing at an
+address holds up its owner's new sign-ins while they go on and for
+up to 15 minutes after. API keys and sessions already signed in
+keep working. A password reset ends the wait unless the guessing
+goes on, and it also ends every existing sign-in. The trade-off is
+intentional: telling the owner's browser apart from a guesser's
+would take a sign-in marker that stays in the browser after
+sign-out, and FileMorph keeps none.
+
 ### Stripe webhook coverage
 
 The webhook handler dispatches on `customer.subscription.created`,

@@ -965,14 +965,17 @@ body:
 An address without an account counts the same way and gets the same
 answers, so they don't tell whether it has one. Someone else's attempts
 can hold up a new sign-in with your address for as long as they go on and
-up to 15 minutes after they stop; sessions already signed in, their
-refresh tokens and API keys keep working. A password reset ends the wait
-at once, unless the attempts go on — or have also used up the address's
-account emails for the day (see
-[Account emails per address](#account-emails-per-address)), which holds
-back the reset email too. The server counts a keyed hash (HMAC) of the
-address, never the address itself, in memory like the limits above. The
-budget is set in `app/core/login_budget.py`.
+up to 15 minutes after they stop. Sessions already signed in, their
+refresh tokens and API keys keep working; a sign-in still ends 30 days
+after login. A password reset ends the wait at once, unless the attempts
+go on or someone has also used up the address's account emails for the
+day (see [Account emails per address](#account-emails-per-address)),
+which holds back the reset email too. A reset also ends every existing
+sign-in. This hold-up is accepted on purpose: telling your browser apart
+from someone else's would take a sign-in marker that stays in the browser
+after you sign out, and FileMorph keeps none. The server counts a keyed
+hash (HMAC) of the address, never the address itself, in memory like the
+limits above. The budget is set in `app/core/login_budget.py`.
 
 ### Failed API-key attempts
 

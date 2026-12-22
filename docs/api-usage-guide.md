@@ -771,7 +771,8 @@ waiting only turns it back into a `401` — check the key instead. The
 email) has no `Retry-After` and lasts up to a day, not a minute (see
 [Account emails per address](./api-reference.md#account-emails-per-address)).
 Neither has the sign-in's `429` after 10 failed attempts with an address;
-it lasts up to 15 minutes, and retrying sooner gets the same answer (see
+it lasts up to 15 minutes — longer while someone else keeps trying the
+address — and retrying sooner gets the same answer (see
 [Failed sign-ins per address](./api-reference.md#failed-sign-ins-per-address)).
 
 ### Magic-byte filter
