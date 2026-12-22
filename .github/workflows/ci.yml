@@ -235,17 +235,31 @@ jobs:
       # fails on a package the source cannot look up instead of skipping it.
       # deps-latest.yml runs the same audits weekly.
       #
-      # Ignored advisories: none at the moment.
+      # Ignored advisories:
+      # - CVE-2026-137940 (= GHSA-rr9w-vmjp-9cg9), MODERATE / CVSS 4.0 5.7:
+      #   ImageMath in pillow <= 13.0.0 checks its integer division and modulo
+      #   for a zero divisor but not for INT32_MIN divided by -1, which raises
+      #   a hardware exception and ends the process. No Pillow release fixes
+      #   it yet; requirements.lock pins 13.0.0, the newest. Not reachable in
+      #   FileMorph: no code here calls ImageMath, Pillow 13.0.0 calls it
+      #   nowhere itself, and neither does any other locked package that
+      #   imports Pillow (fonttools, openpyxl, pikepdf, pillow-avif-plugin,
+      #   pillow-heif, pypdf, reportlab, weasyprint), checked in the wheels
+      #   requirements.lock pins.
+      #   Added 2026-12-22; review 2027-01-21 and at each release (Medium in
+      #   docs/patch-policy.md); drop with the first Pillow release that fixes
+      #   it. While it stands, tests/test_supply_chain_hygiene.py fails once
+      #   requirements.lock leaves pillow 13.0.0 or FileMorph calls ImageMath.
       #
       # One step per lockfile and source, so the run's page names the one that
       # failed.
       - name: "Dependency vulnerability scan: requirements.lock (PyPI)"
         id: audit-lock-pypi
-        run: pip-audit -r requirements.lock --disable-pip --strict
+        run: pip-audit -r requirements.lock --disable-pip --strict --ignore-vuln CVE-2026-137940
 
       - name: "Dependency vulnerability scan: requirements.lock (OSV)"
         id: audit-lock-osv
-        run: pip-audit -r requirements.lock --disable-pip --strict -s osv
+        run: pip-audit -r requirements.lock --disable-pip --strict -s osv --ignore-vuln CVE-2026-137940
 
       - name: "Dependency vulnerability scan: requirements-uv.lock (PyPI)"
         id: audit-uv-pypi
