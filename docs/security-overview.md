@@ -183,7 +183,15 @@ regression guard in
   Failed sign-ins are capped the same way, at 10 per address in
   15 minutes, and sign-in, registration, a password reset request
   and the contact and cancellation forms also count an IPv6 client
-  per /48 network.
+  per /48 network. Every request a route's limit or the
+  failed-sign-in budget refuses adds one to a daily counter named
+  after the route and the limit (`refused.login.address`,
+  `refused.login.ip`, `refused.login.ipv6-48`, …) — never an
+  address, an IP or a key — and the cockpit shows the refused
+  sign-ins per day; a rejected API key and an email over its budget
+  are not counted. The first refusal of an address in 15 minutes is
+  also written to the audit log as `auth.login.refused`, linked to
+  the account the address belongs to, if there is one.
   The per-endpoint limits are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
 
@@ -897,7 +905,8 @@ to be effective. The following list is grouped by importance.
    `/auth/login` per IP, per IPv6 /48 and per email address, each
    instance in its own memory; fail2ban, Caddy's rate-limit module,
    or nginx's `limit_req` against `/auth/login` add a layer in front
-   of it that also spans several instances.
+   of it that also spans several instances. How often the app refuses
+   a sign-in is counted per day and shown in the cockpit.
 9. **Encrypt Postgres backups at rest** (Cloud Edition).
    Backups contain bcrypt-hashed passwords and API-key hashes;
    neither is reversible, but both are sensitive in aggregate.
@@ -1006,7 +1015,9 @@ Grafana stack that scrapes it (scrape config, dashboards-as-code,
 alert rules for uptime / error-rate / p95 latency) lives in the
 private `filemorph-ops` repo and is tracked as a follow-up. Until
 it is deployed there is no alerting on rate-limit hits, error
-rates, or latency percentiles. Treat the dashboard/alert layer as
+rates, or latency percentiles: the requests a route's limit refuses
+are counted per day and the refused sign-ins shown in the cockpit, but
+nothing raises an alert on them. Treat the dashboard/alert layer as
 a prerequisite for running the metrics endpoint unattended in
 production — wire your own scrape + alerting stack against the
 metric families in [`self-hosting.md`](./self-hosting.md#monitoring--metrics)
@@ -1157,6 +1168,7 @@ For readers who want to jump directly to the code:
 | Rate limiter | `app/core/rate_limit.py` |
 | Account emails per address | `app/core/mail_budget.py` |
 | Failed sign-ins per address | `app/core/login_budget.py` |
+| Counting refused requests | `app/core/rate_limit.py` (`rate_limit_exceeded`, `count_refusal`) |
 | Magic-byte deny-list | `app/core/processing.py` (`BLOCKED_MAGIC`); enforced in `app/api/routes/convert.py`, `compress.py`, `pdf_pages.py` + `ai.py` |
 | Image-format allow-list | `app/core/image_hardening.py` (`IMAGE_INPUT_FORMATS`, `open_image`) |
 | Audio/video demuxer and decoder allow-lists, frame size limit | `app/converters/_ffmpeg.py` (`INPUT_DEMUXERS`, `INPUT_DECODERS`, `MAX_PIXELS`, `media_input`) |
