@@ -31,7 +31,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -96,10 +96,25 @@ def check_sitemap_xml(base_url: str, session: requests.Session) -> CheckResult:
         return CheckResult("sitemap.xml", "fail", f"XML parse error: {exc}")
 
     ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
-    urls = root.findall("sm:url", ns) or root.findall("url")
+    # A sitemap index: count the URLs of the sitemaps it lists. Each is fetched by
+    # its path from the audited instance, whatever host its <loc> names (that is the
+    # instance's APP_BASE_URL, which need not be the URL audited).
+    children = [(loc.text or "").strip() for loc in root.findall("sm:sitemap/sm:loc", ns)]
+    urls: list[ET.Element] = []
+    for child in children:
+        child_url = f"{base_url}/{urlsplit(child).path.lstrip('/')}"
+        try:
+            child_r = session.get(child_url, timeout=10)
+            child_r.raise_for_status()
+            urls += ET.fromstring(child_r.text).findall("sm:url", ns)
+        except (requests.RequestException, ET.ParseError) as exc:
+            return CheckResult("sitemap.xml", "fail", f"{child_url}: {exc}")
+    if not children:
+        urls = root.findall("sm:url", ns) or root.findall("url")
     if not urls:
         return CheckResult("sitemap.xml", "warn", "valid XML but no <url> entries")
-    return CheckResult("sitemap.xml", "pass", f"200 OK, {len(urls)} URL entries")
+    listed = f" in {len(children)} sitemaps" if children else ""
+    return CheckResult("sitemap.xml", "pass", f"200 OK, {len(urls)} URL entries{listed}")
 
 
 # ── HTML page checks ───────────────────────────────────────────────────────────

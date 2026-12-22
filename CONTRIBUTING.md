@@ -112,9 +112,10 @@ without pushing them and smoke-test each one. `lockfile-drift`
 (`requirements.lock` must match `requirements.txt` — see
 [docs/development.md](docs/development.md)) runs on pull requests too, without
 blocking the merge. So does `browser-test`
-([`browser.yml`](.github/workflows/browser.yml)): in Chromium and WebKit it
-checks that a page under the `local` CSP profile opens no data connection and
-posts no form (see "Browser tests" in [docs/development.md](docs/development.md)).
+([`browser.yml`](.github/workflows/browser.yml)): it runs `tests/browser/` in
+Chromium and WebKit, for what only a real browser shows, such as that a page
+under the `local` CSP profile opens no data connection and posts no form (see
+"Browser tests" in [docs/development.md](docs/development.md)).
 It is a workflow of its own, so it holds no deploy back either.
 
 After the merge, `ci.yml` and [`docker.yml`](.github/workflows/docker.yml) run
@@ -165,6 +166,9 @@ back until the update lands.
 - A new public page goes into `app/core/catalog.py` (path, sitemap priority,
   the switch that gates it, its `/llms.txt` line). The sitemap and `/llms.txt`
   follow from there, and `tests/test_catalog.py` checks the rest.
+  `/sitemap.xml` is an index of three sitemaps: `/sitemap-tools.xml` lists the
+  pages of kind `tool`, `/sitemap-conversions.xml` those of kind `convert`, and
+  `/sitemap-pages.xml` every other page.
 - The titles, meta descriptions and headings of the homepage, `/tools` and the
   tool pages are pinned in `tests/golden/page_texts.json`. After a deliberate
   change, run `pytest tests/test_catalog.py` once with

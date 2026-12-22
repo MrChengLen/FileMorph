@@ -12,7 +12,11 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
 from bs4 import BeautifulSoup
+
+from app.core.config import settings
+from app.main import _PAGE_VIEW_IGNORED_PREFIXES
 
 
 # ── AT-01..02 — Endpoints ────────────────────────────────────────────────────
@@ -27,15 +31,39 @@ def test_robots_txt_serves_with_sitemap_directive(client):
     assert "/sitemap.xml" in body
 
 
-def test_sitemap_xml_serves_valid_with_url_entries(client):
+_SITEMAP_NS = {
+    "sm": "http://www.sitemaps.org/schemas/sitemap/0.9",
+    "xhtml": "http://www.w3.org/1999/xhtml",
+}
+_SITEMAPS = ["/sitemap-pages.xml", "/sitemap-tools.xml", "/sitemap-conversions.xml"]
+
+
+def test_sitemap_xml_is_an_index_of_three_sitemaps(client):
+    """robots.txt names /sitemap.xml: an index that lists one sitemap each for
+    the pages, the tools and the conversions, by absolute URL."""
     r = client.get("/sitemap.xml")
     assert r.status_code == 200
     assert "xml" in r.headers.get("content-type", "")
     root = ET.fromstring(r.text)
-    ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
-    urls = root.findall("sm:url", ns)
-    assert len(urls) >= 1, "sitemap must list at least one URL"
-    locs = [(u.find("sm:loc", ns).text or "") for u in urls if u.find("sm:loc", ns) is not None]
+    assert root.tag == "{http://www.sitemaps.org/schemas/sitemap/0.9}sitemapindex"
+    locs = [loc.text for loc in root.findall("sm:sitemap/sm:loc", _SITEMAP_NS)]
+    base = settings.app_base_url.rstrip("/")
+    assert locs == [f"{base}{path}" for path in _SITEMAPS]
+
+
+@pytest.mark.parametrize("path", _SITEMAPS)
+def test_each_sitemap_serves_valid_with_url_entries(client, path):
+    r = client.get(path)
+    assert r.status_code == 200
+    assert "xml" in r.headers.get("content-type", "")
+    root = ET.fromstring(r.text)
+    assert root.tag == "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset"
+    assert root.findall("sm:url", _SITEMAP_NS), f"{path} must list at least one URL"
+
+
+def test_pages_sitemap_lists_home_and_contact(client):
+    root = ET.fromstring(client.get("/sitemap-pages.xml").text)
+    locs = [loc.text for loc in root.findall("sm:url/sm:loc", _SITEMAP_NS)]
     assert any(loc.endswith("/") for loc in locs), (
         f"sitemap must include the homepage; got {locs!r}"
     )
@@ -43,6 +71,16 @@ def test_sitemap_xml_serves_valid_with_url_entries(client):
     # channel — it must stay in the sitemap (it is ungated, unlike /pricing).
     assert any(loc.endswith("/contact") for loc in locs), (
         f"sitemap must include /contact; got {locs!r}"
+    )
+
+
+def test_no_other_sitemap_answers(client):
+    assert client.get("/sitemap-blog.xml").status_code == 404
+
+
+def test_sitemaps_are_not_counted_as_page_views():
+    assert all(
+        path.startswith(_PAGE_VIEW_IGNORED_PREFIXES) for path in ["/sitemap.xml", *_SITEMAPS]
     )
 
 
@@ -56,30 +94,24 @@ def test_sitemap_includes_hreflang_alternates_per_url(client, operator_pages):
     end-to-end in the sitemap: the EN alternate of ``/impressum`` is
     ``/en/imprint``, not ``/en/impressum``.
     """
-    import xml.etree.ElementTree as ET
-
-    r = client.get("/sitemap.xml")
-    assert r.status_code == 200
-    # xhtml namespace must be declared on the root element so xmllint and
-    # search engines can resolve the link tags.
-    assert "xmlns:xhtml=" in r.text, "sitemap missing xhtml namespace declaration"
-
-    root = ET.fromstring(r.text)
-    ns = {
-        "sm": "http://www.sitemaps.org/schemas/sitemap/0.9",
-        "xhtml": "http://www.w3.org/1999/xhtml",
-    }
-    urls = root.findall("sm:url", ns)
+    urls = []
+    for path in _SITEMAPS:
+        r = client.get(path)
+        assert r.status_code == 200
+        # xhtml namespace must be declared on the root element so xmllint and
+        # search engines can resolve the link tags.
+        assert "xmlns:xhtml=" in r.text, f"{path} missing xhtml namespace declaration"
+        urls += ET.fromstring(r.text).findall("sm:url", _SITEMAP_NS)
     # 5 default routes × 3 variants (x-default + de + en) = 15. /pricing
     # and /enterprise are gated off by default so they don't appear here.
     assert len(urls) >= 15, f"expected ≥15 url entries (5 routes × 3 locales); got {len(urls)}"
 
     # Each URL block must carry exactly 3 alternates (x-default, de, en).
     for u in urls:
-        alternates = u.findall("xhtml:link", ns)
+        alternates = u.findall("xhtml:link", _SITEMAP_NS)
         hreflangs = {a.attrib.get("hreflang") for a in alternates}
         assert hreflangs == {"x-default", "de", "en"}, (
-            f"url {u.find('sm:loc', ns).text!r} has hreflangs {hreflangs!r}; "
+            f"url {u.find('sm:loc', _SITEMAP_NS).text!r} has hreflangs {hreflangs!r}; "
             "expected exactly {x-default, de, en}"
         )
 
@@ -88,7 +120,7 @@ def test_sitemap_includes_hreflang_alternates_per_url(client, operator_pages):
     all_alt_hrefs = [
         a.attrib.get("href", "")
         for u in urls
-        for a in u.findall("xhtml:link", ns)
+        for a in u.findall("xhtml:link", _SITEMAP_NS)
         if a.attrib.get("hreflang") == "en"
     ]
     assert any(h.endswith("/en/imprint") for h in all_alt_hrefs), (
@@ -252,7 +284,6 @@ def test_pricing_renders_the_free_variant_when_stripe_disabled(client, monkeypat
     variant: it says there are no plans (no "coming soon" promise — paid
     plans are on hold) and renders no upgrade button or checkout script that
     could lead into a checkout that 503s."""
-    from app.core.config import settings
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
     monkeypatch.setattr(settings, "stripe_secret_key", "")
@@ -283,7 +314,6 @@ def test_pricing_renders_live_buttons_with_waiver_gate_when_stripe_enabled(clien
     legally load-bearing label text here so a future refactor that removes
     either the gate or the §356/14-day disclosure fails loudly.
     """
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
@@ -329,7 +359,6 @@ def test_pricing_renders_live_buttons_with_waiver_gate_when_stripe_enabled(clien
 def test_enterprise_route_renders_when_pricing_enabled(client, monkeypatch):
     """When the commercial-offer surface is on, /enterprise renders and
     surfaces the enterprise contact + the Compliance-Edition tier table."""
-    from app.core.config import settings
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
     r = client.get("/enterprise")
@@ -343,7 +372,6 @@ def test_enterprise_route_renders_when_pricing_enabled(client, monkeypatch):
 
 def test_navbar_omits_enterprise_link_when_pricing_disabled(client, monkeypatch):
     """Self-host build (pricing off) hides the Enterprise nav entry."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", False)
@@ -355,7 +383,6 @@ def test_navbar_omits_enterprise_link_when_pricing_disabled(client, monkeypatch)
 
 
 def test_navbar_shows_enterprise_link_when_pricing_enabled(client, monkeypatch):
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
@@ -403,7 +430,6 @@ def test_security_txt_contact_uses_configured_email(client, monkeypatch):
     """Self-hosters override SECURITY_CONTACT_EMAIL; the configured value
     must surface in the response. Default points at the upstream so an
     unconfigured deployment is still reachable."""
-    from app.core.config import settings
 
     monkeypatch.setattr(settings, "security_contact_email", "secops@example.com")
     r = client.get("/.well-known/security.txt")
@@ -417,7 +443,6 @@ def test_security_txt_canonical_built_from_app_base_url(client, monkeypatch):
     upstream instead of the operator who actually runs the binary. We
     override the contact too so the only filemorph.io reference left in the
     body is the upstream-project comment block, which is intentional."""
-    from app.core.config import settings
 
     monkeypatch.setattr(settings, "app_base_url", "https://files.example.com")
     monkeypatch.setattr(settings, "security_contact_email", "secops@example.com")
@@ -437,7 +462,6 @@ def test_security_txt_canonical_built_from_app_base_url(client, monkeypatch):
 def test_security_page_renders_with_contact_email(client, monkeypatch):
     """The /security page is the human-readable Policy referenced from
     security.txt — must always render and surface the same contact email."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "security_contact_email", "secops@example.com")
@@ -488,7 +512,6 @@ def test_homepage_self_hosted_section_rendered_when_pricing_disabled(client, mon
     """Self-host build (default): the OSS/self-host story still shows,
     because self-hosting is the canonical product truth, not a paid
     upsell. The Compliance CTA inside is hidden — covered separately."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", False)
@@ -504,7 +527,6 @@ def test_homepage_self_hosted_section_rendered_when_pricing_disabled(client, mon
 
 def test_homepage_self_hosted_section_rendered_when_pricing_enabled(client, monkeypatch):
     """SaaS build: section also present (it is ungated)."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
@@ -538,7 +560,6 @@ def test_homepage_teaser_renders_configured_pro_price(client, monkeypatch):
     drift between the teaser and /pricing (which already reads from the
     same module) is exactly the bug the overhaul branch was meant to
     prevent — guard it."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
@@ -558,7 +579,6 @@ def test_homepage_free_teaser_without_stripe(client, monkeypatch):
     """Without Stripe the homepage shows the free teaser instead of the plan
     chips: no price even where PRICE_*_DISPLAY is still set, and the anonymous
     and free-account limits read from the same pricing module."""
-    from app.core.config import settings
     from app.core.pricing import anonymous_plan, saas_plans
     from app.main import templates
 
@@ -580,7 +600,6 @@ def test_homepage_teaser_omits_price_when_unconfigured(client, monkeypatch):
     """Self-host enabled the pricing page but didn't set PRICE_*_DISPLAY:
     the teaser must render the tier names + limits without inheriting the
     upstream SaaS price strings (same contract as /pricing)."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
@@ -604,7 +623,6 @@ def test_homepage_teaser_no_legacy_hardcoded_prices(client, monkeypatch):
     into the homepage teaser. If a future edit re-hardcodes them, this
     test fails — the deployment-agnostic teaser was specifically added
     to close that drift."""
-    from app.core.config import settings
     from app.main import templates
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
@@ -654,7 +672,6 @@ def test_meta_description_is_per_page_not_global(client, monkeypatch):
     overridden per template). Homepage and /pricing must therefore differ —
     if they're identical, the block was bypassed and every URL ships the
     same description (a duplicate-content signal)."""
-    from app.core.config import settings
 
     monkeypatch.setattr(settings, "pricing_page_enabled", True)
 
@@ -757,7 +774,6 @@ def test_llms_txt_serves_markdown_entrypoint(client):
 def test_llms_txt_deployment_agnostic(client, monkeypatch):
     """The core-page links in /llms.txt are built from app_base_url, so a
     self-hoster's own origin is advertised — not the upstream SaaS host."""
-    from app.core.config import settings
 
     monkeypatch.setattr(settings, "app_base_url", "https://files.example.com")
     body = client.get("/llms.txt").text

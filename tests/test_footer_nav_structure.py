@@ -19,6 +19,7 @@ Guards:
 from __future__ import annotations
 
 import pytest
+from bs4 import BeautifulSoup
 
 from app.core.config import settings
 from app.core.convert_pairs import PAIR_CONTENT
@@ -31,13 +32,6 @@ def _footer(html: str) -> str:
     """Slice from the <footer> tag — group assertions must not pass just
     because the same URL is linked in the navbar or a homepage teaser."""
     return html[html.index("<footer") :]
-
-
-def _nav_hrefs(html: str, start_marker: str, end_marker: str) -> list[str]:
-    import re
-
-    segment = html[html.index(start_marker) : html.index(end_marker)]
-    return re.findall(r'href="([^"]+)"', segment)
 
 
 @pytest.fixture
@@ -130,14 +124,18 @@ def test_footer_groups_localized_on_de(client, operator_pages):
     assert 'href="/de/impressum"' in footer  # DE is the canonical spelling
 
 
-def test_desktop_and_mobile_nav_link_order_identical(client):
-    """G5: both nav menus render the same links in the same order (the old
-    layout had the language switcher first on mobile, last on desktop)."""
-    html = client.get("/en/").text
-    desktop = _nav_hrefs(html, 'id="nav-menu"', 'id="nav-mobile-menu"')
-    mobile = _nav_hrefs(html, 'id="nav-mobile-menu"', "<main")
-    assert desktop, "desktop nav slice yielded no links — marker drift?"
+def test_desktop_and_mobile_nav_link_order_identical(client, accounts_on):
+    """G5: both nav menus render the same links in the same order, Sign In
+    last. The language choice is in neither: it sits in the bar itself at
+    every width (tests/test_language_picker.py)."""
+    soup = BeautifulSoup(client.get("/en/").text, "html.parser")
+    desktop = [
+        a["href"] for part in ("nav-menu", "nav-auth-desktop") for a in soup.find(id=part)("a")
+    ]
+    mobile = [a["href"] for a in soup.find(id="nav-mobile-menu")("a")]
+    assert desktop, "the desktop nav yielded no links"
     assert desktop == mobile
+    assert desktop[-1] == "/en/login"
 
 
 # ── G2 regression: the 12-pair "Popular conversions" grid is untouched ──────
@@ -172,27 +170,6 @@ def test_nav_ai_slot_ids_gone_even_when_ai_enabled(client, redact_enabled):
     discoverability moved to the footer entirely, there is no nav path left."""
     r = client.get("/en/").text
     assert "nav-ai-slot" not in r
-
-
-# ── mobile nav order = desktop (language switcher last, before auth) ────────
-
-
-def test_mobile_nav_language_switcher_immediately_before_auth_block(client, accounts_on):
-    r = client.get("/en/").text
-    menu_start = r.index('id="nav-mobile-menu"')
-    tools_pos = r.index(">Tools<", menu_start)
-    switcher_pos = r.index('role="group"', menu_start)
-    auth_pos = r.index('id="nav-auth-mobile"', menu_start)
-    assert tools_pos < switcher_pos < auth_pos, (
-        "mobile nav order must be: menu items, then language switcher, then auth"
-    )
-    # "immediately": no further menu link (class "block py-3 …", base.html) renders
-    # between switcher and auth.
-    between = r[switcher_pos:auth_pos]
-    assert 'class="block py-3' in r[menu_start:switcher_pos], "menu-link recipe changed"
-    assert 'class="block py-3' not in between, (
-        "a menu item slipped between the language switcher and the auth block"
-    )
 
 
 # ── quota-error upsell link ──────────────────────────────────────────────────

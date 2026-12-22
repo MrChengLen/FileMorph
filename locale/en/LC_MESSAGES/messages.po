@@ -392,6 +392,9 @@ msgstr ""
 msgid "Choose audience"
 msgstr ""
 
+msgid "Choose language"
+msgstr ""
+
 msgid "Choose the file to insert."
 msgstr ""
 
@@ -1304,9 +1307,6 @@ msgid ""
 "Kleinunternehmer gemäß §19 UStG — keine Umsatzsteuer ausgewiesen (no VAT "
 "charged, small-business rule, §19 German VAT Act). Payments processed by "
 "Stripe."
-msgstr ""
-
-msgid "Language"
 msgstr ""
 
 msgid "Last used"
@@ -2260,12 +2260,6 @@ msgid "Supported formats"
 msgstr ""
 
 msgid "Supported:"
-msgstr ""
-
-msgid "Switch to English"
-msgstr ""
-
-msgid "Switch to German"
 msgstr ""
 
 msgid "Tamper-evident SHA-256 audit log"
