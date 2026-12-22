@@ -377,11 +377,14 @@ Two paths:
 - **Email + password** (Cloud Edition) — bcrypt hash, short-lived JWT
   (15-min access / 30-day refresh).
 
-Email verification is sent fire-and-forget at registration (JWT bound
-to the email-at-issuance via the `eat` claim, 7-day TTL). Operators
-who want a hard log-in gate add the check in `get_current_user`; the
-verified-state flag is recorded on `users.email_verified_at` either
-way.
+Where the server sends mail, registering mails a sign-up link (JWT with
+the address in the `eml` claim, 24-hour TTL), and the account is created
+from it with its address confirmed. Without SMTP the account starts
+unconfirmed; once mail is set up, `/resend-verification` sends a
+verification link (JWT bound to the email-at-issuance via the `eat`
+claim, 7-day TTL). Operators who want a hard log-in gate add the check
+in `get_current_user`; the verified-state flag is recorded on
+`users.email_verified_at` either way.
 
 Password reset uses a JWT + password-hash-version (`phv`) claim,
 30-minute TTL, single-use (current `phv` invalidates after reset).
@@ -523,9 +526,10 @@ Regression guards in `tests/test_security_headers.py` and
   counted under a keyed hash of the address
   (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
   address in 15 minutes, counted the same way
-  (`app/core/login_budget.py`); sign-in, registration, a password
-  reset request and the contact and cancellation forms also count an
-  IPv6 client per /48 network.
+  (`app/core/login_budget.py`); sign-in, registration, finishing a
+  registration from its link, a password reset request and the
+  contact and cancellation forms also count an IPv6 client per /48
+  network.
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.
 - **Failed API keys** — rejected `X-API-Key` attempts have their own

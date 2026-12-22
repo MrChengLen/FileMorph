@@ -221,9 +221,10 @@ physical assets of its own.
   (HMAC) of the address, never the address itself
   (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
   address in 15 minutes, counted the same way
-  (`app/core/login_budget.py`); sign-in, registration, a password
-  reset request and the contact and cancellation forms also count an
-  IPv6 client per /48 network. The limiter's
+  (`app/core/login_budget.py`); sign-in, registration, finishing a
+  registration from its link, a password reset request and the
+  contact and cancellation forms also count an IPv6 client per /48
+  network. The limiter's
   own log lines, which carry the client IP or account ID, are
   suppressed — `app/core/rate_limit.py` (in-memory; effective for a
   single instance — a multi-instance deployment needs an external store,

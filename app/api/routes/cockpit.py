@@ -445,6 +445,10 @@ async def cockpit_usage_summary(
     - ``page_views_series``: list of ``{date, count}`` for sparkline rendering.
     - ``conversions_series``: same shape, summed across all ``convert.*`` keys per day.
     - ``registrations_series``: ``registrations`` counter per day.
+    - ``totals.registrations_started``: registrations of a new address by
+      emailed link, counted once the link is sent, over the window
+      (``registrations_started``); those finished count in
+      ``registrations`` as well.
     - ``refused_sign_ins_series``: sign-ins refused per day, by any of the
       sign-in route's budgets (``refused.login.*``).
     - ``refused_sign_ins_by_budget``: the same over the window, per budget
@@ -478,6 +482,7 @@ async def cockpit_usage_summary(
                 "page_views": 0,
                 "conversions": 0,
                 "registrations": 0,
+                "registrations_started": 0,
                 "refused_sign_ins": 0,
             },
         }
@@ -499,6 +504,7 @@ async def cockpit_usage_summary(
     # simple and order-stable for the frontend.
     page_views: dict[str, int] = {}
     registrations: dict[str, int] = {}
+    registrations_started = 0
     conversions: dict[str, int] = {}
     refused_sign_ins: dict[str, int] = {}
     refused_by_budget = dict.fromkeys(_SIGN_IN_REFUSAL_KEYS.values(), 0)
@@ -513,6 +519,8 @@ async def cockpit_usage_summary(
             page_views[d_str] = page_views.get(d_str, 0) + int(count)
         elif key == "registrations":
             registrations[d_str] = registrations.get(d_str, 0) + int(count)
+        elif key == "registrations_started":
+            registrations_started += int(count)
         elif key.startswith("convert."):
             conversions[d_str] = conversions.get(d_str, 0) + int(count)
             pair = key.removeprefix("convert.")
@@ -569,6 +577,7 @@ async def cockpit_usage_summary(
             "page_views": sum(page_views.values()),
             "conversions": sum(conversions.values()),
             "registrations": sum(registrations.values()),
+            "registrations_started": registrations_started,
             "refused_sign_ins": sum(refused_sign_ins.values()),
         },
     }

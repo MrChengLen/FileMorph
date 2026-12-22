@@ -802,8 +802,10 @@ directly.
     `401`.
 
 15. **Re-registration of a paid-path-deleted email.** After the
-    paid-path delete in test 13, `POST /auth/register` with the
-    same email succeeds (the partial unique index allows it),
+    paid-path delete in test 13, registering the same email again
+    succeeds (without mail `POST /auth/register`; with mail
+    `POST /auth/register`, then `POST /auth/complete-registration`
+    with the link) — the partial unique index allows it —
     creating a fresh row with a new UUID, new `stripe_customer_id
     = NULL`, and `tier = "free"`. The old retained row remains
     untouched.

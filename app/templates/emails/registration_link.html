@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ _('Finish creating your FileMorph account') }}</title>
+</head>
+<body style="margin:0; padding:0; background:#0b0f19; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif; color:#e5e7eb;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#0b0f19; padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="560" cellspacing="0" cellpadding="0" border="0" style="max-width:560px; width:100%; background:#111827; border:1px solid #1f2937; border-radius:16px; padding:32px;">
+          <tr>
+            <td style="padding-bottom:24px;">
+              <span style="font-size:22px; font-weight:700; color:#ffffff;">FileMorph</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:18px; font-weight:600; color:#ffffff; padding-bottom:12px;">
+              {{ _('Finish creating your account') }}
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:14px; line-height:22px; color:#d1d5db; padding-bottom:24px;">
+              {% trans trimmed email=user_email %}
+              A registration with FileMorph was just started using your address <strong>{{ email }}</strong>. To create your account, choose your password with the button below. The link is valid for 24 hours.
+              {% endtrans %}
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding-bottom:24px;">
+              <a href="{{ link_url }}"
+                 style="display:inline-block; padding:12px 28px; background:#6366f1; color:#ffffff; text-decoration:none; font-weight:600; font-size:14px; border-radius:10px;">
+                {{ _('Finish registration') }}
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:12px; line-height:18px; color:#9ca3af; padding-bottom:12px;">
+              {{ _("If the button doesn't work, copy this URL into your browser:") }}
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:12px; line-height:18px; color:#9ca3af; word-break:break-all; padding-bottom:24px;">
+              <a href="{{ link_url }}" style="color:#818cf8;">{{ link_url }}</a>
+            </td>
+          </tr>
+          <tr>
+            <td style="font-size:12px; line-height:18px; color:#6b7280; border-top:1px solid #1f2937; padding-top:16px;">
+              {{ _("Didn't register? Then ignore this email: without the link, no account is created.") }}
+            </td>
+          </tr>
+        </table>
+        <div style="font-size:11px; color:#4b5563; padding-top:16px;">
+          © FileMorph · <a href="{{ app_base_url }}" style="color:#6b7280; text-decoration:none;">{{ app_base_url }}</a>
+        </div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

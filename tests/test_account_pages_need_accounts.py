@@ -23,6 +23,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 _ACCOUNT_PAGES = (
     "/login",
     "/register",
+    "/complete-registration",
     "/forgot-password",
     "/reset-password",
     "/verify-email",
@@ -31,8 +32,8 @@ _ACCOUNT_PAGES = (
     "/cockpit",
 )
 _ACCOUNT_HREF = re.compile(
-    r'href="(?:/de|/en)?/(?:login|register|forgot-password|reset-password|verify-email'
-    r"|dashboard|account-deleted|cockpit)\b"
+    r'href="(?:/de|/en)?/(?:login|register|complete-registration|forgot-password'
+    r"|reset-password|verify-email|dashboard|account-deleted|cockpit)\b"
 )
 # Pages every instance serves, the 404 page included.
 _PUBLIC_PAGES = (

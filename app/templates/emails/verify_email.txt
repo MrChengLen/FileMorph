@@ -7,7 +7,7 @@ Welcome to FileMorph. Open this link to confirm that {{ email }} belongs to you 
 
     {{ verify_url }}
 
-{{ _("If you didn't sign up for FileMorph, you can safely ignore this email — no account will be activated until the link is clicked.") }}
+{{ _("If you didn't create a FileMorph account, you can ignore this email: the address is only confirmed once the link is opened.") }}
 
 —
 FileMorph · {{ app_base_url }}

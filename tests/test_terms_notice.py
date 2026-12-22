@@ -64,7 +64,22 @@ SIGN_UP_HINT = {
 
 
 @pytest.mark.parametrize("locale", ["en", "de"])
-def test_sign_up_form_names_terms_and_privacy(client, accounts_on, locale):
-    hint = _main(client, f"/{locale}/register").find(id="reg-btn").find_next("p")
+@pytest.mark.parametrize(
+    "path, button_id, fixtures",
+    [
+        ("/register", "reg-btn", ()),
+        # Where mail is set up the form asks for the address, and the page the
+        # emailed link opens creates the account: both name the terms.
+        ("/register", "reg-btn", ("email_on",)),
+        ("/complete-registration", "complete-btn", ()),
+    ],
+    ids=["register", "register-by-email", "complete-registration"],
+)
+def test_sign_up_form_names_terms_and_privacy(
+    client, accounts_on, request, locale, path, button_id, fixtures
+):
+    for fixture in fixtures:
+        request.getfixturevalue(fixture)
+    hint = _main(client, f"/{locale}{path}").find(id=button_id).find_next("p")
     assert _text(hint) == SIGN_UP_HINT[locale]
     assert [a["href"] for a in hint.find_all("a")] == [f"/{locale}/terms", f"/{locale}/privacy"]

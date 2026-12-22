@@ -1,19 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """H7 — Token-type discrimination matrix.
 
-A FileMorph JWT carries a ``type`` claim with four possible values:
+A FileMorph JWT carries a ``type`` claim with five possible values:
 ``access`` (15 min, full API), ``refresh`` (30 d, mint-new-access),
 ``reset`` (30 min, password-reset only), ``verify`` (7 d, email-verify
-only). Every decoder enforces that the token it receives carries the
-expected ``type`` — a refresh token, for example, must never be
-accepted on an access-only route, and a verification token must never
-double as a password-reset token.
+only), ``signup`` (24 h, finishes a registration). Every decoder
+enforces that the token it receives carries the expected ``type`` — a
+refresh token, for example, must never be accepted on an access-only
+route, and a verification token must never double as a password-reset
+token.
 
-The tokens here carry every type's claims (``phv``, ``eat``, ``role``), so
-the ``type`` claim is all a decoder has to refuse them by. With real tokens
-half the matrix would pass without any type check: a verify token has no
-``phv`` and a reset token no ``eat``, so the missing-claim check refuses them
-first.
+The tokens here carry every type's claims (``phv``, ``eat``, ``role``,
+``eml``, ``lng``), so the ``type`` claim is all a decoder has to refuse
+them by. With real tokens half the matrix would pass without any type
+check: a verify token has no ``phv`` and a reset token no ``eat``, so the
+missing-claim check refuses them first.
 
 Why direct decoder calls (no HTTP):
   - The discriminator lives in the decoder, not in the route. A unit
@@ -39,9 +40,10 @@ from app.core.tokens import (
     decode_email_verify_token,
     decode_password_reset_token,
     decode_session_token,
+    decode_signup_token,
 )
 
-_TOKEN_TYPES = ("access", "refresh", "reset", "verify")
+_TOKEN_TYPES = ("access", "refresh", "reset", "verify", "signup")
 
 
 def _token(token_type: str) -> str:
@@ -54,6 +56,8 @@ def _token(token_type: str) -> str:
         "role": "user",
         "phv": "phv-1",
         "eat": "user@example.com",
+        "eml": "user@example.com",
+        "lng": "en",
     }
     return jwt.encode(_encode_claims(claims), settings.jwt_secret, algorithm=ALGORITHM)
 
@@ -63,6 +67,7 @@ _DECODERS = {
     "refresh": lambda token: decode_session_token(token, expected_type="refresh"),
     "reset": decode_password_reset_token,
     "verify": decode_email_verify_token,
+    "signup": decode_signup_token,
 }
 
 # Every (issued_type, decoded_as_type) combination where the two differ.

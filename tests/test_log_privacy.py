@@ -41,7 +41,7 @@ import pytest
 import uvicorn
 from uvicorn.logging import AccessFormatter
 
-from app.api.routes.auth import _build_reset_url, _build_verify_url
+from app.api.routes.auth import _build_reset_url, _build_signup_url, _build_verify_url
 from app.core import concurrency as concurrency_module
 from app.core import email as email_mod
 from app.core.concurrency import ConcurrencyExhausted, acquire_slot
@@ -57,6 +57,7 @@ STATIC_JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
 def test_link_builders_put_the_token_in_the_fragment():
     assert _build_verify_url("tok").endswith("/verify-email#token=tok")
     assert _build_reset_url("tok").endswith("/reset-password#token=tok")
+    assert _build_signup_url("tok").endswith("/complete-registration#token=tok")
 
 
 @pytest.mark.parametrize("script", ["verify-email.js", "reset-password.js"])

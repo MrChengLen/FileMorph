@@ -94,6 +94,26 @@ msgstr ""
 "A page of this TIFF is damaged and can't be read. Save the file again "
 "(for example in your scanning app or an image editor) and try again."
 
+#, python-format
+msgid ""
+"A registration with FileMorph was just started using your address "
+"%(email)s. To create your account, open this link and choose your "
+"password (valid for 24 hours):"
+msgstr ""
+"A registration with FileMorph was just started using your address "
+"%(email)s. To create your account, open this link and choose your "
+"password (valid for 24 hours):"
+
+#, python-format
+msgid ""
+"A registration with FileMorph was just started using your address "
+"<strong>%(email)s</strong>. To create your account, choose your password "
+"with the button below. The link is valid for 24 hours."
+msgstr ""
+"A registration with FileMorph was just started using your address "
+"<strong>%(email)s</strong>. To create your account, choose your password "
+"with the button below. The link is valid for 24 hours."
+
 msgid ""
 "A target size works only for JPEG, WebP and AVIF. Compress this file by "
 "quality instead."
@@ -386,6 +406,12 @@ msgstr ""
 msgid "Cancellation received"
 msgstr ""
 
+msgid "Check your inbox. We're sending an email with the next step to:"
+msgstr "Check your inbox. We're sending an email with the next step to:"
+
+msgid "Choose a new one"
+msgstr "Choose a new one"
+
 msgid "Choose a password you haven't used before"
 msgstr ""
 
@@ -528,6 +554,9 @@ msgstr ""
 msgctxt "price"
 msgid "Contact us"
 msgstr ""
+
+msgid "Continue"
+msgstr "Continue"
 
 msgid "Contract"
 msgstr ""
@@ -725,6 +754,13 @@ msgstr ""
 
 msgid "Details"
 msgstr "Details"
+
+msgid ""
+"Didn't register? Then ignore this email: without the link, no account is "
+"created."
+msgstr ""
+"Didn't register? Then ignore this email: without the link, no account is "
+"created."
 
 msgid "Didn't send this cancellation? Contact us right away:"
 msgstr ""
@@ -1042,6 +1078,15 @@ msgid ""
 "on the roadmap."
 msgstr ""
 
+msgid "Finish creating your FileMorph account"
+msgstr "Finish creating your FileMorph account"
+
+msgid "Finish creating your account"
+msgstr "Finish creating your account"
+
+msgid "Finish registration"
+msgstr "Finish registration"
+
 msgid "Fix timeline:"
 msgstr ""
 
@@ -1088,6 +1133,12 @@ msgstr ""
 
 msgid "Forgot password?"
 msgstr ""
+
+msgid "Forgot your password?"
+msgstr "Forgot your password?"
+
+msgid "Forgot your password? Choose a new one here:"
+msgstr "Forgot your password? Choose a new one here:"
 
 msgid "Formats"
 msgstr ""
@@ -1205,9 +1256,11 @@ msgid ""
 msgstr ""
 
 msgid ""
-"If you didn't sign up for FileMorph, you can safely ignore this email — "
-"no account will be activated until the link is clicked."
+"If you didn't create a FileMorph account, you can ignore this email: the "
+"address is only confirmed once the link is opened."
 msgstr ""
+"If you didn't create a FileMorph account, you can ignore this email: the "
+"address is only confirmed once the link is opened."
 
 msgid ""
 "If you have discovered a security issue in FileMorph or in this "
@@ -1308,6 +1361,9 @@ msgstr ""
 
 msgid "Language"
 msgstr ""
+
+msgid "Last step: choose your password"
+msgstr "Last step: choose your password"
 
 msgid "Last used"
 msgstr ""
@@ -1467,6 +1523,12 @@ msgstr ""
 
 msgid "Not covered yet"
 msgstr ""
+
+msgid "Not you? Then there is nothing to do."
+msgstr "Not you? Then there is nothing to do."
+
+msgid "Not your address? Then do not use this link."
+msgstr "Not your address? Then do not use this link."
 
 msgid ""
 "Nothing after a few minutes? Check your spam folder — or try again "
@@ -2132,6 +2194,9 @@ msgstr ""
 msgid "Sign in"
 msgstr ""
 
+msgid "Sign in:"
+msgstr "Sign in:"
+
 msgid "Signed image + SBOM"
 msgstr ""
 
@@ -2483,6 +2548,22 @@ msgid ""
 "Register free for a higher limit."
 msgstr ""
 
+#, python-format
+msgid ""
+"There already is a FileMorph account for %(email)s, so we did not create "
+"a new one."
+msgstr ""
+"There already is a FileMorph account for %(email)s, so we did not create "
+"a new one."
+
+#, python-format
+msgid ""
+"There already is a FileMorph account for <strong>%(email)s</strong>, so "
+"we did not create a new one."
+msgstr ""
+"There already is a FileMorph account for <strong>%(email)s</strong>, so "
+"we did not create a new one."
+
 msgid "There are no trackers, and no account is required."
 msgstr "There are no trackers, and no account is required."
 
@@ -2598,6 +2679,16 @@ msgstr ""
 
 msgid "This form needs JavaScript. Please enable it and reload the page."
 msgstr ""
+
+msgid "This link creates an account for:"
+msgstr "This link creates an account for:"
+
+msgid ""
+"This link is incomplete or has expired (it is valid for 24 hours). "
+"Request a new one on the page"
+msgstr ""
+"This link is incomplete or has expired (it is valid for 24 hours). "
+"Request a new one on the page"
 
 msgid ""
 "This link is invalid or has expired. Sign in and request a new "
@@ -2802,6 +2893,9 @@ msgstr ""
 msgid "Upgrade to Pro"
 msgstr ""
 
+msgid "Use a different address"
+msgstr "Use a different address"
+
 msgid "Use it via the API ↗"
 msgstr ""
 
@@ -2869,6 +2963,9 @@ msgid ""
 "We will process your cancellation and confirm the end date of your "
 "contract by email."
 msgstr ""
+
+msgid "We'll email you a link to choose your password."
+msgstr "We'll email you a link to choose your password."
 
 msgid "Welcome back to FileMorph"
 msgstr ""
@@ -3003,6 +3100,12 @@ msgid ""
 "no cost. Paid hosted plans only add higher volume, larger files and API "
 "quota."
 msgstr ""
+
+msgid "You already have a FileMorph account"
+msgstr "You already have a FileMorph account"
+
+msgid "You already have an account"
+msgstr "You already have an account"
 
 msgid ""
 "You already have the maximum number of active API keys. Revoke one you no"
@@ -3393,6 +3496,10 @@ msgstr ""
 #, python-brace-format
 msgid "{count} item(s) redacted"
 msgstr "{count} item(s) redacted"
+
+#, python-brace-format
+msgid "{count} started by email"
+msgstr "{count} started by email"
 
 #, python-brace-format
 msgid "{factor} times the size of the original"

@@ -17,42 +17,55 @@
     {% call uc.card() %}
     {# A flex column, not space-y: a hidden box leaves no gap behind. #}
     <div class="flex flex-col gap-4">
-      {{ ti.text_input('email', type='email', label=_('Email'),
-                       placeholder='you@example.com', autocomplete='email') }}
+      {# Where mail is set up the form asks for the address only, and every
+         address gets the same answer: the email says what comes next (a link
+         to choose the password, or a note that the account exists). Shown
+         instead of the form; above it, so the terms stay right below the
+         button. Rendered without mail too: a page opened before the server
+         was set up for mail gets the same answer. #}
+      {% call un.notice(tone='ok', tag='div', id='success-msg', hidden=True) %}
+        <p>{{ _("Check your inbox. We're sending an email with the next step to:") }}
+          <strong id="sent-to" class="break-all"></strong></p>
+        <p class="mt-2">{{ _('Nothing after a few minutes? Check your spam folder — or try again tomorrow if this address has already had several emails from us today.') }}</p>
+      {% endcall %}
+      {{ ub.button(_('Use a different address'), id='restart-btn', variant='secondary', full_width=True, hidden=True) }}
 
-      {{ ti.text_input('password', type='password', label=_('Password'),
-                       placeholder='••••••••', autocomplete='new-password',
-                       help=_('Min. 8 characters.')) }}
+      <div id="form-section" class="flex flex-col gap-4">
+        {{ ti.text_input('email', type='email', label=_('Email'),
+                         placeholder='you@example.com', autocomplete='email',
+                         required=register_by_email,
+                         help=_("We'll email you a link to choose your password.") if register_by_email else None) }}
 
-      {{ ti.text_input('password2', type='password', label=_('Confirm Password'),
-                       placeholder='••••••••', autocomplete='new-password') }}
+        {% if not register_by_email %}
+        {{ ti.text_input('password', type='password', label=_('Password'),
+                         placeholder='••••••••', autocomplete='new-password',
+                         help=_('Min. 8 characters.')) }}
 
-      {# The server's refusals in the page's language (register.js): data-err-409 /
-         -422 (a malformed address, or a password the server counts
-         differently) / -429, else data-err. #}
-      {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
-           'data-err-409': _('An account with this email address already exists. Sign in or reset your password.'),
-           'data-err-422': _('Please check your email address.') ~ ' ' ~ _('Your password must be 8 to 128 characters long.'),
-           'data-err-429': _('Too many attempts. Please try again in a minute — or tomorrow, if this address has already had several emails from us today.'),
-           'data-err': _('Registration failed.')}) }}
-
-      {{ ub.button(_('Create Account'), id='reg-btn', full_width=True) }}
-
-      {# Each sentence where the operator has the page (OPERATOR_PAGES_DIR). #}
-      {% set has_terms = operator_page_available('terms') %}
-      {% set has_privacy = operator_page_available('privacy') %}
-      {% if has_terms or has_privacy %}
-      <p class="text-center text-sm text-ink-faint">
-        {% if has_terms %}
-        {{ _('By creating an account, you accept our') }}
-        <a href="{{ localized_url('/terms', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Terms of Use') }}</a>.
+        {{ ti.text_input('password2', type='password', label=_('Confirm Password'),
+                         placeholder='••••••••', autocomplete='new-password') }}
         {% endif %}
-        {% if has_privacy %}
-        {{ _('How we process your data is explained in our') }}
-        <a href="{{ localized_url('/privacy', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Privacy Policy') }}</a>.
+
+        {# The server's refusals in the page's language (register.js): data-err-409 /
+           -422 (a malformed address, or a password the server counts
+           differently) / -429, else data-err. By email: no 409, as every
+           address gets the same answer, and no day budget on the answer. #}
+        {% if register_by_email %}
+        {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
+             'data-err-422': _('Please check your email address.'),
+             'data-err-429': _('Too many attempts. Please try again in a minute.'),
+             'data-err': _('Registration failed.')}) }}
+        {% else %}
+        {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
+             'data-err-409': _('An account with this email address already exists. Sign in or reset your password.'),
+             'data-err-422': _('Please check your email address.') ~ ' ' ~ _('Your password must be 8 to 128 characters long.'),
+             'data-err-429': _('Too many attempts. Please try again in a minute — or tomorrow, if this address has already had several emails from us today.'),
+             'data-err': _('Registration failed.')}) }}
         {% endif %}
-      </p>
-      {% endif %}
+
+        {{ ub.button(_('Continue') if register_by_email else _('Create Account'), id='reg-btn', full_width=True) }}
+      </div>
+
+      {% include "partials/sign_up_terms.html" %}
 
       <p class="text-center text-sm text-ink-faint">
         {{ _('Already have an account?') }}

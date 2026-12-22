@@ -3,18 +3,22 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
+from typing import Annotated
 
 import stripe
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import email as email_mod
 from app.core.account_deletion import deletion_mode_for, perform_account_deletion
 from app.core.audit import record_event as audit_record
 from app.core.auth import DUMMY_PASSWORD_HASH, hash_password, verify_password
-from app.core.i18n import SUPPORTED_LOCALES, get_locale
+from app.core.i18n import SUPPORTED_LOCALES, get_locale, normalize_locale
 from app.core.login_budget import (
     LoginBudgetSpent,
     clear_login_budget,
@@ -27,9 +31,11 @@ from app.core.tokens import (
     create_email_verify_token,
     create_password_reset_token,
     create_refresh_token,
+    create_signup_token,
     decode_email_verify_token,
     decode_password_reset_token,
     decode_session_token,
+    decode_signup_token,
     password_hash_version,
 )
 from app.core.config import settings
@@ -62,18 +68,35 @@ _PASSWORD_MAX = 128
 megabyte-sized inputs would let a caller burn server CPU with each login
 attempt — a cheap DoS vector. 128 is comfortably past every real-world
 password manager."""
+_PASSWORD_MIN = 8
+
+
+def _password_long_enough(v: str) -> str:
+    if len(v) < _PASSWORD_MIN:
+        raise ValueError(f"Password must be at least {_PASSWORD_MIN} characters.")
+    return v
+
+
+NewPassword = Annotated[str, Field(max_length=_PASSWORD_MAX), AfterValidator(_password_long_enough)]
+"""A password being set (registering, a reset): 8 to ``_PASSWORD_MAX``
+characters. Signing in takes any length up to the cap."""
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., max_length=_PASSWORD_MAX)
+    # Read only where this deployment sends no mail: there the account is
+    # created at once. With mail, the password is chosen on the page the
+    # emailed link opens (``/complete-registration``).
+    password: NewPassword | None = None
 
-    @field_validator("password")
-    @classmethod
-    def password_min_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters.")
-        return v
+
+class RegistrationRequestedResponse(BaseModel):
+    message: str
+
+
+class CompleteRegistrationRequest(BaseModel):
+    token: str
+    password: NewPassword
 
 
 class LoginRequest(BaseModel):
@@ -135,14 +158,7 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str
-    new_password: str = Field(..., max_length=_PASSWORD_MAX)
-
-    @field_validator("new_password")
-    @classmethod
-    def password_min_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters.")
-        return v
+    new_password: NewPassword
 
 
 class VerifyEmailRequest(BaseModel):
@@ -314,69 +330,167 @@ def _support_contact() -> str:
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+_ADDRESS_TAKEN = "Email already registered."
+_REGISTRATION_REQUESTED = {"message": "Check your inbox for an email with the next step."}
+
+
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_202_ACCEPTED: {
+            "model": RegistrationRequestedResponse,
+            "description": "Mail is set up: the next step goes to the address by email.",
+        }
+    },
+)
 @limiter.limit("20/minute", key_func=client_site_key, exempt_when=not_ipv6_client)
 @limiter.limit("5/minute")
 async def register(
-    request: Request, body: RegisterRequest, db: AsyncSession | None = Depends(get_db)
+    request: Request,
+    body: RegisterRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession | None = Depends(get_db),
 ):
+    """Register an address: by emailed link where mail is set up, else at once.
+
+    With SMTP every address gets the same ``202``: a new one is mailed a link
+    to choose the password (``/complete-registration``), one with an account
+    a note saying so. Both take the same steps before the answer — one
+    lookup, one audit entry, the mail after the response — so neither the
+    answer nor its timing tells whether the address has an account. Without
+    SMTP no link could arrive: the account is created at once (``201`` with
+    tokens, ``409`` for a taken address)."""
     db = _db_required(db)
+    if email_mod.smtp_configured():
+        return await _request_registration(request, body, background_tasks, db)
+    return await _register_without_mail(request, body, db)
+
+
+async def _request_registration(
+    request: Request, body: RegisterRequest, background_tasks: BackgroundTasks, db: AsyncSession
+) -> JSONResponse:
     # The address in any case. A tax-retained (paid-path-deleted) row keeps
     # its email for the 10-year HGB §257 / AO §147 record, but it does not
     # block re-registration: the lookup and the unique index skip it alike.
+    result = await db.execute(live_user_by_email(body.email))
+    owner = result.scalar_one_or_none()
+    # Ends the read transaction before the audit write and the response.
+    # ``expire_on_commit=False`` keeps ``owner``.
+    await db.commit()
+    locale = await get_locale(request)
+    # One audit entry and one mail after the response on either path; the
+    # mail tasks get plain values, not the row of a session that is closed
+    # by the time they run.
+    if owner is None:
+        await audit_record("auth.register.requested")
+        background_tasks.add_task(_send_registration_link_safe, body.email, locale)
+    else:
+        # A taken address names the account it belongs to. Nothing derived
+        # from the address goes into the payload, which the hash chain could
+        # never erase; the account id sits outside it and is cleared when
+        # the account is deleted.
+        await audit_record("auth.register.duplicate", actor_user_id=owner.id)
+        background_tasks.add_task(
+            _send_account_exists_safe,
+            owner.id,
+            owner.email,
+            owner.preferred_lang or locale,
+            owner.is_active,
+        )
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=_REGISTRATION_REQUESTED)
+
+
+async def _register_without_mail(
+    request: Request, body: RegisterRequest, db: AsyncSession
+) -> TokenResponse:
+    if body.password is None:
+        raise RequestValidationError(
+            [{"type": "missing", "loc": ("body", "password"), "msg": "Field required"}]
+        )
+    # The address in any case; a tax-retained row does not count (above).
     existing = await db.execute(live_user_by_email(body.email))
     existing_user = existing.scalar_one_or_none()
     if existing_user:
-        # NEU-B.3: record the duplicate-email attempt against the account
-        # it names. Nothing derived from the address goes into the payload,
-        # which the hash chain could never erase; the account id sits
-        # outside it and is cleared when the account is deleted.
-        await audit_record(
-            "auth.register.duplicate",
-            actor_user_id=existing_user.id,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Email already registered."
-        )
-    # Before the account exists: an address that has had its emails for the
-    # day gets no new account either (app/core/mail_budget.py).
+        # Recorded against the account it names, as in _request_registration.
+        await audit_record("auth.register.duplicate", actor_user_id=existing_user.id)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ADDRESS_TAKEN)
+    # An address that has had its emails for the day gets no new account
+    # either (app/core/mail_budget.py).
     require_mail_budget(body.email)
-    # PR-i18n-3: seed the user's transactional-email language from the
-    # locale they signed up in (URL prefix / Accept-Language / operator
-    # default — see app/core/i18n.py). They can change it from the
-    # dashboard later; outbound mail with no request context (dunning)
-    # falls back to this column.
-    locale = await get_locale(request)
-    user = User(
+    return await _create_account(
+        db,
         email=body.email,
-        password_hash=await asyncio.to_thread(hash_password, body.password),
+        password=body.password,
+        locale=await get_locale(request),
+        verified=False,
+    )
+
+
+async def _create_account(
+    db: AsyncSession, *, email: str, password: str, locale: str, verified: bool
+) -> TokenResponse:
+    """Create the account, count and record it, and sign it in.
+
+    ``locale`` seeds the language of its emails (``preferred_lang``): the one
+    the visitor registered in, changeable from the dashboard. ``verified``:
+    the request proved the address is the caller's (the emailed link)."""
+    user = User(
+        email=email,
+        password_hash=await asyncio.to_thread(hash_password, password),
         preferred_lang=locale,
+        email_verified_at=datetime.now(timezone.utc) if verified else None,
     )
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # Another request created an account for the address between the
+        # lookup and this insert, and the unique index turned this one away.
+        await db.rollback()
+        # The class name only: the database's own text names the address.
+        logger.info("register: the database refused the account (%s)", type(exc.orig).__name__)
+        # from None: the database's error, address and all, does not travel
+        # on with the answer.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ADDRESS_TAKEN) from None
     await db.refresh(user)
-    # S10-lite: count successful registrations for the cockpit Analytics view.
-    # increment owns its session — kept off the request transaction so a
-    # metrics failure here can't corrupt the freshly committed user row.
+    # The cockpit's registrations count. Metrics and the audit log open
+    # their own sessions, so a failure there can't touch the committed row.
     await metric_increment("registrations")
-    # NEU-B.3: ISO/IEC 27001:2022 A.5.16 — record account creation with the new
-    # user's id as actor. ``audit_record`` opens its own session so a
-    # failure here can never corrupt the freshly committed user row.
-    await audit_record(
-        "auth.register.success",
-        actor_user_id=user.id,
-    )
-    # NEU-B.3 (slice b): kick off the verification email. Fire-and-forget —
-    # SMTP failures are logged but do not block registration. The user
-    # gets logged in immediately; any feature that wants verified status
-    # later checks ``user.email_verified_at IS NOT NULL``.
-    await _send_verify_email_safe(user, locale)
-    await audit_record(
-        "auth.email_verification.requested",
-        actor_user_id=user.id,
-        payload={"trigger": "register"},
-    )
+    # ISO/IEC 27001:2022 A.5.16 — account creation, with the new user's id.
+    await audit_record("auth.register.success", actor_user_id=user.id)
+    if verified:
+        # The emailed link confirmed the address, as the verification link does.
+        await audit_record("auth.email_verification.completed", actor_user_id=user.id)
     return _token_pair(user)
+
+
+@router.post(
+    "/complete-registration", response_model=TokenResponse, status_code=status.HTTP_201_CREATED
+)
+@limiter.limit("20/minute", key_func=client_site_key, exempt_when=not_ipv6_client)
+@limiter.limit("5/minute")
+async def complete_registration(
+    request: Request,
+    body: CompleteRegistrationRequest,
+    db: AsyncSession | None = Depends(get_db),
+):
+    """Finish a registration from its emailed link: create the account with
+    the password chosen on the link's page, and sign it in.
+
+    The link proves the caller reads the address's mail, so the account
+    starts confirmed, and a ``409`` for a taken address tells its owner
+    nothing new. ``400`` for a link that is invalid or older than a day."""
+    db = _db_required(db)
+    address, locale = decode_signup_token(body.token)
+    result = await db.execute(live_user_by_email(address))
+    if result.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_ADDRESS_TAKEN)
+    # Checked again: the server may no longer offer the language the link was sent in.
+    return await _create_account(
+        db, email=address, password=body.password, locale=normalize_locale(locale), verified=True
+    )
 
 
 async def _sign_in_account(db: AsyncSession, address: str) -> User | None:
@@ -564,6 +678,65 @@ async def _send_reset_email_safe(user_id: uuid.UUID, to: str, reset_url: str, lo
         logger.error("forgot_password: email delivery failed user=%s", user_id)
 
 
+# ── Registration emails (sent after the 202 of /register) ─────────────────────
+#
+# Each spends the address's mail budget (app/core/mail_budget.py) and skips
+# its mail once the day is spent. The caller has its answer already, the
+# same in every case.
+
+
+def _build_signup_url(token: str) -> str:
+    # In the fragment, as in _build_reset_url: the browser never sends it on.
+    return f"{settings.app_base_url.rstrip('/')}/complete-registration#token={token}"
+
+
+async def _send_registration_link_safe(address: str, locale: str) -> None:
+    """A new address: mail the link that finishes its registration, and
+    count the registration as started once the link went out. A failed
+    delivery is logged, never raised."""
+    if not spend_mail_budget(address):
+        return
+    base = settings.app_base_url.rstrip("/")
+    subject, html, text = email_mod.render_email(
+        "registration_link",
+        locale=locale,
+        user_email=address,
+        link_url=_build_signup_url(create_signup_token(address, locale)),
+        app_base_url=base,
+    )
+    try:
+        await email_mod.send_email(to=address, subject=subject, html=html, text=text)
+    except email_mod.EmailSendError:
+        # send_email logged the cause; this line names the domain only.
+        logger.error("register: link email failed (domain=%s)", address.rpartition("@")[2])
+        return
+    await metric_increment("registrations_started")
+
+
+async def _send_account_exists_safe(
+    user_id: uuid.UUID, to: str, locale: str, account_active: bool
+) -> None:
+    """An address with an account: tell its owner, with the ways to sign in.
+    A failed delivery is logged, never raised. A deactivated account could
+    not sign in, so it gets no mail and spends no budget, as at
+    forgot-password."""
+    if not account_active or not spend_mail_budget(to):
+        return
+    base = settings.app_base_url.rstrip("/")
+    subject, html, text = email_mod.render_email(
+        "registration_account_exists",
+        locale=locale,
+        user_email=to,
+        login_url=f"{base}/login",
+        forgot_url=f"{base}/forgot-password",
+        app_base_url=base,
+    )
+    try:
+        await email_mod.send_email(to=to, subject=subject, html=html, text=text)
+    except email_mod.EmailSendError:
+        logger.error("register: account note failed user=%s", user_id)
+
+
 # ── Email-verification helpers (NEU-B.3 slice b) ──────────────────────────────
 
 
@@ -587,14 +760,13 @@ def _render_verify_emails(user_email: str, verify_url: str, locale: str) -> tupl
 async def _send_verify_email_safe(user: User, locale: str) -> bool:
     """Send the verification email; ``True`` once it was handed to SMTP.
 
-    Never raises into the caller. Used from /register (right after the user
-    row is committed), which goes ahead either way: a user who never gets
-    the email can request another one via the resend route. That route
-    reports the result, so ``False`` covers both mails that did not go out:
-    no SMTP on this deployment (``send_email`` skips the mail) and a failed
-    delivery. ``locale`` picks the language — the registration locale at
-    /register, or the user's saved ``preferred_lang`` (falling back to the
-    request locale) on resend."""
+    Never raises into the caller. For an account that registered without a
+    link (the emailed link confirms the address itself) and asks again from
+    the dashboard. The resend route reports the result, so ``False`` covers
+    both mails that did not go out: no SMTP on this deployment
+    (``send_email`` skips the mail) and a failed delivery. ``locale`` picks
+    the language: the user's saved ``preferred_lang``, falling back to the
+    request locale."""
     token = create_email_verify_token(str(user.id), user.email)
     verify_url = _build_verify_url(token)
     subject, html, text = _render_verify_emails(
@@ -775,8 +947,9 @@ async def verify_email(
 
 # Counted per account, as on the key, billing and language routes: a new IP is
 # no new budget, and colleagues behind one IP don't share one. Each request
-# mails the account's address, which registering never proved to be the
-# user's own, so the day cap bounds how many one account can have sent there.
+# mails the account's address, which registering without a link never proved
+# to be the user's own, so the day cap bounds how many one account can have
+# sent there.
 # The address has a day budget of its own, shared with registering and
 # forgot-password (app/core/mail_budget.py), so a new account for it is no new
 # budget. One mail is enough (its link works for 7 days, and so do the older

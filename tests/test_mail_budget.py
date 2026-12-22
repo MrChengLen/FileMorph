@@ -2,9 +2,10 @@
 """The daily budget of account emails per recipient address
 (``app/core/mail_budget.py``).
 
-Registering, a new verification email and forgot-password share 10 emails a
-day per address, however the address is spelled and from whichever IP the
-requests come. Rate limiting is off in the suite (``RATELIMIT_ENABLED=0`` in
+Registering (the sign-up link, or the note to the owner of a taken address),
+a new verification email and forgot-password share 10 emails a day per
+address, however the address is spelled and from whichever IP the requests
+come. Rate limiting is off in the suite (``RATELIMIT_ENABLED=0`` in
 tests/conftest.py); the tests below turn it on for themselves, as
 tests/test_rate_limit_routes.py does, and send each request from a new IP so
 that only the address budget can refuse it.
@@ -100,6 +101,12 @@ def _from_new_ip(n: int, method: str, url: str, **kwargs) -> Response:
 
 
 def _register(n: int, email: str) -> Response:
+    """Ask for a sign-up link: the answer is 202 whatever happens next."""
+    return _from_new_ip(n, "POST", _REGISTER, json={"email": email})
+
+
+def _register_at_once(n: int, email: str) -> Response:
+    """Register where no mail goes out: the account is made at once."""
     return _from_new_ip(n, "POST", _REGISTER, json={"email": email, "password": _PASSWORD})
 
 
@@ -107,12 +114,13 @@ def _forgot(n: int, email: str) -> Response:
     return _from_new_ip(n, "POST", _FORGOT, json={"email": email})
 
 
-async def _insert_user(email: str, verified: bool = False) -> User:
+async def _insert_user(email: str, verified: bool = False, active: bool = True) -> User:
     async with TestSession() as s:
         user = User(
             email=email,
             password_hash=hash_password(_PASSWORD),
             tier=TierEnum.free,
+            is_active=active,
             email_verified_at=datetime.now(UTC) if verified else None,
         )
         s.add(user)
@@ -144,31 +152,71 @@ def _new_address(label: str) -> str:
 # ── The three routes share one budget per address ────────────────────────────
 
 
-def test_register_stops_at_the_address_budget(client, rate_limiter_enabled, mail_sent, caplog):
-    """Ten accounts for one inbox, each from a new IP and spelled another
-    way, each get their verification email. The eleventh spelling gets a 429
-    without Retry-After and no account; another address is not affected.
-    (Upper and lower case alone would not make another account.)"""
+def test_register_sends_no_link_past_the_address_budget(
+    client, rate_limiter_enabled, mail_sent, caplog
+):
+    """Ten sign-up links for one inbox, each asked for from a new IP and
+    spelled another way, go out. The eleventh spelling gets the very same
+    answer, no mail and so no account; another address is not affected."""
     caplog.set_level(logging.INFO)
     local = _new_address("reg").split("@")[0]
+    spellings = [
+        f"{local}@example.com",
+        f"{local.upper()}+0@Example.com",
+        *[f"{local}+{i}@example.com" for i in range(1, PER_DAY - 1)],
+        f"{local.capitalize()}+over@example.com",
+    ]
+    answers = [_register(n, email) for n, email in enumerate(spellings)]
+    assert [res.status_code for res in answers] == [202] * (PER_DAY + 1)
+    assert len({res.text for res in answers}) == 1, "the answer must not change"
+    assert mail_sent.await_count == PER_DAY
+    assert local not in caplog.text.lower(), "an address reached the log"
+
+    assert _register(PER_DAY + 1, _new_address("reg-other")).status_code == 202
+    assert mail_sent.await_count == PER_DAY + 1
+
+
+def test_notes_to_the_owner_of_an_address_count_toward_its_budget(
+    client, rate_limiter_enabled, mail_sent
+):
+    """Registering a taken address again and again: its owner gets ten notes
+    that day, then nothing, and the answer never changes. No reset link goes
+    out after that either."""
+    user = asyncio.run(_insert_user(_new_address("owner")))
+    answers = [_register(n, user.email) for n in range(PER_DAY + 1)]
+    assert [res.status_code for res in answers] == [202] * (PER_DAY + 1)
+    assert len({res.text for res in answers}) == 1, "the answer must not change"
+    assert mail_sent.await_count == PER_DAY
+
+    assert _forgot(PER_DAY + 1, user.email).status_code == 200
+    assert mail_sent.await_count == PER_DAY
+    assert _accounts_for(user.email) == 1
+
+
+def test_without_mail_register_stops_at_the_address_budget(client, rate_limiter_enabled, caplog):
+    """Where no mail goes out the account is made at once, and registering
+    still counts: ten accounts for one inbox in a day, each from a new IP and
+    spelled another way. The eleventh spelling gets a 429 without
+    Retry-After and no account; another address is not affected. (Upper and
+    lower case alone would not make another account.)"""
+    caplog.set_level(logging.INFO)
+    local = _new_address("reg-at-once").split("@")[0]
     spellings = [f"{local}@example.com", f"{local.upper()}+0@Example.com"] + [
         f"{local}+{i}@example.com" for i in range(1, PER_DAY - 1)
     ]
     for n, email in enumerate(spellings):
-        res = _register(n, email)
+        res = _register_at_once(n, email)
         assert res.status_code == 201, f"{email}: {res.text}"
-    assert mail_sent.await_count == PER_DAY
 
     over = f"{local.capitalize()}+over@example.com"
-    res = _register(PER_DAY, over)
+    res = _register_at_once(PER_DAY, over)
     assert res.status_code == 429, res.text
     assert "retry-after" not in res.headers
     assert res.json() == _BUDGET_SPENT
     assert _accounts_for(over) == 0
-    assert mail_sent.await_count == PER_DAY
     assert local not in caplog.text.lower(), "an address reached the log"
 
-    res = _register(PER_DAY + 1, _new_address("reg-other"))
+    res = _register_at_once(PER_DAY + 1, _new_address("reg-other"))
     assert res.status_code == 201, res.text
 
 
@@ -205,7 +253,8 @@ def test_deletion_is_confirmed_past_the_budget_but_not_followed_by_a_new_account
     client, rate_limiter_enabled, mail_sent
 ):
     """The deletion confirmation goes out even past the budget; the address
-    cannot then start over with a new account the same day."""
+    cannot then start over with a new account the same day: no sign-up link
+    goes out."""
     user = asyncio.run(_insert_user(_new_address("delete")))
     for n in range(PER_DAY):
         assert _forgot(n, user.email).status_code == 200
@@ -220,14 +269,15 @@ def test_deletion_is_confirmed_past_the_budget_but_not_followed_by_a_new_account
     assert mail_sent.await_count == PER_DAY + 1
     assert mail_sent.await_args.kwargs["to"] == user.email
 
-    res = _register(PER_DAY, user.email)
-    assert res.status_code == 429, res.text
+    assert _register(PER_DAY, user.email).status_code == 202
+    assert mail_sent.await_count == PER_DAY + 1
     assert _accounts_for(user.email) == 0
 
 
 def test_the_deletion_confirmation_does_not_count(client, rate_limiter_enabled, mail_sent):
-    """Nine reset emails, then the deletion confirmation: a new account for
-    the address still gets the tenth email, and only the next one is refused."""
+    """Nine reset emails, then the deletion confirmation: a sign-up link for
+    the address still goes out as the tenth counted email, and only the next
+    one is held back."""
     user = asyncio.run(_insert_user(_new_address("delete-free")))
     for n in range(PER_DAY - 1):
         assert _forgot(n, user.email).status_code == 200
@@ -239,45 +289,49 @@ def test_the_deletion_confirmation_does_not_count(client, rate_limiter_enabled, 
         json={"password": _PASSWORD, "confirm_email": user.email, "confirm_word": "DELETE"},
     )
     assert res.status_code == 204, res.text
-    assert _register(PER_DAY, user.email).status_code == 201
+    assert _register(PER_DAY, user.email).status_code == 202
+    assert mail_sent.await_count == PER_DAY + 1  # nine resets, the confirmation, the link
 
     local, domain = user.email.split("@")
-    assert _register(PER_DAY + 1, f"{local}+again@{domain}").status_code == 429
+    assert _register(PER_DAY + 1, f"{local}+again@{domain}").status_code == 202
+    assert mail_sent.await_count == PER_DAY + 1
 
 
 def test_new_verification_emails_count_toward_the_budget(client, rate_limiter_enabled, mail_sent):
-    """Five accounts for one inbox and a new verification email for each make
-    ten emails; a reset link for the address is then not sent."""
+    """Five accounts for one inbox, registered before mail was set up: a new
+    verification email for each and five reset links make ten emails, and a
+    sign-up link for the inbox is then not sent."""
     local = _new_address("resend-spends").split("@")[0]
-    emails = [f"{local}+{i}@example.com" for i in range(PER_DAY // 2)]
-    tokens = []
-    for n, email in enumerate(emails):
-        res = _register(n, email)
-        assert res.status_code == 201, res.text
-        tokens.append(res.json()["access_token"])
-    for token in tokens:
-        res = client.post(_RESEND, headers={"Authorization": f"Bearer {token}"})
+    users = [asyncio.run(_insert_user(f"{local}+{i}@example.com")) for i in range(PER_DAY // 2)]
+    for user in users:
+        res = client.post(_RESEND, headers=_bearer_headers(user))
         assert res.status_code == 200, res.text
+    for n in range(PER_DAY // 2):
+        assert _forgot(n, users[0].email).status_code == 200
     assert mail_sent.await_count == PER_DAY
 
-    assert _forgot(PER_DAY, emails[0]).status_code == 200
+    assert _register(PER_DAY, f"{local}@example.com").status_code == 202
     assert mail_sent.await_count == PER_DAY
 
 
 def test_requests_with_nothing_to_send_do_not_count(client, rate_limiter_enabled, mail_sent):
-    """Resets for an address without an account and registrations refused
-    with 409 send nothing and spend nothing: the address still gets ten emails."""
+    """Resets for an address without an account, and registrations of the
+    address of a deactivated account, send nothing and spend nothing: the
+    inbox still gets ten emails."""
     email = _new_address("nothing")
+    local, domain = email.split("@")
+    deactivated = f"{local}+off@{domain}"
+    asyncio.run(_insert_user(deactivated, active=False))
     for n in range(PER_DAY):
         assert _forgot(n, email).status_code == 200
-    assert _register(PER_DAY, email).status_code == 201
-    for n in range(PER_DAY + 1, 2 * PER_DAY + 1):
-        assert _register(n, email).status_code == 409
-    for n in range(2 * PER_DAY + 1, 3 * PER_DAY):
-        assert _forgot(n, email).status_code == 200
+        assert _register(PER_DAY + n, deactivated).status_code == 202
+    assert mail_sent.await_count == 0
+
+    for n in range(2 * PER_DAY, 3 * PER_DAY):
+        assert _register(n, f"{local}+{n}@{domain}").status_code == 202
     assert mail_sent.await_count == PER_DAY
 
-    assert _forgot(3 * PER_DAY, email).status_code == 200
+    assert _register(3 * PER_DAY, email).status_code == 202
     assert mail_sent.await_count == PER_DAY
 
 
@@ -321,10 +375,9 @@ def test_the_budget_is_off_while_the_limiter_is(client, mail_sent):
     """The suite's default (``RATELIMIT_ENABLED=0``): no budget either."""
     local = _new_address("off").split("@")[0]
     for i in range(PER_DAY + 1):
-        res = client.post(
-            _REGISTER, json={"email": f"{local}+{i}@example.com", "password": _PASSWORD}
-        )
-        assert res.status_code == 201, f"registration {i + 1}: {res.text}"
+        res = client.post(_REGISTER, json={"email": f"{local}+{i}@example.com"})
+        assert res.status_code == 202, f"registration {i + 1}: {res.text}"
+    assert mail_sent.await_count == PER_DAY + 1
 
 
 # ── The key ──────────────────────────────────────────────────────────────────
@@ -357,7 +410,7 @@ def test_other_addresses_get_other_keys(other):
 def test_the_limiter_storage_holds_no_address(client, rate_limiter_enabled, mail_sent):
     """The budget is counted under the HMAC, and no stored key names the address."""
     email = _new_address("keys")
-    assert _register(0, email).status_code == 201
+    assert _register(0, email).status_code == 202
     assert isinstance(limiter._storage, MemoryStorage), "reads memory storage's keys"
     keys = list(limiter._storage.storage)
     assert any(mail_recipient_key(email) in key for key in keys), keys

@@ -2,13 +2,14 @@
 """JWT token primitives — issuance, decoding, and the password-hash-version
 fingerprint that binds session and reset tokens to a specific stored password.
 
-Four token types share the JWT secret and are discriminated only by the
+Five token types share the JWT secret and are discriminated only by the
 ``type`` claim:
 
 - ``access``  — short-lived bearer credential (15 min, bound to ``phv``)
 - ``refresh`` — session token (30 d from login, bound to ``phv``)
 - ``reset``   — single-use password-reset link (30 min, bound to ``phv``)
 - ``verify``  — email-verification link (7 d, bound to ``eat``)
+- ``signup``  — link that finishes a registration (24 h, carries ``eml``)
 
 Every token also carries the RFC 7519 ``iss`` (issuer) and ``aud``
 (audience) claims (PR-J). They are minted from ``settings.jwt_issuer`` /
@@ -40,6 +41,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 15
 REFRESH_TOKEN_EXPIRE_DAYS = 30
 PASSWORD_RESET_TOKEN_EXPIRE_MINUTES = 30
 EMAIL_VERIFY_TOKEN_EXPIRE_DAYS = 7
+SIGNUP_TOKEN_EXPIRE_HOURS = 24
 MAX_TOKEN_LENGTH = 4096
 
 
@@ -270,3 +272,43 @@ def decode_email_verify_token(token: str) -> tuple[str, str]:
             detail="Verification link is invalid or has expired.",
         )
     return sub, eat
+
+
+# ── Sign-up tokens ────────────────────────────────────────────────────────────
+#
+# Registering with mail set up creates no account: it mails the address a
+# link with this token. Whoever opens the link has the address's mail and
+# chooses the password; only then does the account exist. The token names
+# the address (``eml``) and the language the visitor registered in (``lng``),
+# not an account, so nothing is stored until the link is used. Once the
+# account exists, the address is taken and the link creates nothing more.
+
+_SIGNUP_LINK_INVALID = "Sign-up link is invalid or has expired."
+
+
+def create_signup_token(email: str, locale: str) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(hours=SIGNUP_TOKEN_EXPIRE_HOURS)
+    return jwt.encode(
+        _encode_claims({"exp": expire, "type": "signup", "eml": email, "lng": locale}),
+        settings.jwt_secret,
+        algorithm=ALGORITHM,
+    )
+
+
+def decode_signup_token(token: str) -> tuple[str, str]:
+    """Return ``(email, locale)``. Raises HTTP 400 on any issue, with one
+    message for every cause, as the other link tokens do."""
+    try:
+        payload = _decode(token)
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_SIGNUP_LINK_INVALID)
+    email = payload.get("eml")
+    locale = payload.get("lng")
+    if (
+        payload.get("type") != "signup"
+        or not isinstance(email, str)
+        or not email
+        or not isinstance(locale, str)
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_SIGNUP_LINK_INVALID)
+    return email, locale

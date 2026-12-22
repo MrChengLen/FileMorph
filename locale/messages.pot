@@ -91,6 +91,20 @@ msgid ""
 "(for example in your scanning app or an image editor) and try again."
 msgstr ""
 
+#, python-format
+msgid ""
+"A registration with FileMorph was just started using your address "
+"%(email)s. To create your account, open this link and choose your "
+"password (valid for 24 hours):"
+msgstr ""
+
+#, python-format
+msgid ""
+"A registration with FileMorph was just started using your address "
+"<strong>%(email)s</strong>. To create your account, choose your password "
+"with the button below. The link is valid for 24 hours."
+msgstr ""
+
 msgid ""
 "A target size works only for JPEG, WebP and AVIF. Compress this file by "
 "quality instead."
@@ -373,6 +387,12 @@ msgstr ""
 msgid "Cancellation received"
 msgstr ""
 
+msgid "Check your inbox. We're sending an email with the next step to:"
+msgstr ""
+
+msgid "Choose a new one"
+msgstr ""
+
 msgid "Choose a password you haven't used before"
 msgstr ""
 
@@ -514,6 +534,9 @@ msgstr ""
 
 msgctxt "price"
 msgid "Contact us"
+msgstr ""
+
+msgid "Continue"
 msgstr ""
 
 msgid "Contract"
@@ -700,6 +723,11 @@ msgid "Design Partner Programme: 3 spots, 6 months free."
 msgstr ""
 
 msgid "Details"
+msgstr ""
+
+msgid ""
+"Didn't register? Then ignore this email: without the link, no account is "
+"created."
 msgstr ""
 
 msgid "Didn't send this cancellation? Contact us right away:"
@@ -992,6 +1020,15 @@ msgid ""
 "on the roadmap."
 msgstr ""
 
+msgid "Finish creating your FileMorph account"
+msgstr ""
+
+msgid "Finish creating your account"
+msgstr ""
+
+msgid "Finish registration"
+msgstr ""
+
 msgid "Fix timeline:"
 msgstr ""
 
@@ -1037,6 +1074,12 @@ msgid "Forgot Password"
 msgstr ""
 
 msgid "Forgot password?"
+msgstr ""
+
+msgid "Forgot your password?"
+msgstr ""
+
+msgid "Forgot your password? Choose a new one here:"
 msgstr ""
 
 msgid "Formats"
@@ -1155,8 +1198,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"If you didn't sign up for FileMorph, you can safely ignore this email — "
-"no account will be activated until the link is clicked."
+"If you didn't create a FileMorph account, you can ignore this email: the "
+"address is only confirmed once the link is opened."
 msgstr ""
 
 msgid ""
@@ -1255,6 +1298,9 @@ msgid ""
 msgstr ""
 
 msgid "Language"
+msgstr ""
+
+msgid "Last step: choose your password"
 msgstr ""
 
 msgid "Last used"
@@ -1406,6 +1452,12 @@ msgid ""
 msgstr ""
 
 msgid "Not covered yet"
+msgstr ""
+
+msgid "Not you? Then there is nothing to do."
+msgstr ""
+
+msgid "Not your address? Then do not use this link."
 msgstr ""
 
 msgid ""
@@ -2054,6 +2106,9 @@ msgstr ""
 msgid "Sign in"
 msgstr ""
 
+msgid "Sign in:"
+msgstr ""
+
 msgid "Signed image + SBOM"
 msgstr ""
 
@@ -2382,6 +2437,18 @@ msgid ""
 "Register free for a higher limit."
 msgstr ""
 
+#, python-format
+msgid ""
+"There already is a FileMorph account for %(email)s, so we did not create "
+"a new one."
+msgstr ""
+
+#, python-format
+msgid ""
+"There already is a FileMorph account for <strong>%(email)s</strong>, so "
+"we did not create a new one."
+msgstr ""
+
 msgid "There are no trackers, and no account is required."
 msgstr ""
 
@@ -2482,6 +2549,14 @@ msgid ""
 msgstr ""
 
 msgid "This form needs JavaScript. Please enable it and reload the page."
+msgstr ""
+
+msgid "This link creates an account for:"
+msgstr ""
+
+msgid ""
+"This link is incomplete or has expired (it is valid for 24 hours). "
+"Request a new one on the page"
 msgstr ""
 
 msgid ""
@@ -2670,6 +2745,9 @@ msgstr ""
 msgid "Upgrade to Pro"
 msgstr ""
 
+msgid "Use a different address"
+msgstr ""
+
 msgid "Use it via the API ↗"
 msgstr ""
 
@@ -2736,6 +2814,9 @@ msgstr ""
 msgid ""
 "We will process your cancellation and confirm the end date of your "
 "contract by email."
+msgstr ""
+
+msgid "We'll email you a link to choose your password."
 msgstr ""
 
 msgid "Welcome back to FileMorph"
@@ -2870,6 +2951,12 @@ msgid ""
 "(AGPLv3). You can convert files without an account, and self-host it at "
 "no cost. Paid hosted plans only add higher volume, larger files and API "
 "quota."
+msgstr ""
+
+msgid "You already have a FileMorph account"
+msgstr ""
+
+msgid "You already have an account"
 msgstr ""
 
 msgid ""
@@ -3248,6 +3335,10 @@ msgstr ""
 
 #, python-brace-format
 msgid "{count} item(s) redacted"
+msgstr ""
+
+#, python-brace-format
+msgid "{count} started by email"
 msgstr ""
 
 #, python-brace-format
