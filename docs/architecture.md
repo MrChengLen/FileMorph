@@ -111,8 +111,12 @@ Every conversion or compression request follows the same path:
    (`app/converters/_isolated.py`): stopped after 90 s, on Linux capped at
    1 GiB of address space (the PDF ones: 3 GiB) and 2 GiB per file
    written (the PDF ones: 1 GiB), with their temporary files in the
-   request's own temp folder. The HTML of the Markdown and mammoth steps
-   comes back into the app process only up to the request's output cap.
+   request's own temp folder. The Markdown and mammoth steps write their
+   HTML, and DOCX → TXT its text, only up to a cap, which the app process
+   checks again before it reads the result in: the request's output cap
+   for Markdown → HTML and DOCX → TXT, and for the HTML WeasyPrint renders
+   into a PDF, HTML over 10 MB is refused. An HTML file or a mail whose
+   HTML is over 10 MB is refused before WeasyPrint gets it too.
 7. **Output stream + temp cleanup.** Converted bytes are returned via a
    streaming response. The upload is deleted as soon as the result exists,
    together with the web framework's own copy of it (PDF → PDF writes its

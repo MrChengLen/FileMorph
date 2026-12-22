@@ -147,14 +147,14 @@ get a pointer to target-size mode instead), and only up to 16 megapixels
 | From | To | Notes |
 |------|-----|-------|
 | **DOCX** | PDF | Two-engine routing — see [Notes on DOCX → PDF](#notes-on-docx--pdf) below. Word-grade fidelity in the `filemorph:office` image; pure-Python fallback in the slim image. |
-| **DOCX** | TXT | Extracts plain text from all paragraphs. Formatting (bold, tables) is lost. A document over 300 MB unpacked, or packed in a way Word doesn't use, gets a `400`. |
+| **DOCX** | TXT | Extracts plain text from all paragraphs. Formatting (bold, tables) is lost. A document over 300 MB unpacked, packed in a way Word doesn't use, or with a ZIP directory over 1 MB (tens of thousands of parts) or a chain of about a thousand linked parts gets a `400` (`file_too_complex`); a file that isn't a `.docx` or is damaged gets a `400` (`docx_unreadable`). |
 | **TXT** | PDF | Creates a clean PDF with Helvetica font, A4 page size. |
 | **PDF** | TXT | Extracts text from each page using PyPDF. Complex layouts (columns, forms) may not extract cleanly. Up to 10 000 pages; the extraction runs in its own process and is stopped after 30 seconds — a PDF too large or complex for that gets a `400`: extract fewer pages with `/api/v1/pdf/extract` and convert them in parts. |
 | **PDF** | PDF/A-2b | Archival PDF (`target_format=pdfa`; the result is still a `.pdf`, named `<name>_pdfa.pdf`). Full conformance (passes [veraPDF](https://verapdf.org/) validation) needs Ghostscript, which the Docker image bundles; without it, output from the markup-only fallback can fail veraPDF, e.g. when the source PDF has unembedded fonts. Either way the conversion removes the active content PDF/A-2 forbids: JavaScript and the other forbidden action types on the document, its links and bookmarks, every action of form fields, additional actions (`/AA`) and presentation steps, XFA forms, files attached to the document, its pages and annotations, and the file-attachment, sound, movie, screen, 3D and rich-media annotations on its pages. Links and page navigation stay, without actions chained after them. A PDF with an extreme number of annotations, form fields and bookmarks gets a `400` (`file_too_complex`) instead of a half-checked PDF/A. |
 | **Markdown (.md)** | HTML | Converts Markdown to a complete HTML document. Supports tables and fenced code blocks. The file must be UTF-8 text. |
-| **Markdown (.md)** | PDF | Renders Markdown via HTML to PDF using WeasyPrint. Styled with a clean sans-serif font. The file must be UTF-8 text. |
-| **HTML / HTM** | PDF | Renders an HTML file to PDF via WeasyPrint. External resources (remote CSS/images, `file://`) are **never fetched** (`url_fetcher` SSRF guard). |
-| **EML (email)** | PDF | Renders an `.eml` email to PDF: common headers (From / To / Cc / Date / Subject) plus the body (the first HTML part of the mail's own text — attachments and attached mails don't count — else the first plain-text part). Text is decoded in the character set the mail names if it is one of the character sets mail is written in (UTF-8/16/32, ISO-8859, Windows-125x, KOI8, the Japanese, Chinese and Korean mail sets, …); anything else is read as UTF-8. Very long header lines (a huge recipient list, say) are shortened and end in `[…]`. Remote tracking pixels / images are not fetched. `.msg` (Outlook) is not yet supported. |
+| **Markdown (.md)** | PDF | Renders Markdown via HTML to PDF using WeasyPrint. Styled with a clean sans-serif font. The file must be UTF-8 text. Markdown that makes HTML over 10 MB (a few thousand pages of text) gets a `400` (`file_too_complex`): split it. |
+| **HTML / HTM** | PDF | Renders an HTML file to PDF via WeasyPrint. External resources (remote CSS/images, `file://`) are **never fetched** (`url_fetcher` SSRF guard). HTML over 10 MB (a few thousand pages of text) gets a `400` (`file_too_complex`): split it. |
+| **EML (email)** | PDF | Renders an `.eml` email to PDF: common headers (From / To / Cc / Date / Subject) plus the body (the first HTML part of the mail's own text — attachments and attached mails don't count — else the first plain-text part). Text is decoded in the character set the mail names if it is one of the character sets mail is written in (UTF-8/16/32, ISO-8859, Windows-125x, KOI8, the Japanese, Chinese and Korean mail sets, …); anything else is read as UTF-8. Very long header lines (a huge recipient list, say) are shortened and end in `[…]`. Remote tracking pixels / images are not fetched. A mail whose HTML comes to over 10 MB gets a `400` (`file_too_complex`). `.msg` (Outlook) is not yet supported. |
 
 ### Notes on DOCX → PDF
 
@@ -170,10 +170,19 @@ wins).
 | Engine | Library | Image variant | Fidelity | Speed |
 |---|---|---|---|---|
 | **High-fidelity** | LibreOffice headless (`soffice --convert-to pdf`) | `filemorph:office` | Word-grade — preserves footnotes, headers / footers, multi-section layout, table-of-contents fields, multi-level numbered lists, OLE objects, equations | Slower (cold ~3–5 s, subsequent ~1–2 s) |
-| **Pure-Python** | `mammoth` (DOCX → HTML) + `WeasyPrint` (HTML → PDF) | Either — runs everywhere | Best-effort — strips footnotes / headers / footers / OLE, multi-level numbering flattens to nested lists, multi-section layout collapses to the document defaults | Fast (~0.5–1 s) |
+| **Pure-Python** | `mammoth` (DOCX → HTML) + `WeasyPrint` (HTML → PDF) | Either — runs everywhere | Best-effort — strips footnotes / headers / footers / OLE / images (their alt text stays), multi-level numbering flattens to nested lists, multi-section layout collapses to the document defaults | Fast (~0.5–1 s) |
 
-A DOCX over 300 MB unpacked, or packed in a way Word doesn't use, gets a
-`400` (`file_too_complex`) before either engine runs.
+A DOCX over 300 MB unpacked, packed in a way Word doesn't use, or with a
+ZIP directory over 1 MB (tens of thousands of parts) gets a `400`
+(`file_too_complex`) before either engine runs. So does a file that isn't a
+ZIP or whose ZIP lists no Word main part — a renamed RTF or DOC, a Word file
+protected with a password — with `docx_unreadable`, as does one whose ZIP
+directory or `word/document.xml` is damaged; damage the pure-Python engine
+meets later gets the same `400`, content nested deeper than it can follow
+(from about 50 tables one inside the other) a `400` with
+`file_too_complex`. On the pure-Python path, a document that makes HTML
+over 10 MB (a few thousand pages of text) gets a `400` (`file_too_complex`)
+before WeasyPrint renders it.
 
 #### How routing works (`auto` mode)
 

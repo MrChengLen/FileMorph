@@ -206,6 +206,22 @@ def test_docs_quote_the_unpacked_word_file_limit(doc):
     assert {int(n) * _MB for n in found} == {document_converters._MAX_UNPACKED_BYTES}
 
 
+@pytest.mark.parametrize("doc", ["api-reference.md", "formats.md", "security-overview.md"])
+def test_docs_quote_the_word_directory_limit(doc):
+    found = re.findall(r"ZIP directory over (\d+) MB", _flat(doc))
+    assert found, f"{doc}: the directory-size sentence was not found"
+    assert {int(n) * _MB for n in found} == {document_converters._MAX_DIRECTORY_BYTES}
+
+
+@pytest.mark.parametrize(
+    "doc", ["api-reference.md", "architecture.md", "formats.md", "security-overview.md"]
+)
+def test_docs_quote_the_html_limit_for_a_pdf(doc):
+    found = re.findall(r"HTML over (\d+) MB", _flat(doc))
+    assert found, f"{doc}: the HTML-size sentence was not found"
+    assert {int(n) * _MB for n in found} == {document_converters._MAX_PDF_HTML_BYTES}
+
+
 @pytest.mark.parametrize(
     ("doc", "sentence"),
     [
@@ -574,6 +590,7 @@ def test_docs_quote_the_batch_size_message(client, sample_jpg, accounts):
     [
         ("compress_failed", 500),
         ("convert_failed", 500),
+        ("docx_unreadable", 400),
         ("file_too_complex", 400),
         ("file_type_not_permitted", 400),
         ("image_unreadable", 400),

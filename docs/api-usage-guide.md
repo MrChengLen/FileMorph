@@ -525,7 +525,10 @@ Common per-file `error_message` values:
   [What happens at each cap](#what-happens-at-each-cap)):
   `"Output too large (N MB > M MB cap). Try WebP/AVIF.
   Register free for a higher cap."` On `/compress/batch` the hint starts
-  with `"Lower the quality."` instead of "Try WebP/AVIF.".
+  with `"Lower the quality."` instead of "Try WebP/AVIF.". A document
+  conversion (from DOCX, TXT, PDF, Markdown, HTML or EML) names
+  `"Split the document into smaller files and convert them one by one."`
+  instead.
 - `"Output too large (over the M MB cap). Split the table. Self-host
   FileMorph for a higher cap."` (without an account: `"Output too large
   (over the M MB cap). Split the table. Register free for a higher
@@ -657,7 +660,9 @@ database), every message below names self-hosting instead of
   up to 10 files per request."`).
 - **Output cap exceeded** → `413` with `"Output too large (N MB > M MB
   cap)."` plus a hint — on `/convert`, try a more efficient target
-  (WebP/AVIF for images, FLAC for audio); on `/compress`,
+  (WebP/AVIF for images, FLAC for audio), or for a document (from DOCX,
+  TXT, PDF, Markdown, HTML or EML) "Split the document into smaller files
+  and convert them one by one"; on `/compress`,
   `"Lower the quality. Self-host FileMorph for a higher cap."` (without
   an account: `"Lower the quality. Register free for a higher cap."`).
   Note this is checked
@@ -668,7 +673,8 @@ database), every message below names self-hosting instead of
   413 reads `"Output too large (over the M MB cap)."` with the hint
   "Split the table into smaller files and convert them one by one".
   `/pdf/split` stops the same way, with the hint "Extract a smaller page
-  range".
+  range", and so do Markdown → HTML and DOCX → TXT, with the hint "Split
+  the document into smaller files and convert them one by one".
 - **Concurrent requests exceeded** → `429 Too Many Requests` with a
   `Retry-After` header (seconds).
 - **Monthly API calls used up** → `429` with a `Retry-After` header
