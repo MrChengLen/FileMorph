@@ -5,11 +5,12 @@ Below 1024 px the links sit behind a button that says "Menu" in words, is
 44 px high and tells screen readers whether the menu is open (aria-expanded,
 aria-controls). The full bar starts at 1024 px (lg:), because at 768 px its
 items wrapped onto two lines. nav.js keeps aria-expanded in step, closes the
-menu on Escape, when one of its links is followed and when the keyboard focus
-leaves the bar. The bar stays at the top
-while the page scrolls, so the menu opens inside it and scrolls on its own.
-There is no JS runner in the main suite, so its guards are pinned on its
-source; tests/browser/test_navigation.py runs it in real browsers.
+menu on Escape, when one of its links is followed, when the keyboard focus
+leaves the bar, on a tap beside it (which does nothing else) and on a file
+dragged in beside it. The bar stays at the top while the page scrolls, so the
+menu opens inside it and scrolls on its own. There is no JS runner in the main
+suite, so its guards are pinned on its source; tests/browser/test_navigation.py
+runs it in real browsers.
 """
 
 from __future__ import annotations
@@ -73,3 +74,27 @@ def test_nav_js_keeps_aria_expanded_in_step_and_closes_on_escape():
     # element it moves on to; a press on a link or button outside does not (the
     # page would move under the pointer before the click lands).
     assert "'focusin'" in source and "e.target.matches(':focus-visible')" in source
+
+
+def test_a_tap_beside_the_open_menu_lands_on_a_backdrop(client):
+    soup = BeautifulSoup(client.get("/en/").text, "html.parser")
+    backdrop = soup.find(id="nav-backdrop")
+    # It shows with the menu, so never from 1024 px: there it would swallow every
+    # click on the page.
+    assert {"hidden", "lg:hidden"} <= set(backdrop["class"])
+    # It spans the screen under the bar (z-40) and over the page and the cookie
+    # bar: the same z-30, but the cookie bar comes earlier in the page.
+    assert {"fixed", "top-0", "right-0", "bottom-0", "w-full", "z-30"} <= set(backdrop["class"])
+    assert "z-40" in soup.find("nav")["class"]
+    assert "z-30" in soup.find(id="cookie-notice")["class"]
+    assert backdrop.find_previous(id="cookie-notice") is not None
+    source = _NAV_JS.read_text(encoding="utf-8")
+    assert "backdrop?.classList.toggle('hidden', !open)" in source
+    # The menu closes on the backdrop's click, not on pointerdown: the backdrop
+    # would be gone before the click, which would land on the page the closing
+    # menu had just moved up.
+    assert "backdrop?.addEventListener('click'" in source
+    # A file dragged in over it closes the menu, or the browser would open it.
+    assert "backdrop?.addEventListener('dragenter'" in source
+    # The menu does not need it: a page rendered without it keeps a working menu.
+    assert "if (!toggle || !menu) return null;" in source

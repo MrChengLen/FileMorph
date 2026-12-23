@@ -315,6 +315,7 @@ def test_cancel_page_chrome_is_logo_language_switcher_and_legal_group_only(
         "nav-menu",
         "nav-toggle",
         "nav-mobile-menu",
+        "nav-backdrop",
         "nav-auth-desktop",
         "nav-auth-mobile",
     ):
@@ -349,7 +350,13 @@ def test_homepage_chrome_is_unchanged_with_pricing_on(client, stripe_on, pricing
     # Registering is reachable from login, pricing and the developer teaser,
     # not from the main navigation.
     assert "/en/register" not in header_links
-    for present in ("nav-toggle", "nav-mobile-menu", "nav-auth-desktop", "nav-auth-mobile"):
+    for present in (
+        "nav-toggle",
+        "nav-mobile-menu",
+        "nav-backdrop",
+        "nav-auth-desktop",
+        "nav-auth-mobile",
+    ):
         assert soup.find(id=present) is not None, f"#{present} missing on the homepage"
     assert "lg:flex" in header.find(id="nav-menu")["class"]
     footer = soup.find("footer")
