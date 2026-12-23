@@ -40,7 +40,9 @@ from app.converters.pdfa import PdfToPdfaConverter  # noqa: E402
 
 
 def main() -> int:
-    build = Path("build")
+    # Absolute, as the conversion runs in child processes started in the
+    # app's folder.
+    build = Path("build").resolve()
     build.mkdir(exist_ok=True)
 
     source = build / "verapdf-source.pdf"
