@@ -36,10 +36,17 @@ import-order fix; until then the skip is the contract.
 
 from __future__ import annotations
 
+import dataclasses
+import logging
+import os
+import signal
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 from reportlab.pdfgen import canvas
 
 # Windows quirk: importing ``pikepdf`` after the auth-route's native
@@ -56,8 +63,10 @@ pytestmark = pytest.mark.skipif(
     "Linux CI + production are unaffected.",
 )
 
+from app.converters import _ghostscript, _isolated  # noqa: E402
 from app.converters.base import InvalidInputError  # noqa: E402
-from app.converters.pdfa import PdfToPdfaConverter  # noqa: E402
+from app.converters.pdfa import _MAX_SWEEP_OBJECTS, PdfToPdfaConverter, markup_step  # noqa: E402
+from app.core.quotas import _MB, QUOTAS  # noqa: E402
 
 
 @pytest.fixture
@@ -354,6 +363,8 @@ def test_annotations_shared_by_pages_stay_one_array(tmp_path, monkeypatch):
 
 
 def test_a_pdf_with_more_than_the_sweep_checks_is_refused(tmp_path, monkeypatch):
+    """The markup step runs in this process here: a patched limit doesn't
+    reach the child that runs it in a conversion."""
     pikepdf = pytest.importorskip("pikepdf")
     from pikepdf import Array
 
@@ -361,9 +372,11 @@ def test_a_pdf_with_more_than_the_sweep_checks_is_refused(tmp_path, monkeypatch)
     pdf = pikepdf.new()
     pdf.add_blank_page(page_size=(200, 200))
     pdf.pages[0].obj["/Annots"] = Array([_annot(pdf, "/Link") for _ in range(20)])
+    src = tmp_path / "in.pdf"
+    pdf.save(str(src))
 
     with pytest.raises(InvalidInputError, match="Split it into smaller PDFs"):
-        _convert_without_ghostscript(pdf, tmp_path, monkeypatch)
+        markup_step(src, tmp_path / "out.pdf")
 
 
 def test_malformed_entries_do_not_fail_the_conversion(tmp_path, monkeypatch):
@@ -455,3 +468,176 @@ def test_route_accepts_pdf_to_pdfa(client, auth_headers, simple_pdf):
     with pikepdf.open(str(out_path)) as pdf:
         with pdf.open_metadata() as meta:
             assert meta.get("pdfaid:part") == "2"
+
+
+# ── At the limits ────────────────────────────────────────────────────────────
+#
+# Only two child processes parse the PDF: ``pdfa-check`` before Ghostscript and
+# ``pdfa-markup`` after it. Ghostscript runs in between with limits of its own.
+# Past a child's limits the request gets the answer every isolated conversion
+# gives; when Ghostscript stops at one of its own, the conversion takes the
+# markup-only path, as on any other Ghostscript failure.
+
+
+@pytest.fixture
+def no_ghostscript(monkeypatch):
+    """The markup pass runs on the original PDF, as when Ghostscript fails."""
+    monkeypatch.setattr(_ghostscript, "is_available", lambda: False)
+
+
+def _limits(
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    *,
+    seconds: float | None = None,
+    file_bytes: int | None = None,
+) -> None:
+    module, function, memory, old_seconds, old_file_bytes = _isolated._STEPS[step]
+    limits = (module, function, memory, seconds or old_seconds, file_bytes or old_file_bytes)
+    monkeypatch.setitem(_isolated._STEPS, step, limits)
+
+
+def _pdf_with_noise(path: Path, size: int) -> Path:
+    """A one-page PDF carrying ``size`` random bytes, which no compression
+    shrinks, in a stream the PDF/A keeps."""
+    import pikepdf
+
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(200, 200))
+    pdf.Root.Noise = pdf.make_stream(os.urandom(size))
+    pdf.save(str(path))
+    return path
+
+
+def _convert_via_route(client: TestClient, auth_headers: dict[str, str], pdf: Path) -> Response:
+    return client.post(
+        "/api/v1/convert",
+        files={"file": ("source.pdf", pdf.read_bytes(), "application/pdf")},
+        data={"target_format": "pdfa"},
+        headers=auth_headers,
+    )
+
+
+@pytest.mark.parametrize("step", ["pdfa-check", "pdfa-markup"])
+def test_a_pdf_past_a_childs_limits_gets_the_400_of_every_isolated_conversion(
+    client, auth_headers, simple_pdf, monkeypatch, no_ghostscript, step
+):
+    _limits(monkeypatch, step, seconds=0.01)
+    resp = _convert_via_route(client, auth_headers, simple_pdf)
+    assert resp.status_code == 400
+    assert resp.headers["X-FileMorph-Error-Code"] == "file_too_complex"
+    assert "Split it into smaller files" in resp.json()["detail"]
+
+
+def test_a_file_that_is_no_pdf_is_refused_before_the_check_child(
+    client, auth_headers, tmp_path, monkeypatch
+):
+    """The header gate comes first: a large file that is no PDF gets its
+    answer from 1 KiB, not from qpdf searching all of it in the check child
+    until its time limit."""
+    _limits(monkeypatch, "pdfa-check", seconds=0.01)
+    not_a_pdf = tmp_path / "archive.pdf"
+    not_a_pdf.write_bytes(b"PK\x03\x04" + os.urandom(4096))
+    resp = _convert_via_route(client, auth_headers, not_a_pdf)
+    assert resp.status_code == 400
+    assert resp.headers["X-FileMorph-Error-Code"] == "invalid_pdf"
+    assert "This file is not a PDF" in resp.json()["detail"]
+
+
+def test_a_pdf_past_the_sweep_gets_its_400_from_the_markup_child(
+    client, auth_headers, tmp_path, no_ghostscript
+):
+    """The sweep's refusal leaves the child with its text and code. Its limit
+    can't be patched there, so the page carries one annotation entry more:
+    the sweep counts an /Annots array before it reads an entry."""
+    pikepdf = pytest.importorskip("pikepdf")
+    from pikepdf import Array
+
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(200, 200))
+    pdf.pages[0].obj["/Annots"] = Array([0] * (_MAX_SWEEP_OBJECTS + 1))
+    src = tmp_path / "in.pdf"
+    pdf.save(str(src))
+
+    resp = _convert_via_route(client, auth_headers, src)
+    assert resp.status_code == 400
+    assert resp.headers["X-FileMorph-Error-Code"] == "file_too_complex"
+    assert "Split it into smaller PDFs and convert each one." in resp.json()["detail"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the limits apply on Linux")
+def test_a_markup_child_writing_past_its_file_size_limit_is_stopped(
+    tmp_path, monkeypatch, no_ghostscript, caplog
+):
+    """A write past the limit ends the child (SIGXFSZ): the same refusal as
+    past its time limit."""
+    pytest.importorskip("pikepdf")
+    _limits(monkeypatch, "pdfa-markup", file_bytes=256 * 1024)
+    src = _pdf_with_noise(tmp_path / "in.pdf", 512 * 1024)
+    with caplog.at_level(logging.INFO, logger="app.converters._isolated"):
+        with pytest.raises(_isolated.TooComplexError, match="too large or complex to convert"):
+            PdfToPdfaConverter().convert(src, tmp_path / "out.pdf")
+    assert f"(status {-signal.SIGXFSZ})" in caplog.text
+
+
+def test_a_pdfa_over_the_output_cap_gets_the_413_of_every_conversion(
+    client, auth_headers, tmp_path, monkeypatch, no_ghostscript
+):
+    """The markup child writes the whole PDF/A, and the route measures it
+    against the caller's output cap, as before."""
+    pytest.importorskip("pikepdf")
+    capped = dataclasses.replace(QUOTAS["anonymous"], output_cap_bytes=_MB)
+    monkeypatch.setitem(QUOTAS, "anonymous", capped)
+    resp = _convert_via_route(client, auth_headers, _pdf_with_noise(tmp_path / "in.pdf", 2 * _MB))
+    assert resp.status_code == 413
+    assert resp.headers["X-FileMorph-Error-Code"] == "output_cap_exceeded"
+    detail = resp.json()["detail"]
+    assert detail.startswith("Output too large (") and "> 1 MB cap)." in detail
+
+
+def test_ghostscript_at_a_limit_falls_back_to_the_markup_path(
+    tmp_path, simple_pdf, monkeypatch, caplog
+):
+    """When Ghostscript stops at a limit (here SIGXFSZ, at its file size
+    limit), it ends as on any other failure: the markup-only path makes the
+    PDF/A, and the log names the reason, not the file."""
+    pikepdf = pytest.importorskip("pikepdf")
+
+    def stopped(*_args, **_kwargs):
+        raise _ghostscript.GhostscriptError("ghostscript stopped by SIGXFSZ")
+
+    monkeypatch.setattr(_ghostscript, "is_available", lambda: True)
+    monkeypatch.setattr(_ghostscript, "rerender_to_pdfa", stopped)
+    out = tmp_path / "out.pdf"
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(simple_pdf, out)
+    with pikepdf.open(str(out)) as pdf, pdf.open_metadata() as meta:
+        assert meta.get("pdfaid:part") == "2"
+    assert (
+        "ghostscript failed (ghostscript stopped by SIGXFSZ); using markup-only path" in caplog.text
+    )
+    assert "mode=markup" in caplog.text
+    assert simple_pdf.name not in caplog.text
+    assert out.name not in caplog.text
+
+
+def test_the_pdf_children_load_neither_the_settings_nor_the_database_layer() -> None:
+    """Every child imports ``image_hardening``, and each PDF child one of
+    ``pdfa``, ``pdf_pages``, ``pdf_insert`` or ``compressors.pdf``. Importing
+    ``document`` from there would load the app's settings (with a ``.env``
+    in the app's folder) and the database layer at every start."""
+    code = (
+        "import sys\n"
+        "import app.converters._isolated, app.core.image_hardening, app.compressors.pdf\n"
+        "import app.converters.pdfa, app.converters.pdf_pages, app.converters.pdf_insert\n"
+        "print(sorted(m for m in ('app.core.config', 'app.db.base', 'sqlalchemy') if m in sys.modules))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        cwd=_isolated._APP_ROOT,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"

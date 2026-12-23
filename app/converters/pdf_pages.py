@@ -46,6 +46,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.converters.base import (
+    DOCUMENT_OUTPUT_CAP_TIP,
     BaseConverter,
     EncryptedPdfError,
     InvalidInputError,
@@ -384,9 +385,7 @@ class PdfPageExtractConverter(BaseConverter):
 
     isolated = True
     isolated_step = "pdf-to-pdf"
-    # The tip of the document conversions past the output cap, as
-    # ``DOCUMENT_OUTPUT_CAP_TIP`` in ``document``, which imports this module.
-    output_cap_tip = "Split the document into smaller files and convert them one by one"
+    output_cap_tip = DOCUMENT_OUTPUT_CAP_TIP
 
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         spec = kwargs.get("pages")

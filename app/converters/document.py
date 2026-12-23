@@ -16,6 +16,7 @@ from typing import IO
 
 from app.converters._ghostscript import _GS_BINARY_NAMES
 from app.converters.base import (
+    DOCUMENT_OUTPUT_CAP_TIP,
     BaseConverter,
     EncryptedPdfError,
     InvalidInputError,
@@ -111,12 +112,6 @@ def _html_for_pdf(converter: BaseConverter, input_path: Path, output_path: Path)
         return _in_child(converter, input_path, output_path, max_output_bytes=_MAX_PDF_HTML_BYTES)
     except OutputTooLargeError:
         raise InvalidInputError(_TOO_LONG_FOR_PDF, code="file_too_complex") from None
-
-
-# What the routes suggest (``output_cap_tip``, read via getattr) for a
-# document past the output cap, instead of their general tip about image and
-# audio formats: a document has no more compact format to convert to.
-DOCUMENT_OUTPUT_CAP_TIP = "Split the document into smaller files and convert them one by one"
 
 
 class _DocumentConverter(BaseConverter):

@@ -9,7 +9,8 @@ gaining privileges through setuid programs, ends when the process that started
 it ends and makes itself the first process the kernel stops when the host runs
 short of memory. Then it replaces itself with ``program`` (``os.execv``),
 which keeps all of that. ``run_ffmpeg`` in ``app/converters/_ffmpeg.py``
-starts ffmpeg this way.
+starts ffmpeg this way, ``rerender_to_pdfa`` in ``_ghostscript.py``
+Ghostscript.
 
 Unlike the Python children (``limit_resources`` in ``_isolated.py``), the
 program may start threads: ffmpeg decodes and encodes with several. Only the
@@ -57,8 +58,9 @@ def limit(memory_bytes: int, cpu_seconds: int, file_bytes: int) -> None:
         if libc.prctl(option, value, 0, 0, 0) != 0:
             raise OSError(ctypes.get_errno(), f"prctl {option} failed")
     # The signal comes when the parent's thread that started this process
-    # ends; run_ffmpeg waits for it in that thread. If the parent ended before
-    # the prctl above, this process has another one now.
+    # ends; run_ffmpeg and rerender_to_pdfa wait for it in that thread. If
+    # the parent ended before the prctl above, this process has another one
+    # now.
     parent = os.environ.get(PARENT_PID_ENV)
     if parent is not None and parent != str(os.getppid()):
         os._exit(1)

@@ -100,7 +100,17 @@ Every conversion or compression request follows the same path:
    of its own, so its limit stops the worker (`soffice.bin`) along with
    the `soffice` launcher. On Linux ffmpeg and ffprobe start through
    `app/converters/_limited_exec.py`, capped at 3 GiB of address space and
-   at the request's output cap per file written.
+   at the request's output cap per file written. Ghostscript starts the same
+   way, capped at 2 GiB of address space, 1 GiB per file written and
+   slightly more CPU time than its time limit; when it stops at one of them,
+   as on any other Ghostscript failure, PDF/A takes the markup-only path
+   (at the memory limit it may instead get past the error). Before and
+   after Ghostscript, PDF/A parses the PDF only in child processes
+   (`app/converters/_isolated.py`, below): one checks that it opens,
+   stopped after 10 s, and one writes the PDF/A markers, stopped after
+   20 s, both on Linux capped at 3 GiB of address space and 1 GiB per file
+   written — with Ghostscript's 60 s at most 90 s, under the 100 s a CDN
+   like Cloudflare waits for an answer.
    PDF → TXT runs pypdf in a child Python process
    (`app/converters/_pdf_text.py`) for the same reason: it is stopped after
    30 s, and on Linux its address space is capped at 1 GiB, its CPU time
