@@ -100,14 +100,15 @@
       <div id="metrics-grid" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-busy="true">
         {# Placeholders as high as the cards cockpit-metrics.js puts in their
            place, so the layout does not jump when the numbers arrive. The
-           last card has a line more: the refused sign-ins per budget. #}
+           last two cards have a line more: the registrations started by
+           email, and the refused sign-ins per budget. #}
         {% for placeholder in range(4) %}
         <div class="animate-pulse rounded-control border border-hairline bg-surface-sunken p-4" aria-hidden="true">
           <div class="h-4 w-24 rounded-control bg-hairline"></div>
           <div class="mt-1 h-8 w-16 rounded-control bg-hairline sm:h-9"></div>
           <div class="mt-3 h-10 w-full rounded-control bg-hairline"></div>
           <div class="mt-1 h-4 w-12 rounded-control bg-hairline"></div>
-          {% if loop.last %}<div class="mt-1 h-4 w-24 rounded-control bg-hairline"></div>{% endif %}
+          {% if loop.index > 2 %}<div class="mt-1 h-4 w-24 rounded-control bg-hairline"></div>{% endif %}
         </div>
         {% endfor %}
       </div>

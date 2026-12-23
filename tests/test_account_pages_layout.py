@@ -38,6 +38,7 @@ STRIPE_TEST_KEY = "sk_test_dummy"  # gitleaks:allow — a placeholder, never a r
 _ACCOUNT_PAGES = [
     "/en/login",
     "/en/register",
+    "/en/complete-registration",
     "/en/forgot-password",
     "/en/reset-password",
     "/en/verify-email",
@@ -49,7 +50,8 @@ _ACCOUNT_PAGES = [
 # The boxes each form's script shows, with their tone.
 _FORM_MESSAGES = {
     "/en/login": [("error-msg", "err")],
-    "/en/register": [("error-msg", "err")],
+    "/en/register": [("error-msg", "err"), ("success-msg", "ok")],
+    "/en/complete-registration": [("no-token-msg", "warn"), ("error-msg", "err")],
     "/en/forgot-password": [("error-msg", "err"), ("success-msg", "ok")],
     "/en/reset-password": [("no-token-msg", "warn"), ("error-msg", "err"), ("success-msg", "ok")],
     "/en/verify-email": [

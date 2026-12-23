@@ -6,7 +6,7 @@ addresses at will; keyed per address, it would step around every per-IP
 limit. ``ip_key`` maps an IPv6 address to its /64 and an IPv4-mapped one to
 the IPv4 address; IPv4, and anything that is not an IP address, stays as it
 was. The rate limiter, the failed-API-key budget and the concurrency cap
-(``actor_id``) all key on it. Five routes also count an IPv6 client per /48
+(``actor_id``) all key on it. Six routes also count an IPv6 client per /48
 (``client_site_key``); any other client is exempt from that limit.
 """
 

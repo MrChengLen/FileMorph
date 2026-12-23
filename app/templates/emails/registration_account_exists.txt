@@ -1,0 +1,19 @@
+{{ _('You already have a FileMorph account') }}
+===========================================
+
+{% trans trimmed email=user_email %}
+There already is a FileMorph account for {{ email }}, so we did not create a new one.
+{% endtrans %}
+
+{{ _('Sign in:') }}
+
+    {{ login_url }}
+
+{{ _('Forgot your password? Choose a new one here:') }}
+
+    {{ forgot_url }}
+
+{{ _('Not you? Then there is nothing to do.') }}
+
+—
+FileMorph · {{ app_base_url }}

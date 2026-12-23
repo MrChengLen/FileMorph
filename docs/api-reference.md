@@ -36,7 +36,21 @@ Requests with these keys run on the anonymous tier unless `API_KEYS_FILE_TIER` n
 When `DATABASE_URL` is configured, the Cloud overlay enables registration / login / refresh:
 
 ```bash
-# Register (returns access + refresh tokens)
+# Register where the server sends mail (SMTP set up): the address only. The
+# answer is 202 whether or not the address has an account. A new address gets
+# an email with a link to choose the password, the owner of a taken one a note.
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alice@example.com"}'
+
+# Finish from the emailed link (valid 24 h): the token is the part after
+# "#token=". Returns access + refresh tokens.
+curl -X POST http://localhost:8000/api/v1/auth/complete-registration \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<token-from-the-link>","password":"correct-horse-battery-staple"}'
+
+# Register where the server sends no mail: the account is created at once
+# (returns access + refresh tokens)
 curl -X POST http://localhost:8000/api/v1/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email":"alice@example.com","password":"correct-horse-battery-staple"}'
@@ -58,7 +72,7 @@ curl -X POST http://localhost:8000/api/v1/auth/refresh \
 
 Logged-in users can also generate API keys bound to their account at `POST /api/v1/keys`; those keys count against the user's tier quota rather than the anonymous tier.
 
-All tokens (access, refresh, password-reset, email-verify) carry the RFC 7519 `iss` and `aud` claims — `iss=JWT_ISSUER` (default `filemorph`), `aud=JWT_AUDIENCE` (default `filemorph-api`) — and every decode path validates them. A token minted by a different FileMorph deployment, or by anything that shares a leaked `JWT_SECRET` but uses a different audience, is rejected before any business logic runs. Multi-instance operators behind one identity provider should set a distinct `JWT_AUDIENCE` per instance. Changing either value invalidates every in-flight token on the next request.
+All tokens (access, refresh, password-reset, email-verify, sign-up) carry the RFC 7519 `iss` and `aud` claims — `iss=JWT_ISSUER` (default `filemorph`), `aud=JWT_AUDIENCE` (default `filemorph-api`) — and every decode path validates them. A token minted by a different FileMorph deployment, or by anything that shares a leaked `JWT_SECRET` but uses a different audience, is rejected before any business logic runs. Multi-instance operators behind one identity provider should set a distinct `JWT_AUDIENCE` per instance. Changing either value invalidates every in-flight token on the next request.
 
 ---
 
@@ -72,7 +86,8 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 
 | Method + Path | Auth | Purpose |
 |---|---|---|
-| `POST /api/v1/auth/register` | none | Create account; returns access + refresh tokens. Sends a verification email (fire-and-forget) in the request locale, and stores that locale as `preferred_lang`. `429`, and no account, when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). |
+| `POST /api/v1/auth/register` | none | Register an address. **Where the server sends mail (SMTP set up):** body `{"email"}`, and every address gets the same `202` with `{"message": "Check your inbox for an email with the next step."}`, so the answer doesn't tell whether it has an account. A new address gets an email, in the request locale, with a link to `/complete-registration` (valid 24 h); the owner of an address with an account gets a note saying so, with links to sign in and to choose a new password (a deactivated account gets nothing). No account exists until the link is used; a `password` sent along is not used (it must still be 8 to 128 characters). **Without mail:** body `{"email", "password"}`; the account is created at once and the answer is `201` with access + refresh tokens, `409` for an address that has an account, `429` and no account when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). Either way the request locale becomes the account's `preferred_lang`. |
+| `POST /api/v1/auth/complete-registration` | signup-token in body | Finish a registration from its emailed link. Body `{"token", "password"}`, the password 8 to 128 characters. Creates the account with its address confirmed and returns `201` with access + refresh tokens. `400` for a link that is invalid or older than 24 hours, `409` once the address has an account (for example, the link was used already). |
 | `POST /api/v1/auth/login` | none | Exchange email + password for access (15 min) + refresh (30 d) tokens. `429` after 10 failed sign-ins with the address in 15 minutes (see [Failed sign-ins per address](#failed-sign-ins-per-address)). |
 | `POST /api/v1/auth/refresh` | none (refresh-token in body) | Issue a new access token. The refresh token in the response is the one you sent, so a sign-in ends 30 d after login. |
 | `GET /api/v1/auth/me` | Bearer | Return the currently authenticated user (`id`, `email`, `tier`, `role`, `created_at`, `subscription_status`, `preferred_lang`, `email_verified`). |
@@ -826,7 +841,7 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 | `413 Content Too Large` | Request exceeds `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint or 1 MB on any other endpoint (`request_too_large`, the limit as `max_size_mb` in the body), a file exceeds your tier's size cap, or the output exceeds your tier's output cap |
 | `415 Unsupported Media Type` | `target_size_kb` set on a lossless format (PNG/TIFF), a form body whose `Content-Type` names a charset other than UTF-8, or otherwise incompatible request shape |
 | `422 Unprocessable Content` | Unsupported format combination, missing form field, `target_formats` count ≠ `files` count, or every file in a batch failed |
-| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (registering, a new verification email), an address with too many failed sign-ins (see [Failed sign-ins per address](#failed-sign-ins-per-address)), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
+| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (a new verification email, or registering on a server that sends no mail), an address with too many failed sign-ins (see [Failed sign-ins per address](#failed-sign-ins-per-address)), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
 | `500 Internal Server Error` | Conversion failed (e.g. corrupt file, missing binary); `/convert` and `/compress` add `X-FileMorph-Error-Code: convert_failed` or `compress_failed` when the conversion or compression itself fails |
 | `503 Service Unavailable` | Global concurrency cap reached (`MAX_GLOBAL_CONCURRENCY`). Response carries `Retry-After` and `X-FileMorph-Error-Code: server_busy`. |
 
@@ -839,9 +854,10 @@ allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
 Most limits count per client IP address, an IPv6 client per /64 network:
 one IPv6 connection usually gets a whole /64 and can switch between its
-addresses at will. Signing in, registering, asking for a password reset
-and the contact and cancellation forms also count an IPv6 client per /48
-network ("per /48" below), at four times the route's own limit, so a
+addresses at will. Signing in, registering, finishing a registration from
+its link, asking for a password reset and the contact and cancellation
+forms also count an IPv6 client per /48 network ("per /48" below), at four
+times the route's own limit, so a
 connection with a larger block (a /56, a /48) can't spread its requests
 over the many /64s in it; any other client counts per IP only. The
 account endpoints for API keys, billing, the email language and a new
@@ -869,6 +885,7 @@ item 3).
 | `GET /api/v1/formats` | 120 / minute | IP |
 | `GET /api/v1/health`, `GET /api/v1/ready` | 30 / minute | IP |
 | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | 5 / minute, 20 / minute per /48 | IP |
+| `POST /api/v1/auth/complete-registration` | 5 / minute, 20 / minute per /48 | IP |
 | `POST /api/v1/auth/reset-password` | 5 / minute | IP |
 | `POST /api/v1/auth/forgot-password` | 3 / minute, 12 / minute per /48 | IP |
 | `POST /api/v1/auth/verify-email` | 10 / minute | IP |
@@ -904,8 +921,9 @@ limits, self-host your own instance and adjust the decorators in
 
 ### Account emails per address
 
-Registering, a new verification email and a password reset each send an
-email with an account link to the address in question. The limits above
+Registering (the sign-up link, or the note to the owner of an address
+with an account), a new verification email and a password reset each send
+an email to the address in question. The limits above
 count per IP address or account, so on their own they don't bound how
 often one address gets such an email. Together, the three send at most
 10 to one address in 24 hours, counted from the first. Spellings of one
@@ -913,7 +931,9 @@ inbox count as one address: upper and lower case, a `+tag` in the local
 part, and for Gmail the dots and `googlemail.com`. Once the address has
 had its 10:
 
-- `POST /api/v1/auth/register` answers `429` and creates no account;
+- `POST /api/v1/auth/register` gives its usual `202` but sends no email
+  where the server sends mail, so no account can come of it that day;
+  without mail it answers `429` and creates no account;
 - `POST /api/v1/auth/resend-verification` answers `429`;
 - `POST /api/v1/auth/forgot-password` gives its usual `200` but sends no
   email, so the answer still doesn't tell whether the address has an
@@ -931,7 +951,8 @@ this body:
 
 A request with nothing to send does not count: a reset for an address
 without an account, a new verification email for an address confirmed
-already, a registration refused because the address has an account. The
+already, a registration for the address of a deactivated account, or one
+refused with `409` (without mail). The
 confirmation of an account deletion is always sent and does not count.
 The server counts a keyed hash (HMAC) of the address, never the address
 itself, in memory like the limits above. The budget is set in

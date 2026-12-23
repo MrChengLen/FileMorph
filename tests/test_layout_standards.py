@@ -81,6 +81,7 @@ MESSAGE_BOX_SCRIPTS = [
     "format-filter.js",
     "login.js",
     "register.js",
+    "complete-registration.js",
     "forgot-password.js",
     "reset-password.js",
     "verify-email.js",

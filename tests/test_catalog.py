@@ -52,6 +52,7 @@ _NOT_LISTED = {
     "/imprint",  # the English spelling of /impressum: the same page
     "/login",
     "/register",
+    "/complete-registration",
     "/forgot-password",
     "/reset-password",
     "/verify-email",

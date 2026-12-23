@@ -181,9 +181,10 @@ regression guard in
   address a day across the three routes, whatever the IP or
   account; the count is kept under a keyed hash of the address.
   Failed sign-ins are capped the same way, at 10 per address in
-  15 minutes, and sign-in, registration, a password reset request
-  and the contact and cancellation forms also count an IPv6 client
-  per /48 network. Every request a route's limit or the
+  15 minutes, and sign-in, registration, finishing a registration
+  from its link, a password reset request and the contact and
+  cancellation forms also count an IPv6 client per /48 network.
+  Every request a route's limit or the
   failed-sign-in budget refuses adds one to a daily counter named
   after the route and the limit (`refused.login.address`,
   `refused.login.ip`, `refused.login.ipv6-48`, …) — never an
@@ -858,9 +859,10 @@ to be effective. The following list is grouped by importance.
    `app/core/rate_limit.py`), the block one connection usually
    gets, so switching addresses inside it keeps the same budget;
    a connection with a larger block (/56, /48) still gets one
-   budget per /64 in it, except on sign-in, registration, a
-   password reset request and the contact and cancellation forms,
-   which also count per /48 (and sign-in per email address). IPv4
+   budget per /64 in it, except on sign-in, registration,
+   finishing a registration from its link, a password reset
+   request and the contact and cancellation forms, which also
+   count per /48 (and sign-in per email address). IPv4
    visitors who reach the app through an inbound IPv4-to-IPv6
    translator (SIIT-DC, NAT46) arrive from one /64 and share one
    budget, unless a proxy in front passes on their own address.
@@ -983,13 +985,21 @@ renewal doesn't need a separate handler to take effect.
 
 ### Email verification
 
-Registration dispatches a fire-and-forget verification email to
-the address the caller registered with. The link carries a JWT
-bound to the email at issuance (`eat` claim, 7-day TTL) — a later
-email change silently invalidates the link without a per-token DB
-row. `POST /auth/verify-email` and `POST /auth/resend-verification`
-land the result. Because registering mails whatever address is typed
-in, registration, `resend-verification` and `forgot-password` together
+Where the server sends mail (SMTP set up), registering creates no
+account: `POST /auth/register` answers every address with the same
+`202` and mails a new address a sign-up link, the owner of a taken
+one a note that the account exists, so the answer does not tell
+whether an address has an account. The link carries a JWT with the
+address (`eml` claim, 24-hour TTL); `POST /auth/complete-registration`
+with it and a password creates the account, its address confirmed.
+Without SMTP no link could arrive: the account is created at once, its
+address unconfirmed, and `POST /auth/register` answers `409` for a
+taken address. An unconfirmed address is confirmed with a
+verification link, a JWT bound to the email at issuance (`eat` claim,
+7-day TTL) — a later email change silently invalidates the link
+without a per-token DB row. `POST /auth/verify-email` and
+`POST /auth/resend-verification` land the result. Because registering
+mails whatever address is typed in, registration, `resend-verification` and `forgot-password` together
 send at most 10 emails to one address in 24 hours
 (`app/core/mail_budget.py`); a new IP address, or deleting the account
 and registering again, starts no new count. Verification is **not**

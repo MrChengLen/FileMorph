@@ -814,10 +814,11 @@ network one /64 often spans a whole office segment, so its devices share
 one budget, as they would behind one IPv4 address. That includes the cap
 on simultaneous conversions for everyone who is not signed in; signed-in
 users count per account there (see *Capacity tuning* below). Signing in,
-registering, a password reset request and the contact and cancellation
-forms also count per /48, on an internal network usually the whole site (a
-ULA prefix such as `fd12:3456:789a::/48` is one), so everyone there shares
-those five budgets — 20 sign-ins a minute, for example. If that is too
+registering, finishing a registration from its link, a password reset
+request and the contact and cancellation forms also count per /48, on an
+internal network usually the whole site (a ULA prefix such as
+`fd12:3456:789a::/48` is one), so everyone there shares those six budgets
+— 20 sign-ins a minute, for example. If that is too
 tight, let people reach the instance over IPv4, where each device
 keeps its own address, or raise the limits: the per-minute ones in the
 route decorators (`@limiter.limit(...)` in `app/api/routes/*.py`), the
@@ -1239,12 +1240,13 @@ when the Cloud Edition is on (Postgres + SMTP configured):
 
 | Endpoint | Purpose | Notes |
 |---|---|---|
-| `POST /api/v1/auth/register` | Sign up | Fires a verification email best-effort; SMTP failure does not block registration. `429` once the address has had its 10 account emails for the day (verification and password reset together). |
+| `POST /api/v1/auth/register` | Sign up | With SMTP: emails a new address a link to finish signing up (an address with an account: a note to its owner) and answers every address with the same `202`; no account exists until the link is used. Without SMTP: creates the account at once with its address unconfirmed — `201`, `409` for an address with an account, `429` once the address has had its 10 account emails for the day. |
+| `POST /api/v1/auth/complete-registration` | Finish sign-up | The token from the emailed link (24-hour TTL) and a password; creates the account with its address confirmed. `400` for a link that is invalid or older than 24 hours, `409` once the address has an account. |
 | `POST /api/v1/auth/verify-email` | Mark `users.email_verified_at` | Token bound to email-at-issuance (`eat` claim, 7-day TTL). Email rotation silently invalidates stale links. |
 | `POST /api/v1/auth/resend-verification` | New verify link | Auth-required and limited per account (3 a minute, 5 a day) and per address (10 account emails a day, shared with sign-up and password reset). 200 no-op when already verified (`email_verified: true`). 503 when the mail did not go out (no SMTP, delivery failed). The dashboard offers it only when `SMTP_HOST` is set. |
 | `DELETE /api/v1/auth/account` | Self-service delete | Three-field re-confirmation; last-active-admin guard returns 409. Free / never-paid accounts hard-delete; accounts that have touched Stripe cancel any active subscription first, then keep a restricted record (email, Stripe customer id, tier, created-at only) for the HGB §257 / AO §147 ten-year tax-retention window. Confirmation email sent post-commit. |
 
-All four endpoints write `auth.*` events to the audit-log hash
+All five endpoints write `auth.*` events to the audit-log hash
 chain. Outbound email uses the same `SMTP_*` configuration as
 password-reset; the FROM address, reply-to, and the body's
 "contact us" link are taken from `SMTP_FROM_EMAIL` /

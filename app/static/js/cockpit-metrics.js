@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Anonymous Analytics widget on the admin cockpit.
 //
-// Renders four counter cards (page views, conversions, registrations,
-// refused sign-ins) with SVG sparklines, plus the top-format-pairs list and
-// the today failure-rate indicator. Data source:
+// Renders four counter cards (page views, conversions, registrations with
+// those started by email, refused sign-ins) with SVG sparklines, plus the
+// top-format-pairs list and the today failure-rate indicator. Data source:
 // `/api/v1/cockpit/usage-summary?days=N`, loaded and retried through
 // cockpit.js's getJson and wireRetry (window.FMCockpit) like the cockpit's
-// other parts. Uses vanilla SVG instead of Chart.js for
-// the sparklines — they're tiny enough (40px tall) that the 70 KB bundle
-// would dwarf the value. The Chart.js instance for the signups line-chart
-// on this page is unaffected.
+// other parts. Uses vanilla SVG instead of Chart.js for the sparklines —
+// they're tiny enough (40px tall) that the 70 KB bundle would dwarf the
+// value. The Chart.js instance for the signups line-chart on this page is
+// unaffected.
 //
 // Boot order (matters for non-admin users):
 //   1. cockpit.js verifies the JWT and either reveals #ck-dashboard (admin)
@@ -188,12 +188,26 @@
     $('metrics-grid').classList.remove('hidden');
     $('metrics-extras').classList.remove('hidden');
 
-    const t = data.totals || { page_views: 0, conversions: 0, registrations: 0, refused_sign_ins: 0 };
+    const t = data.totals || {
+      page_views: 0,
+      conversions: 0,
+      registrations: 0,
+      registrations_started: 0,
+      refused_sign_ins: 0,
+    };
     const refused = t.refused_sign_ins || 0;
+    const started = (t.registrations_started || 0).toLocaleString();
     $('metrics-grid').innerHTML = [
       card(_t('pageViews', 'Page views'), t.page_views, data.page_views_series, 'text-ink-strong', 'text-ink-muted'),
       card(_t('conversions', 'Conversions'), t.conversions, data.conversions_series, 'text-brand'),
-      card(_t('registrations', 'Registrations'), t.registrations, data.registrations_series, 'text-emerald-400'),
+      card(
+        _t('registrations', 'Registrations'),
+        t.registrations,
+        data.registrations_series,
+        'text-emerald-400',
+        null,
+        _t('registrationsStarted', '{count} started by email').replace('{count}', started),
+      ),
       card(
         _t('refusedSignIns', 'Refused sign-ins'),
         refused,

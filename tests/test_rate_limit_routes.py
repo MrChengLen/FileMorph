@@ -61,7 +61,12 @@ from app.core import email as email_mod
 from app.core.auth import hash_password
 from app.core.config import settings
 from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
-from app.core.tokens import create_access_token, create_refresh_token, password_hash_version
+from app.core.tokens import (
+    create_access_token,
+    create_refresh_token,
+    create_signup_token,
+    password_hash_version,
+)
 from app.db.models import ApiKey, AuditEvent, TierEnum, User
 from app.main import app
 from tests.support.db import TestSession, cloud_db
@@ -863,7 +868,7 @@ def test_docs_rate_limit_table_matches_app():
         )
 
 
-# ══ 9. IPv6: one budget per /64, and one per /48 on five routes ═══════════════
+# ══ 9. IPv6: one budget per /64, and one per /48 on six routes ════════════════
 
 # An IPv6 connection usually gets a whole /64 and can switch between its
 # addresses at will, so ``client_ip_key`` counts an IPv6 client per /64.
@@ -909,10 +914,10 @@ def test_failed_api_key_budget_is_shared_within_one_ipv6_64(sample_jpg, rate_lim
 
 
 # A connection with a larger block (a /56, a /48) holds many /64s, each with
-# its own budget. Where that pays — signing in, registering, asking for a
-# password reset, the contact and cancellation forms — an IPv6 client also
-# counts per /48: four times the route's own budget, so four /64s of one /48
-# use it up.
+# its own budget. Where that pays — signing in, registering, finishing a
+# registration from its link, asking for a password reset, the contact and
+# cancellation forms — an IPv6 client also counts per /48: four times the
+# route's own budget, so four /64s of one /48 use it up.
 _SITE_64S = [f"2001:db8:5:{i:x}::1" for i in range(1, 6)]  # five /64s of 2001:db8:5::/48
 _OTHER_SITE = "2001:db8:6:1::1"
 _SITE_PASSWORD = "rl-site-password-1"
@@ -923,25 +928,31 @@ _SITE_PASSWORD = "rl-site-password-1"
     [
         ("/api/v1/auth/login", 5, 20, "minute", 200),
         ("/api/v1/auth/register", 5, 20, "minute", 409),
+        ("/api/v1/auth/complete-registration", 5, 20, "minute", 409),
         ("/api/v1/auth/forgot-password", 3, 12, "minute", 200),
         ("/api/v1/contact", 5, 20, "hour", 200),
         ("/api/v1/billing/cancellation", 10, 40, "hour", 200),
     ],
 )
-def test_five_routes_also_count_an_ipv6_client_per_48(
+def test_six_routes_also_count_an_ipv6_client_per_48(
     path, per_64, per_48, window, answer, rate_limiter_enabled
 ):
     """Requests that cost little: signing in with the right password, signing
-    up with a taken address, a reset link for an address without an account,
-    a contact message the honeypot drops, a cancellation it marks as spam.
-    Four /64s use up their own budgets and with them their /48's; a fifth /64
-    of it is refused at once, by the limit per /48. Another /48 is not."""
+    up with a taken address or finishing from a link for one, a reset link
+    for an address without an account, a contact message the honeypot drops,
+    a cancellation it marks as spam. Four /64s use up their own budgets and
+    with them their /48's; a fifth /64 of it is refused at once, by the limit
+    per /48. Another /48 is not."""
     user = asyncio.run(
         _insert_user(email=f"rl-site-{uuid4().hex}@example.com", password=_SITE_PASSWORD)
     )
     body = {
         "/api/v1/auth/login": {"email": user.email, "password": _SITE_PASSWORD},
         "/api/v1/auth/register": {"email": user.email, "password": _SITE_PASSWORD},
+        "/api/v1/auth/complete-registration": {
+            "token": create_signup_token(user.email, "en"),
+            "password": _SITE_PASSWORD,
+        },
         "/api/v1/auth/forgot-password": {"email": "rl-nobody@example.com"},
         "/api/v1/contact": {
             "email": "rl-nobody@example.com",

@@ -200,6 +200,7 @@ def test_increment_accepts_documented_key_shapes():
     keys = (
         "page_views",
         "registrations",
+        "registrations_started",
         "convert.jpg-to-pdf",
         "convert.heic-to-jpg",
         "compress.jpg",
@@ -295,6 +296,7 @@ def test_usage_summary_zeroed_when_metrics_disabled(client, monkeypatch):
     assert body["refused_sign_ins_series"] == []
     assert body["refused_sign_ins_by_budget"] == {"address": 0, "ip": 0, "ipv6-48": 0}
     assert body["totals"]["refused_sign_ins"] == 0
+    assert body["totals"]["registrations_started"] == 0
 
 
 def test_usage_summary_aggregates_recent_counters(client):
@@ -307,6 +309,12 @@ def test_usage_summary_aggregates_recent_counters(client):
         async with TestSession() as s:
             s.add(DailyMetric(date=today, metric_key="page_views", count=42))
             s.add(DailyMetric(date=today, metric_key="registrations", count=3))
+            s.add(DailyMetric(date=today, metric_key="registrations_started", count=5))
+            s.add(
+                DailyMetric(
+                    date=today - timedelta(days=1), metric_key="registrations_started", count=2
+                )
+            )
             s.add(DailyMetric(date=today, metric_key="convert.jpg-to-pdf", count=10))
             s.add(DailyMetric(date=today, metric_key="convert.heic-to-jpg", count=4))
             s.add(DailyMetric(date=today, metric_key="compress.jpg", count=7))
@@ -321,6 +329,7 @@ def test_usage_summary_aggregates_recent_counters(client):
     # Conversions sum convert.* and compress.* per the endpoint contract.
     assert body["totals"]["page_views"] == 42
     assert body["totals"]["registrations"] == 3
+    assert body["totals"]["registrations_started"] == 5 + 2
     assert body["totals"]["conversions"] == 10 + 4 + 7
     # 7 days of zero-filled series, with today's row populated.
     assert len(body["page_views_series"]) == 7

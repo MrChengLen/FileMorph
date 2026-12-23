@@ -80,7 +80,7 @@ def _not_found(request: Request) -> Response:
     )
 
 
-def _render_account_page(request: Request, name: str) -> Response:
+def _render_account_page(request: Request, name: str, **extra: object) -> Response:
     # Accounts live in the database. Without one (Community Edition) nothing
     # on these pages can work: the auth API answers 503, and the
     # forgot-password form even reports an email it never sent. So the pages
@@ -88,7 +88,7 @@ def _render_account_page(request: Request, name: str) -> Response:
     # developer teaser link none of them.
     if not accounts_enabled():
         return _not_found(request)
-    return _render(request, name)
+    return _render(request, name, **extra)
 
 
 # /formats hub — bucket the live @register registry by source-format category
@@ -510,7 +510,18 @@ async def login_page(request: Request):
 
 @router.get("/register")
 async def register_page(request: Request):
-    return _render_account_page(request, "register.html")
+    # With mail set up the form asks only for the address: the password is
+    # chosen on the page the emailed link opens (/complete-registration).
+    return _render_account_page(
+        request, "register.html", register_by_email=email_mod.smtp_configured()
+    )
+
+
+@router.get("/complete-registration")
+async def complete_registration_page(request: Request):
+    # The registration email links here. complete-registration.js reads the
+    # #token= fragment and POSTs it with the chosen password.
+    return _render_account_page(request, "complete-registration.html")
 
 
 @router.get("/forgot-password")

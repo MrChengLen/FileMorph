@@ -58,6 +58,8 @@ _EMAIL_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "em
 # Subject lines never pass through a Jinja template, so ``N_(...)`` marks
 # them for extraction; :func:`render_email` translates them per-locale.
 EMAIL_SUBJECTS: dict[str, str] = {
+    "registration_link": N_("Finish creating your FileMorph account"),
+    "registration_account_exists": N_("You already have a FileMorph account"),
     "verify_email": N_("Confirm your FileMorph email"),
     "password_reset": N_("Reset your FileMorph password"),
     "account_deleted": N_("Your FileMorph account has been deleted"),

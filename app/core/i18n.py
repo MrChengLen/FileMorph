@@ -702,12 +702,15 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         "refusalBudgetEmail": _("email"),
         "refusedSignIns": _("Refused sign-ins"),
         "registrations": _("Registrations"),
+        # Under the registrations card's range; {count} is the registrations
+        # of a new address started by emailed link in that range.
+        "registrationsStarted": _("{count} started by email"),
         "saveFailed": _("Could not save — please try again."),
         "softDeleteConfirm": _("Soft-delete this user (sets is_active=false)?"),
         # A card's line chart, named for screen readers.
         "sparklineChart": _("Sparkline chart"),
-        # forgot-password.js / login.js / register.js — auth flows
-        "createAccount": _("Create Account"),
+        # forgot-password.js / login.js / register.js /
+        # complete-registration.js — auth flows
         "creatingAccount": _("Creating account…"),
         "passwordTooShort": _("Password must be at least 8 characters."),
         "passwordsDontMatch": _("Passwords do not match."),

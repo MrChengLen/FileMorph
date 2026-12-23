@@ -8,8 +8,8 @@ but the wrong issuer/audience (e.g. minted by a sibling FileMorph
 deployment, or by another service that shares a leaked secret) is
 rejected before any business logic runs.
 
-These tests pin, across the four token types (access, refresh, reset,
-verify):
+These tests pin, across the five token types (access, refresh, reset,
+verify, signup):
 
 1. The minted token actually contains the configured ``iss`` / ``aud``.
 2. A token with a *wrong* ``aud`` is rejected (PyJWT raises
@@ -48,9 +48,11 @@ from app.core.tokens import (
     create_email_verify_token,
     create_password_reset_token,
     create_refresh_token,
+    create_signup_token,
     decode_email_verify_token,
     decode_password_reset_token,
     decode_session_token,
+    decode_signup_token,
     decode_token,
 )
 
@@ -105,6 +107,12 @@ def test_verify_token_carries_iss_and_aud():
     assert claims["aud"] == settings.jwt_audience
 
 
+def test_signup_token_carries_iss_and_aud():
+    claims = _decode_unverified(create_signup_token("a@example.com", "en"))
+    assert claims["iss"] == settings.jwt_issuer
+    assert claims["aud"] == settings.jwt_audience
+
+
 # ── 2. Round-trip still works (regression guard) ─────────────────────────────
 
 
@@ -131,6 +139,13 @@ def test_verify_token_round_trips():
     assert eat == "a@example.com"
 
 
+def test_signup_token_round_trips():
+    assert decode_signup_token(create_signup_token("a@example.com", "de")) == (
+        "a@example.com",
+        "de",
+    )
+
+
 # ── 3. Wrong audience is rejected ────────────────────────────────────────────
 
 
@@ -154,6 +169,21 @@ def test_verify_decoder_rejects_wrong_audience():
     )
     with pytest.raises(HTTPException) as exc:
         decode_email_verify_token(bad)
+    assert exc.value.status_code == 400
+
+
+def test_signup_decoder_rejects_wrong_audience():
+    bad = _hand_mint(
+        {
+            "type": "signup",
+            "eml": "a@example.com",
+            "lng": "en",
+            "iss": settings.jwt_issuer,
+            "aud": "evil",
+        }
+    )
+    with pytest.raises(HTTPException) as exc:
+        decode_signup_token(bad)
     assert exc.value.status_code == 400
 
 
@@ -223,6 +253,12 @@ _DECODERS = [
     pytest.param(
         {"type": "verify", "eat": "a@example.com"}, decode_email_verify_token, 400, id="verify"
     ),
+    pytest.param(
+        {"type": "signup", "eml": "a@example.com", "lng": "en"},
+        decode_signup_token,
+        400,
+        id="signup",
+    ),
 ]
 
 
@@ -240,6 +276,25 @@ def test_decoders_reject_a_token_without_a_required_claim(claim, claims, decode,
     with pytest.raises(HTTPException) as exc:
         decode(token)
     assert exc.value.status_code == status
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        pytest.param({"eml": None}, id="no-address"),
+        pytest.param({"eml": ""}, id="empty-address"),
+        pytest.param({"eml": ["a@example.com"]}, id="address-not-text"),
+        pytest.param({"lng": None}, id="no-language"),
+        pytest.param({"lng": 1}, id="language-not-text"),
+    ],
+)
+def test_signup_decoder_needs_the_address_and_the_language(claims):
+    token_claims = {"type": "signup", "eml": "a@example.com", "lng": "en", **claims}
+    token_claims = {k: v for k, v in token_claims.items() if v is not None}
+    token = _hand_mint({"iss": settings.jwt_issuer, "aud": settings.jwt_audience, **token_claims})
+    with pytest.raises(HTTPException) as exc:
+        decode_signup_token(token)
+    assert exc.value.status_code == 400
 
 
 # ── 7. Tokens minted by python-jose still decode ─────────────────────────────
@@ -294,7 +349,9 @@ def test_the_longest_minted_token_stays_far_below_the_length_limit():
     them) make it longest: JSON writes each such character as a six-character
     escape."""
     address = "ü" * 32 + "@" + "ä" * 93 + ".de"  # 254 bytes in UTF-8
-    assert len(create_email_verify_token("u" * 36, address)) < MAX_TOKEN_LENGTH // 2
+    longest = create_email_verify_token("u" * 36, address)
+    assert len(longest) < MAX_TOKEN_LENGTH // 2
+    assert len(create_signup_token(address, "de")) < len(longest)
 
 
 @pytest.mark.parametrize(("claims", "decode", "status"), _DECODERS)
