@@ -16,8 +16,9 @@ Free path (slice c.1):
    confirm_email matches as sign-in matches it: in any case of A–Z, and
    only that.
 3. Auth gate — no Authorization header → 401.
-4. Last-admin guard — sole active admin → 409; a deleted account kept for
-   the tax records is no other admin, even with the admin role.
+4. Last-admin guard — sole active admin → 409 whether the confirmation
+   matches or not, before any Stripe call; a deleted account kept for the tax
+   records is no other admin, even with the admin role.
 5. Confirmation email — fire-and-forget; SMTP failure logged, no rollback.
 6. Login/forgot-password after deletion are enumeration-safe.
 7. Audit / structured-log shape — ``deletion_mode='free'``, ``email_domain``
@@ -349,13 +350,30 @@ def test_delete_account_without_bearer_returns_401(client):
 # ── Last-admin guard ──────────────────────────────────────────────────────────
 
 
-def test_delete_account_last_admin_returns_409(client):
-    asyncio.run(_insert_user(email="admin@example.com", role=RoleEnum.admin))
+@pytest.mark.parametrize(
+    ("confirm_email", "password"),
+    [
+        ("admin@example.com", "initial-password"),
+        ("admin@example.com", "wrong-password"),
+        ("someone-else@example.com", "initial-password"),
+    ],
+    ids=["right", "wrong-password", "wrong-address"],
+)
+def test_delete_account_last_admin_returns_409(client, mock_cancel_subs, confirm_email, password):
+    """The only active admin cannot delete the account: the answer is the same
+    whether the confirmation matches or not, and nothing is cancelled at
+    Stripe."""
+    asyncio.run(
+        _insert_user(email="admin@example.com", role=RoleEnum.admin, stripe_customer_id="cus_admin")
+    )
     token = _login(client, "admin@example.com")
 
-    res = _delete(client, "admin@example.com", token)
+    res = _delete(client, confirm_email, token, password)
     assert res.status_code == 409
-    assert "admin" in res.json()["detail"].lower()
+    assert res.json()["detail"] == (
+        "You are the only active admin. Promote another user to admin before deleting your account."
+    )
+    mock_cancel_subs.assert_not_awaited()
     assert asyncio.run(_user_exists("admin@example.com")) is True
 
 
@@ -381,6 +399,47 @@ def test_delete_account_admin_with_peer_succeeds(client, mock_send_email):
     assert res.status_code == 204
     assert asyncio.run(_user_exists("admin1@example.com")) is False
     assert asyncio.run(_user_exists("admin2@example.com")) is True
+
+
+def test_delete_account_admin_with_peer_needs_the_right_confirmation(client):
+    """An admin who is not the only one confirms like everybody else."""
+    asyncio.run(_insert_user(email="admin1@example.com", role=RoleEnum.admin))
+    asyncio.run(_insert_user(email="admin2@example.com", role=RoleEnum.admin))
+    token = _login(client, "admin1@example.com")
+
+    for email, password in [
+        ("admin1@example.com", "wrong-password"),
+        ("admin2@example.com", "initial-password"),
+    ]:
+        res = _delete(client, email, token, password)
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Confirmation did not match."
+    assert asyncio.run(_user_exists("admin1@example.com")) is True
+    assert asyncio.run(_user_exists("admin2@example.com")) is True
+
+
+def test_the_admins_are_counted_once_the_password_is_checked(client, monkeypatch):
+    """The check takes a moment. An admin whose only peer loses the role
+    meanwhile is the last one."""
+    asyncio.run(_insert_user(email="admin1@example.com", role=RoleEnum.admin))
+    asyncio.run(_insert_user(email="admin2@example.com", role=RoleEnum.admin))
+    token = _login(client, "admin1@example.com")
+
+    async def demote_the_peer():
+        async with TestSession() as s:
+            await s.execute(
+                update(User).where(User.email == "admin2@example.com").values(role=RoleEnum.user)
+            )
+            await s.commit()
+
+    def check_while_the_peer_goes(plain, hashed):
+        asyncio.run(demote_the_peer())
+        return verify_password(plain, hashed)
+
+    monkeypatch.setattr(auth_route, "verify_password", check_while_the_peer_goes)
+
+    assert _delete(client, "admin1@example.com", token).status_code == 409
+    assert asyncio.run(_user_exists("admin1@example.com")) is True
 
 
 # ── Free path: confirmation email ─────────────────────────────────────────────

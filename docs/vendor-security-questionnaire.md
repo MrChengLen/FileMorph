@@ -516,7 +516,8 @@ Regression guards in `tests/test_security_headers.py` and
 - **Per-endpoint slowapi limits** — `app/core/rate_limit.py`. API
   endpoints have explicit limits, from 1 to 120 requests per minute
   (the contact form: 5 per hour; a new verification email: also 5 per
-  day), counted per client IP; the account endpoints (API keys,
+  day; deleting an account: also 5 per hour per account), counted per
+  client IP; the account endpoints (API keys,
   billing, email language, a new verification email) count per
   signed-in account instead. Every limit, and the four endpoints
   exempt on purpose, are listed in
@@ -669,8 +670,9 @@ account. Entries written before this change (on filemorph.io: up to and includin
 this change) may still hold a SHA-256 hash of an email address (failed logins,
 duplicate registrations, password-reset requests, contact-form messages,
 online cancellations) or, for account deletions, its domain. Recorded: registration, login (success and failure), email
-verification, password reset, account deletion, subscription and payment
-events (including the withdrawal waiver at checkout and dunning emails),
+verification, password reset, account deletion (a refused confirmation
+too), subscription and payment events (including the withdrawal waiver at
+checkout and dunning emails),
 online cancellations, admin changes in the cockpit (old and new tier,
 role or active status), single-file conversions and compressions
 (success and failure), contact-form messages, and PII redactions where

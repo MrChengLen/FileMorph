@@ -2651,6 +2651,11 @@ msgid ""
 msgstr ""
 
 msgid ""
+"Too many attempts. Please try again in a minute — or, if this account has"
+" had several attempts, in an hour."
+msgstr ""
+
+msgid ""
 "Too many attempts. Please try again in a minute — or, if this address has"
 " had several failed sign-ins, in 15 minutes or after resetting your "
 "password."

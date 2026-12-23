@@ -5,7 +5,8 @@ the daily counters of refused requests.
 Every limit is per route, set by an explicit ``@limiter.limit(...)`` on the
 route, and counted per client IP (an IPv6 client per /64 network, see
 ``ip_key``) — or per account on routes that need a signed-in user
-(``key_func=account_or_ip``). Six routes anyone can call also count an
+(``key_func=account_or_ip``); deleting the account counts per IP and per
+account on top. Six routes anyone can call also count an
 IPv6 client per /48 network on top (``client_site_key``). No
 ``SlowAPIMiddleware`` is installed, so a route without a decorator is not
 limited at all — which is why there are no ``default_limits`` here: without
@@ -117,17 +118,15 @@ def account_or_ip(request: Request) -> str:
 
     Limits are checked after the dependencies, so the bearer token has
     already been verified by the time this runs; decoding it again is cheap.
+    A token that has expired since then gets the same ``401``.
     Counting per account means one user can't spend a budget for everyone
     behind the same IP — an office, or every visitor when the proxy doesn't
-    forward client IPs. Falls back to the IP if there is no valid token.
+    forward client IPs. Falls back to the IP if there is no bearer token.
     """
     auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
-        try:
-            return "user:" + decode_token(auth.removeprefix("Bearer "), expected_type="access")
-        except HTTPException:
-            pass
-    return client_ip_key(request)
+    if not auth.startswith("Bearer "):
+        return client_ip_key(request)
+    return "user:" + decode_token(auth.removeprefix("Bearer "), expected_type="access")
 
 
 # ``require_api_key`` (app/api/deps.py) is a dependency, and dependencies run

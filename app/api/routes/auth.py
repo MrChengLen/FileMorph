@@ -1062,6 +1062,7 @@ async def _is_last_active_admin(db: AsyncSession, user: User) -> bool:
 
 
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("5/hour", key_func=account_or_ip)
 @limiter.limit("1/minute")
 async def delete_account(
     request: Request,
@@ -1091,25 +1092,32 @@ async def delete_account(
     own deletion has chicken-and-egg semantics. ``Depends(get_current_user)``
     reads only the ``Authorization`` header.
 
+    Limits: one request a minute per IP and five an hour per account,
+    wherever they come from. The limit per IP is checked first, and a
+    request it refuses does not count for the account. Failed sign-ins have
+    a budget of their own (``app/core/login_budget.py``): nobody without a
+    session of the account can use up its five.
+
     Re-confirmation: three fields must match (``password``,
     ``confirm_email``, ``confirm_word == 'DELETE'``). A ``password`` /
     ``confirm_email`` mismatch returns the same generic 400, whose
-    message does not say which one was wrong; a bad ``confirm_word``
-    is a Pydantic 422 before the body runs.
+    message does not say which one was wrong, and goes on record; a bad
+    ``confirm_word`` is a Pydantic 422 before the body runs.
     """
     db = _db_required(db)
 
-    # 1. Re-confirmation gate — uniform 400 on any mismatch. The address
-    #    matches as sign-in matches it: in any case of A–Z, and only that.
-    if fold_email(body.confirm_email) != fold_email(user.email):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_DELETE_GENERIC_400)
-    if not await asyncio.to_thread(verify_password, body.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_DELETE_GENERIC_400)
-    # ``confirm_word`` was validated by the Pydantic field validator.
+    # 1. Re-confirmation. The address matches as sign-in matches it: in any
+    #    case of A–Z, and only that. ``confirm_word`` was validated by the
+    #    Pydantic field validator.
+    confirmed = fold_email(body.confirm_email) == fold_email(user.email) and (
+        await asyncio.to_thread(verify_password, body.password, user.password_hash)
+    )
 
-    # 2. Last-admin guard — before any Stripe call or DB write, so a sole
-    #    admin who pays can't have their subscription cancelled and *then*
-    #    be refused with 409.
+    # 2. The last-admin guard answers first, so the only admin gets the same
+    #    409 whether the confirmation matches or not. It counts the admins
+    #    once the password is checked, and before any Stripe call or DB write,
+    #    so one who pays can't have their subscription cancelled and *then* be
+    #    refused.
     if await _is_last_active_admin(db, user):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1118,6 +1126,12 @@ async def delete_account(
                 "before deleting your account."
             ),
         )
+    if not confirmed:
+        # Uniform 400 on any mismatch. A failed authentication, recorded as
+        # one at sign-in is (ISO/IEC 27001:2022 A.8.5): the account's id,
+        # nothing that was entered.
+        await audit_record("auth.account_deletion.failure", actor_user_id=user.id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_DELETE_GENERIC_400)
 
     # 3. Snapshot everything we need *before* the row is mutated/deleted.
     mode = deletion_mode_for(user)

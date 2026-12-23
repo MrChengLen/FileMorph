@@ -785,6 +785,9 @@ Neither has the sign-in's `429` after 10 failed attempts with an address;
 it lasts up to 15 minutes — longer while someone else keeps trying the
 address — and retrying sooner gets the same answer (see
 [Failed sign-ins per address](./api-reference.md#failed-sign-ins-per-address)).
+Nor has the `429` after five requests in an hour to delete an account;
+it lasts up to an hour (see
+[Rate Limiting](./api-reference.md#rate-limiting)).
 
 ### Magic-byte filter
 

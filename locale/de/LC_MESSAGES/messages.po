@@ -3180,6 +3180,13 @@ msgstr ""
 "hat."
 
 msgid ""
+"Too many attempts. Please try again in a minute — or, if this account has"
+" had several attempts, in an hour."
+msgstr ""
+"Zu viele Versuche. Bitte versuche es in einer Minute noch einmal — oder, "
+"falls es für dieses Konto schon mehrere Versuche gab, in einer Stunde."
+
+msgid ""
 "Too many attempts. Please try again in a minute — or, if this address has"
 " had several failed sign-ins, in 15 minutes or after resetting your "
 "password."

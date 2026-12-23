@@ -194,13 +194,19 @@ def test_no_audit_payload_keeps_email_derived_data(client, monkeypatch):
         assert reset.status_code == 200
     message = {"name": "S", "email": _SENDER, "subject": "Hi", "message": "x" * 25, "website": ""}
     assert client.post("/api/v1/contact", json=message).status_code == 200
-    res = client.request(
-        "DELETE",
-        "/api/v1/auth/account",
-        json={"password": _PASSWORD, "confirm_email": _HOLDER, "confirm_word": "DELETE"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert res.status_code == 204, res.text
+    # Refused first: someone else's address, then a wrong password.
+    for confirm_email, password, answer in [
+        (_STRANGER, _PASSWORD, 400),
+        (_HOLDER, "wrong-password", 400),
+        (_HOLDER, _PASSWORD, 204),
+    ]:
+        res = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": password, "confirm_email": confirm_email, "confirm_word": "DELETE"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert res.status_code == answer, res.text
 
     rows = _audit_rows()
     assert {row["event_type"] for row in rows} >= {
@@ -210,6 +216,7 @@ def test_no_audit_payload_keeps_email_derived_data(client, monkeypatch):
         "auth.login.failure",
         "auth.password_reset.requested",
         "contact.message.received",
+        "auth.account_deletion.failure",
         "auth.account_deletion.requested",
         "auth.account_deletion.completed",
     }

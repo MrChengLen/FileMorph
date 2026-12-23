@@ -173,7 +173,9 @@ regression guard in
   failure mode — the shipped default, where all traffic shares a
   single bucket per endpoint. The account endpoints (API keys,
   billing, email language, a new verification email) count per
-  signed-in account, so they stay per user either way. Rejected
+  signed-in account, so they stay per user either way; deleting an
+  account counts per account on top of its limit per IP, at five
+  requests an hour. Rejected
   `X-API-Key` attempts have their own budget: past 30 per minute
   per IP they get `429` instead of `401`, while a valid key is
   never refused. Emails with an account link (registration, a new
@@ -812,8 +814,10 @@ mechanically.
   address.
 - **Self-service account deletion** lives at `DELETE
   /api/v1/auth/account` (Art. 17 GDPR), fully self-service on both
-  paths: three-field re-confirmation (`password`, `confirm_email`,
-  `confirm_word="DELETE"`), a last-active-admin guard returning 409,
+  paths: a last-active-admin guard returning 409, three-field
+  re-confirmation (`password`, `confirm_email`,
+  `confirm_word="DELETE"`) with every refusal for the password or the
+  address in the audit log (`auth.account_deletion.failure`),
   and a confirmation email after commit (204 on success). Free /
   never-paid accounts get a full hard-delete: `api_keys` rows are
   removed, and `file_jobs` and `usage_records` actor IDs are nulled

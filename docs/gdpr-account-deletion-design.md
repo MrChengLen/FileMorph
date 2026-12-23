@@ -36,7 +36,12 @@ list, search and counts, and its change and deactivate calls answer
 called out in §§ 5.B + 12 stays tracked as a separate follow-up.
 **Audience:** Self-hosters, contributors, and the FileMorph cloud
 operator.
-**Last updated:** 2026-12-22 (§ 3: `confirm_email` is matched as
+**Last updated:** 2026-12-23 (§ 3: the limit per account and the
+order of the answers, the last-admin guard's before the
+confirmation's; § 6: what the dialog shows for each answer and what
+it clears after a deletion; § 7: the event for a refused
+confirmation; §§ 9 and 11 follow).
+Before that 2026-12-22 (§ 3: `confirm_email` is matched as
 sign-in matches it; the body schema, the status codes and the
 paragraph under them follow the code, a wrong `confirm_word` being
 a `422`; § 11 follows). Before that
@@ -120,7 +125,7 @@ policy describe a button that exists, not just an email address.
 |---|---|
 | Path | `DELETE /api/v1/auth/account` |
 | Auth | `Depends(get_current_user)` (JWT bearer only) |
-| Rate limit | `1/minute` per IP, via `slowapi` |
+| Rate limit | `1/minute` per IP and `5/hour` per account, via `slowapi` |
 | Body schema (Pydantic) | `password: str` (at most 128 characters), `confirm_email: EmailStr`, `confirm_word: str` (a validator requires `DELETE`) |
 | Success response | `204 No Content` |
 
@@ -152,12 +157,12 @@ the dashboard.
 | Code | Trigger |
 |---|---|
 | `204 No Content` | Deletion succeeded; no body returned. The internal path is hard-delete (free) or tax-retained (paid) — see § 4 + § 5.B. |
-| `400 Bad Request` | `password` or `confirm_email` did not match. |
+| `400 Bad Request` | `password` or `confirm_email` did not match; recorded in the audit log (§ 7). |
 | `401 Unauthorized` | No valid `Authorization: Bearer …` header, or the JWT has expired. |
-| `409 Conflict` | The caller is the last active admin in the system (see § 9). |
+| `409 Conflict` | The caller is the last active admin in the system, whatever `password` and `confirm_email` say (see § 9). |
 | `422 Unprocessable Entity` | The body failed schema validation, e.g. a `confirm_word` other than `DELETE` or a `confirm_email` that is no email address; the handler does not run. |
-| `429 Too Many Requests` | More than one request a minute from one IP address (an IPv6 client per /64 network) past the token and schema checks: a request refused with `400` counts, one refused with `401` or `422` does not. |
-| `500 Internal Server Error` | Stripe API failed before the database delete; nothing was deleted. See § 5. |
+| `429 Too Many Requests` | More than one request a minute from one IP address (an IPv6 client per /64 network), or more than five an hour for one account from any network. Only requests past the token and schema checks count: one refused with `400` or `409` does, one refused by those checks (`401`, `422`) does not. |
+| `500 Internal Server Error` | Stripe API failed before the database delete; nothing was deleted. See § 5. With `AUDIT_FAIL_CLOSED`, also an audit entry of § 7 that could not be written; if that is the entry for the completed deletion, the account is already deleted and no confirmation email goes out. |
 | `503 Service Unavailable` | Database not configured (consistent with `_db_required` in `app/api/routes/auth.py`). |
 
 Both `400` cases return the same generic error string
@@ -165,6 +170,24 @@ Both `400` cases return the same generic error string
 whether the password or the address was wrong. A wrong
 `confirm_word` fails the schema first (`422`, naming the field),
 before the password is checked.
+
+### Order of the checks
+
+1. Token and body schema (`401`, `422`).
+2. The limit per IP, then the limit per account (`429`). A request
+   the first one refuses does not count for the second.
+3. Address and password. The last-admin guard answers first
+   (`409`, § 9), whether they match or not; then a mismatch (`400`).
+4. The active Stripe subscription, if there is one, is cancelled
+   (`500` if Stripe fails); then the account is deleted.
+
+The limit per account counts requests with a session of the account,
+wherever they come from. Its hour runs from the first request it
+counts; after that all five are back. Failed sign-ins have a budget
+of their own and do not count here: nobody without a session of the
+account can use up its five. Whoever has one can do so again every
+hour, until a password reset ends every session. The one request a
+minute is shared by everyone behind the same IP address.
 
 ### Code anchor (after implementation)
 
@@ -461,18 +484,25 @@ no custom modal library.
    carrying the JWT in the `Authorization` header and the three
    fields in the JSON body.
 
-6. **Success path (204).** The handler runs `localStorage.clear()`
-   to drop the JWT and any cached API-key value, then redirects
-   to `/account-deleted`, a minimal landing page that says
-   "Your account has been deleted. You'll receive a confirmation
-   email shortly. You can re-register at any time." The page has
-   a single link back to `/`.
+6. **Success path (204).** The handler removes the access token,
+   the refresh token and the legacy API key from `localStorage`,
+   then redirects to `/account-deleted`, a minimal landing page
+   that says "Your account has been deleted. You'll receive a
+   confirmation email shortly. You can re-register at any time."
+   The page has a single link back to `/`.
 
-7. **Failure paths.** A `400` shows "Confirmation did not match.
-   Try again." in the form. A `409` shows the last-admin message
-   from § 9 directly. A `500` shows "Something went wrong on our
-   end. Your account is unchanged. Please try again or email
-   privacy@filemorph.io." A `401` redirects to login.
+7. **Failure paths.** The form stays open with what was typed, and
+   the line above its buttons says what happened. The texts come
+   from the page, in its language, never from the server's answer:
+
+   | Answer | What the dialog shows or does |
+   |---|---|
+   | `400`, `422` | "Confirmation did not match. Try again." |
+   | `401` | No message: it goes to the login page. The session was over and could not be renewed. |
+   | `409` | "You are the only active admin. Promote another user to admin before deleting your account." |
+   | `429` | "Too many attempts. Please try again in a minute — or, if this account has had several attempts, in an hour." The same text for either limit (§ 3). |
+   | `500`, any other status | "Something went wrong on our end. Your account is unchanged. Please try again." |
+   | No answer | "Something went wrong. Please try again." The connection failed, so the page cannot say whether the account is unchanged. |
 
 8. **Confirmation email.** An email arrives at the user's
    registered address within roughly ten seconds (§ 8). It is
@@ -500,7 +530,10 @@ addition, two events to the hash-chained audit log
 `auth.account_deletion.requested` before the account changes (actor:
 the account ID; payload: `had_subscription`, `deletion_mode`) and
 `auth.account_deletion.completed` after it (payload: `deletion_mode`).
-Neither payload holds the email domain: it sits in the hash chain and
+A confirmation refused with `400` writes
+`auth.account_deletion.failure` instead (actor: the account ID; no
+payload, so neither what was entered nor which field was wrong).
+No payload holds the email domain: it sits in the hash chain and
 could not be erased on request, and a personal domain names its owner. The
 domain goes only into the structured log line below. Events written
 before this change still carry it (on filemorph.io: up to and including
@@ -603,6 +636,10 @@ The endpoint returns `409 Conflict` with the message:
 > You are the only active admin. Promote another user to admin
 > before deleting your account.
 
+The guard answers before a wrong password or address does, so the
+answer is the same whether they match or not. It runs before any
+call to Stripe, so the subscription stays as it is.
+
 This applies both to self-hosters with a single admin account
 (common) and to the cloud operator (where there is typically more
 than one admin, but the guard still belongs in the endpoint).
@@ -636,10 +673,11 @@ invalid or has expired.").
 
 ### Concurrent deletion (double-click race)
 
-Two near-simultaneous `DELETE /api/v1/auth/account` requests for
-the same user: the first commits and removes the row; the second
-runs `Depends(get_current_user)`, fails the user lookup, and
-returns `401`. No double-delete, no orphaned rows.
+A double click sends two `DELETE /api/v1/auth/account` requests from
+one IP address: the first commits and removes the row; the limit per
+IP refuses the second (`429`), or, once the first has finished, it
+fails the user lookup in `Depends(get_current_user)` (`401`). No
+double-delete, no orphaned rows.
 
 ### Re-registration with the same email
 
@@ -753,7 +791,10 @@ directly.
 
 3. **Wrong `confirm_email`** → `400`. The address matches as
    sign-in matches it: in another case of A–Z it confirms (`204`),
-   with `Ä` for `ä` it does not (`400`).
+   with `Ä` for `ä` it does not (`400`). Like a wrong password it
+   leaves one `auth.account_deletion.failure` event that names the
+   account and nothing that was entered
+   (`tests/test_auth_audit.py`).
 
 4. **Wrong `confirm_word`** → `422` (schema validation; the handler
    never runs).
@@ -761,8 +802,10 @@ directly.
 5. **Missing `Authorization` header** → `401`.
 
 6. **Last admin.** A test fixture with a single admin user calls
-   the endpoint → `409`. Promoting a second user to admin first
-   lets the original admin succeed.
+   the endpoint → `409`, the same with a wrong password or another
+   address; Stripe is not called.
+   Promoting a second user to admin first lets the original admin
+   succeed.
 
 7. **Active Stripe subscription.** The user has
    `stripe_customer_id` set; the test mocks Stripe to report one
@@ -827,6 +870,15 @@ directly.
     returns `False` and does not raise. (Defence-in-depth — the
     `is_active=False` and `deleted_at IS NOT NULL` guards
     already block login one layer up.)
+
+17. **Limit per account.** With the limiter switched on
+    (`tests/test_rate_limit_routes.py`): after five requests, each
+    from another IP address, the sixth gets `429`, with the right
+    password too; an hour after the first the deletion goes
+    through. Another user's requests, failed sign-ins and requests
+    the limit per IP refuses do not count. An access token that
+    expires between the session check and the limit gets `401`, and
+    nothing is deleted.
 
 These tests (`tests/test_account_deletion.py`) run against the
 shared in-memory SQLite test database (`tests/support/db.py`), whose schema comes from the
