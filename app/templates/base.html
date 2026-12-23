@@ -135,7 +135,8 @@
         {# Below 1024 px the menu sits behind this button: it says "Menu" in words
            (an icon alone is easy to miss) and is 44 px high for a thumb. nav.js
            keeps aria-expanded in step, closes the menu on Escape, when one of its
-           links is followed and when the keyboard focus leaves the bar. #}
+           links is followed, when the keyboard focus leaves the bar and on a tap
+           or a file dragged in beside it (#nav-backdrop). #}
         <button type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-mobile-menu"
           class="lg:hidden inline-flex items-center gap-2 min-h-11 px-3 rounded-control border border-hairline-strong text-sm text-ink-soft hover:text-ink-strong hover:border-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -178,6 +179,16 @@
   <div id="fm-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   {% block content %}{% endblock %}
   {% include "partials/cookie_notice.html" %}
+  {% if not minimal_chrome %}
+  {# A tap beside the open phone menu lands on this layer, and nav.js closes the
+     menu; the tap does nothing else. Passed on to the page, it would land after
+     the closing menu had moved the page up, on whatever then lay under the
+     finger. It shows with the menu, so never from 1024 px. Under the bar (z-40)
+     and its menu; over the page and the cookie bar, which has the same z-30 but
+     comes earlier in the page. top-0, right-0, bottom-0 and w-full span the
+     screen in classes the stylesheet already has. #}
+  <div id="nav-backdrop" class="hidden lg:hidden fixed top-0 right-0 bottom-0 w-full z-30" aria-hidden="true"></div>
+  {% endif %}
   {# The footer sits at the bottom of every page: the body is a flex column and
      mt-auto takes up the free space on a short page. Its inner block is the
      same page frame as the header and every <main>. Links are 44-px rows on a

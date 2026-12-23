@@ -3,19 +3,22 @@
 
 The bar stays at the top while the page scrolls and fits a 320-px screen, an
 anchor lands below it rather than under it, and the phone menu closes when one
-of its links is followed or the keyboard focus leaves the bar; nothing, not
-even the cookie bar, lies over the open menu. The language choice opens and
+of its links is followed, the keyboard focus leaves the bar, a tap lands
+beside it (and does nothing else) or a file is dragged in beside it; nothing,
+not even the cookie bar, lies over the open menu. The language choice opens and
 closes as it should: a tap on its button, Escape (with the focus back on the
 button), a tap outside, tabbing on, and it never sits open on top of the open
-menu. tests/test_nav_menu_button.py and tests/test_language_picker.py pin the
-markup.
+menu.
+tests/test_nav_menu_button.py and tests/test_language_picker.py pin the markup.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
-from playwright.sync_api import Page, expect
+import pytest
+from playwright.sync_api import Browser, Page, expect
 
 # An iPhone SE (the bar with the Menu button) and a laptop (the full bar).
 _PHONE = {"width": 375, "height": 667}
@@ -24,6 +27,9 @@ _LAPTOP = {"width": 1280, "height": 800}
 # open menu reaches down to the cookie bar.
 _NARROW = {"width": 320, "height": 568}
 _SIDEWAYS = {"width": 667, "height": 300}
+# An iPad held upright: the bar with the Menu button, and a file can be dragged
+# in from another app.
+_TABLET = {"width": 768, "height": 1024}
 
 # Whether a tap on the middle of the element reaches it rather than something
 # lying on top of it.
@@ -47,6 +53,16 @@ def _scroll_y(page: Page) -> float:
             return y
         page.wait_for_timeout(50)
     return 0
+
+
+@pytest.fixture
+def phone(browser: Browser) -> Iterator[Page]:
+    """A fresh page as the page fixture gives it, on a phone's touch screen."""
+    context = browser.new_context(viewport=_PHONE, has_touch=True)
+    try:
+        yield context.new_page()
+    finally:
+        context.close()
 
 
 def test_bar_stays_at_the_top_while_the_page_scrolls(page: Page, server) -> None:
@@ -101,6 +117,50 @@ def test_tabbing_out_of_the_menu_closes_it(page: Page, server) -> None:
     page.keyboard.press("Tab")
     expect(menu).to_be_hidden()
     expect(toggle).to_have_attribute("aria-expanded", "false")
+
+
+def test_a_tap_beside_the_open_menu_closes_it_and_does_nothing_else(phone: Page, server) -> None:
+    phone.goto(f"{server.base_url}/en/")
+    notice = phone.locator("#cookie-notice")
+    expect(notice).to_be_visible()  # a fresh browser shows the cookie bar
+    toggle = phone.locator("#nav-toggle")
+    menu = phone.locator("#nav-mobile-menu")
+    toggle.tap()
+    expect(menu).to_be_visible()
+    # The cookie bar's button, below the open menu: a tap on it reaches the
+    # backdrop only. Passed on, it would press the button, which stays under the
+    # finger while the closing menu moves the page up.
+    box = phone.locator("#cookie-notice-dismiss").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    assert y > _bar_bottom(phone)
+    assert (
+        phone.evaluate("([x, y]) => document.elementFromPoint(x, y).id", [x, y]) == "nav-backdrop"
+    )
+    phone.touchscreen.tap(x, y)
+    expect(menu).to_be_hidden()
+    expect(phone.locator("#nav-backdrop")).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(notice).to_be_visible()  # "Got it" was not pressed
+
+
+def test_a_file_dragged_in_beside_the_open_menu_closes_it(page: Page, server) -> None:
+    page.set_viewport_size(_TABLET)
+    page.goto(f"{server.base_url}/en/")
+    toggle = page.locator("#nav-toggle")
+    menu = page.locator("#nav-mobile-menu")
+    toggle.click()
+    expect(menu).to_be_visible()
+    # The drop zone of the converter lies under the backdrop: dropped there, the
+    # file would be opened by the browser itself.
+    zone = page.locator("#drop-zone")
+    box = zone.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).id", [x, y]) == "nav-backdrop"
+    page.locator("#nav-backdrop").dispatch_event("dragenter")
+    expect(menu).to_be_hidden()
+    expect(page.locator("#nav-backdrop")).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    assert zone.evaluate(_REACHED_AT_ITS_MIDDLE)  # a drop now lands in the zone
 
 
 def test_nothing_covers_the_open_menu(page: Page, server) -> None:

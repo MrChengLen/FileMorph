@@ -8,13 +8,31 @@ document.addEventListener('DOMContentLoaded', function () {
     // Pages with minimal chrome (/cancel) render neither the toggle nor the menu;
     // the language choice below is set up all the same.
     if (!toggle || !menu) return null;
+    // The backdrop (base.html) is optional: during a deploy, a page rendered
+    // without it can get this script, and its menu still works.
+    const backdrop = document.getElementById('nav-backdrop');
     const bar = toggle.closest('nav');
     function setOpen(open) {
       menu.classList.toggle('hidden', !open);
+      backdrop?.classList.toggle('hidden', !open);
       toggle.setAttribute('aria-expanded', String(open));
     }
     toggle.addEventListener('click', function () {
       setOpen(menu.classList.contains('hidden'));
+    });
+    // A tap beside the open menu lands on the backdrop and only closes the menu.
+    // click, not pointerdown: closed on pointerdown, the backdrop would be gone
+    // before the tap's click, which would then land on the page the closing menu
+    // had just moved up. iOS sends that click, unlike one for a tap on plain text
+    // (the language choice below), as the backdrop listens for it itself.
+    backdrop?.addEventListener('click', function () {
+      setOpen(false);
+    });
+    // A file dragged in beside the open menu would be dropped on the backdrop, and
+    // the browser would open it itself: the drag closes the menu, so the drop
+    // reaches the page.
+    backdrop?.addEventListener('dragenter', function () {
+      setOpen(false);
     });
     // The bar is sticky, so an open menu would stay over the section a link such as
     // /#self-hosted scrolls to: following any link in it closes it.
