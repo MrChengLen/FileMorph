@@ -147,10 +147,13 @@ reaches the server — while the same probes on a `default` page do. Navigation,
 pop-up windows, workers started from outside the engine, WebRTC and requests for
 images and scripts from the same origin are outside what the profile blocks
 (`app/core/csp.py`). They also upload files with names beyond ASCII and check
-the name a page gives the download. Each test runs in Chromium and in WebKit
-(Safari's engine). They need browsers, so `pytest tests/` leaves them out; the
-`Browser tests` workflow (`.github/workflows/browser.yml`) runs them on every pull
-request, in the Playwright image of the release `requirements-browser.txt` pins.
+the name a page gives the download, and they check the navigation bar: it stays
+on screen while the page scrolls, its menu and language choice open and close
+by tap and by keyboard, and nothing lies over the open menu. Each test runs in
+Chromium and in WebKit (Safari's engine). They need browsers, so `pytest tests/`
+leaves them out; the `Browser tests` workflow (`.github/workflows/browser.yml`)
+runs them on every pull request, in the Playwright image of the release
+`requirements-browser.txt` pins.
 
 To run them on your machine, install Playwright from its lockfile and let it fetch
 its browsers once:

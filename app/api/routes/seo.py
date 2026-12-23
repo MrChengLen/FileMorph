@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""SEO + well-known foundation endpoints: ``/robots.txt``, ``/sitemap.xml``,
+"""SEO + well-known foundation endpoints: ``/robots.txt``, the sitemaps
+(the index ``/sitemap.xml`` and the ``/sitemap-*.xml`` it lists),
 ``/.well-known/security.txt`` and the root icons (``/favicon.ico``,
 ``/apple-touch-icon.png``).
 
@@ -15,6 +16,7 @@ and canonical URL are derived from ``app_base_url``.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from enum import StrEnum
 
 from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse, Response
@@ -45,8 +47,30 @@ _AI_CRAWLERS: tuple[str, ...] = (
 )
 
 
-def _sitemap_routes() -> list[tuple[str, str]]:
-    """The catalogue's pages that carry a sitemap priority, in display order.
+_SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+
+class Sitemap(StrEnum):
+    """The sitemaps the index at /sitemap.xml lists, served at /sitemap-<name>.xml:
+    a search console reports each group on its own."""
+
+    PAGES = "pages"
+    TOOLS = "tools"
+    CONVERSIONS = "conversions"
+
+
+def _sitemap_of(page: catalog.Page) -> Sitemap:
+    """The sitemap that lists ``page``: tools, conversions, or pages for the rest."""
+    if page.kind == "tool":
+        return Sitemap.TOOLS
+    if page.kind == "convert":
+        return Sitemap.CONVERSIONS
+    return Sitemap.PAGES
+
+
+def _sitemap_routes(sitemap: Sitemap) -> list[tuple[str, str]]:
+    """The catalogue's pages that carry a sitemap priority and belong in
+    ``sitemap``, in display order.
 
     Resolved per request: a gated page (``/pricing`` and ``/enterprise``
     behind ``pricing_page_enabled``, ``/redact`` behind
@@ -56,7 +80,11 @@ def _sitemap_routes() -> list[tuple[str, str]]:
     hreflang alternates, so Google treats them as language variants of the
     same page rather than duplicates.
     """
-    return [(page.path, page.priority) for page in catalog.pages() if page.priority]
+    return [
+        (page.path, page.priority)
+        for page in catalog.pages()
+        if page.priority and _sitemap_of(page) == sitemap
+    ]
 
 
 def _alternate_links(base: str, abs_base: str) -> str:
@@ -179,25 +207,57 @@ async def llms_txt() -> str:
     return "\n".join(lines)
 
 
+def _xml(body: str) -> Response:
+    return Response(
+        content='<?xml version="1.0" encoding="UTF-8"?>\n' + body, media_type="application/xml"
+    )
+
+
 @router.get("/sitemap.xml", include_in_schema=False)
 async def sitemap_xml() -> Response:
+    """The sitemap index robots.txt names: it lists the three sitemaps below,
+    which together hold every page the catalogue gives a priority."""
+    base = settings.app_base_url.rstrip("/")
+    entries = [
+        f"  <sitemap>\n    <loc>{base}/sitemap-{sitemap.value}.xml</loc>\n  </sitemap>"
+        for sitemap in Sitemap
+    ]
+    return _xml(
+        f'<sitemapindex xmlns="{_SITEMAP_NS}">\n' + "\n".join(entries) + "\n</sitemapindex>\n"
+    )
+
+
+def _urlset(sitemap: Sitemap) -> Response:
     base = settings.app_base_url.rstrip("/")
     entries: list[str] = []
-    for path, prio in _sitemap_routes():
+    for path, prio in _sitemap_routes(sitemap):
         # x-default URL (unprefixed canonical)
         entries.append(_url_entry(f"{base}{localized_url(path, None)}", path, prio, base))
         # Each supported locale (de, en) gets its own entry with the same
         # alternates list — Google treats them as siblings, not duplicates.
         for loc in SUPPORTED_LOCALES:
             entries.append(_url_entry(f"{base}{localized_url(path, loc)}", path, prio, base))
-    body = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
+    return _xml(
+        f'<urlset xmlns="{_SITEMAP_NS}"\n'
         '        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
         + "\n".join(entries)
         + "\n</urlset>\n"
     )
-    return Response(content=body, media_type="application/xml")
+
+
+@router.get("/sitemap-pages.xml", include_in_schema=False)
+async def sitemap_pages() -> Response:
+    return _urlset(Sitemap.PAGES)
+
+
+@router.get("/sitemap-tools.xml", include_in_schema=False)
+async def sitemap_tools() -> Response:
+    return _urlset(Sitemap.TOOLS)
+
+
+@router.get("/sitemap-conversions.xml", include_in_schema=False)
+async def sitemap_conversions() -> Response:
+    return _urlset(Sitemap.CONVERSIONS)
 
 
 # ── /.well-known/security.txt (RFC 9116) ─────────────────────────────────────

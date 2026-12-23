@@ -431,6 +431,9 @@ msgstr "Wähle ein Passwort, das du vorher noch nicht verwendet hast"
 msgid "Choose audience"
 msgstr "Zielgruppe wählen"
 
+msgid "Choose language"
+msgstr "Sprache wählen"
+
 msgid "Choose the file to insert."
 msgstr "Wähle die Datei, die eingefügt werden soll."
 
@@ -1476,9 +1479,6 @@ msgstr ""
 "Kleinunternehmer gemäß §19 UStG — keine Umsatzsteuer ausgewiesen. "
 "Zahlungsabwicklung über Stripe."
 
-msgid "Language"
-msgstr "Sprache"
-
 msgid "Last used"
 msgstr "Zuletzt verwendet"
 
@@ -2520,12 +2520,6 @@ msgstr "Unterstützte Formate"
 
 msgid "Supported:"
 msgstr "Unterstützt:"
-
-msgid "Switch to English"
-msgstr "Zu Englisch wechseln"
-
-msgid "Switch to German"
-msgstr "Zu Deutsch wechseln"
 
 msgid "Tamper-evident SHA-256 audit log"
 msgstr "Manipulationserkennbares SHA-256-Audit-Log"

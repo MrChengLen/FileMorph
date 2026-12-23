@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.device_check_content import DEVICE_CHECK_CONTENT
 from app.core.engine import ENGINE_DIR, engine_modules, engine_url
 from app.main import _CSP_HEADERS
+from tests.support.sitemap import sitemap_bodies
 
 # One handler serves "", /de and /en (main.py mounts the pages router three
 # times); test_csp_profiles pins the CSP of the prefixed paths.
@@ -123,5 +124,9 @@ def test_every_string_the_script_shows_is_there():
 
 
 def test_the_page_is_listed_nowhere(client, engine_on):
-    for path in ("/sitemap.xml", "/llms.txt", "/tools", "/"):
-        assert "device-check" not in client.get(path).text, path
+    bodies = {
+        **sitemap_bodies(client),
+        **{p: client.get(p).text for p in ("/llms.txt", "/tools", "/")},
+    }
+    for path, body in bodies.items():
+        assert "device-check" not in body, path

@@ -499,7 +499,7 @@ _PAGE_VIEW_IGNORED_PREFIXES: tuple[str, ...] = (
     "/docs",
     "/openapi",
     "/robots.txt",
-    "/sitemap.xml",
+    "/sitemap",  # the index /sitemap.xml and the /sitemap-*.xml it lists
     "/favicon",
     "/apple-touch-icon",
 )
@@ -653,7 +653,7 @@ app.mount(
 
 # ── API Routers ───────────────────────────────────────────────────────────────
 
-app.include_router(seo.router)  # /robots.txt and /sitemap.xml at root
+app.include_router(seo.router)  # /robots.txt, the sitemaps, /llms.txt, icons at the root
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(formats.router, prefix="/api/v1")
 app.include_router(convert.router, prefix="/api/v1")

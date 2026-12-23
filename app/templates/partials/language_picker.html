@@ -1,0 +1,43 @@
+{# The language choice in the navigation bar, at every width: a button with the
+   round flag of the page's language (and a chevron from 640 px) opens a small
+   panel with one link per language, each named in its own language, so a
+   reader finds theirs whatever the page is in. It is a disclosure (the button
+   says whether the panel is open), not a menu: Tab walks the links. nav.js
+   opens and closes it; Escape, a tap outside it or the focus moving on closes
+   it. The flags are inline SVG: Windows draws no flag emoji. Lives in
+   partials/ (not _components/) so babel picks up the _() string. #}
+{%- set language_names = {'de': 'Deutsch', 'en': 'English'} %}
+{%- macro flag(code) -%}
+<span class="flex h-5 w-5 shrink-0 overflow-hidden rounded-pill ring-1 ring-hairline-strong">
+  {%- if code == 'de' %}
+  <svg class="h-full w-full" viewBox="0 0 5 3" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="5" height="3" fill="#FFCE00"/><rect width="5" height="2" fill="#DD0000"/><rect width="5" height="1" fill="#000000"/></svg>
+  {%- else %}
+  <svg class="h-full w-full" viewBox="0 0 60 30" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="60" height="30" fill="#012169"/><path d="M0 0L60 30M60 0L0 30" stroke="#FFFFFF" stroke-width="6"/><path d="M0 0L60 30M60 0L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0V30M0 15H60" stroke="#FFFFFF" stroke-width="10"/><path d="M30 0V30M0 15H60" stroke="#C8102E" stroke-width="6"/></svg>
+  {%- endif %}
+</span>
+{%- endmacro %}
+<div id="lang-picker" class="relative flex">
+  <button type="button" id="lang-toggle" aria-expanded="false" aria-controls="lang-menu"
+    aria-label="{{ _('Choose language') }} ({{ language_names[locale] }})"
+    class="group inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-control border border-hairline-strong px-2 text-ink-soft transition-colors hover:border-brand hover:text-ink-strong aria-expanded:border-brand aria-expanded:text-ink-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+    {{ flag(locale) }}
+    <svg class="hidden h-4 w-4 transition-transform sm:block group-aria-expanded:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6"/>
+    </svg>
+  </button>
+  <div id="lang-menu" class="hidden absolute right-0 top-full z-50 mt-2 w-44 rounded-card border border-hairline-strong bg-surface-raised p-1 shadow-card">
+    {%- for code, name in language_names.items() %}
+    <a href="{{ localized_url(base_path, code) }}" hreflang="{{ code }}" lang="{{ code }}"
+       {% if code == locale %}aria-current="true"{% endif %}
+       class="flex min-h-11 items-center gap-2.5 rounded-control px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand {% if code == locale %}bg-surface-sunken font-semibold text-ink-strong{% else %}text-ink-soft hover:bg-surface-sunken hover:text-ink-strong{% endif %}">
+      {{ flag(code) }}
+      <span>{{ name }}</span>
+      {%- if code == locale %}
+      <svg class="ml-auto h-4 w-4 text-brand-light" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+      </svg>
+      {%- endif %}
+    </a>
+    {%- endfor %}
+  </div>
+</div>

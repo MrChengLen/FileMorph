@@ -213,7 +213,8 @@ def localized_url(base: str, locale: str | None) -> str:
     canonical spelling. For locales that have an alias in ``_PATH_ALIASES``
     the locale-specific spelling is used (e.g. ``/impressum`` → ``/en/imprint``).
 
-    The language switcher in ``base.html`` passes the current request's
+    The language choice in the navigation bar
+    (``partials/language_picker.html``) passes the current request's
     ``base_path`` here, which may already be in alias form (``/imprint``
     when the user is on ``/en/imprint``). We normalise to the canonical
     key first via ``_PATH_ALIASES_REVERSE`` so a 'switch to DE' link from
