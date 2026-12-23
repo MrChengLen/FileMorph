@@ -30,8 +30,9 @@ Seven account-scoped routes (API keys, billing, the email-language setting, a
 new verification email) use ``key_func=account_or_ip`` instead, so colleagues
 behind one office IP don't share a budget — a couple of tests below pin that
 two different signed-in users on the same ``TestClient`` (same IP) do NOT
-share one. The new verification email also has a daily cap; its test moves
-the limiter's clock instead of waiting a day.
+share one. Deleting the account counts per IP and per account on top (section
+10). The new verification email also has a daily cap; its test moves the
+limiter's clock instead of waiting a day, as section 10 does for its hour.
 """
 
 from __future__ import annotations
@@ -49,18 +50,27 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
+from httpx import Response
 from limits import RateLimitItem
 from limits.storage import MemoryStorage
 from limits.storage import memory as limits_memory
 from sqlalchemy import select
 
+from app.api.routes import auth as auth_module
 from app.api.routes import billing as billing_module
 from app.api.routes.keys import MAX_ACTIVE_KEYS
 from app.core import audit as audit_module
 from app.core import email as email_mod
+from app.core import tokens as tokens_module
 from app.core.auth import hash_password
 from app.core.config import settings
-from app.core.rate_limit import account_or_ip, client_site_key, limiter, not_ipv6_client
+from app.core.rate_limit import (
+    account_or_ip,
+    client_ip_key,
+    client_site_key,
+    limiter,
+    not_ipv6_client,
+)
 from app.core.tokens import (
     create_access_token,
     create_refresh_token,
@@ -790,14 +800,20 @@ def _limit_text(item: RateLimitItem) -> str:
     return f"{item.amount} / {item.multiples} {unit}s"
 
 
+# How the docs table writes a limit that comes on top of the ones in the
+# route's "Counted per" cell and counts by something else.
+_ON_TOP = {client_site_key: "per /48", account_or_ip: "per account"}
+
+
 def _app_rate_limit_map() -> dict[tuple[str, str], tuple[str, str]]:
     """Mirror of `_parse_rate_limit_table`, built from the live app: the
     (limit, counted-per) pair each /api/ route (HEAD ignored) is expected to
     carry in the docs. A route with several limits ("3/minute;5/day") lists
-    them all, in order: "3 / minute, 5 / day"; a limit per IPv6 /48 comes
-    last, as "20 / minute per /48". "Counted per" is derived from the actual
-    key_func on the route's other limits, so a route quietly switched
-    between IP/account keying without a matching docs edit fails here."""
+    them all, in order: "3 / minute, 5 / day"; a limit that counts by
+    something else comes last and says so: "20 / minute per /48", "5 / hour
+    per account". "Counted per" is derived from the actual key_func of the
+    limit checked first, so a route quietly switched between IP/account
+    keying without a matching docs edit fails here."""
     mapping: dict[tuple[str, str], tuple[str, str]] = {}
     for route_context in _iter_api_route_contexts():
         path = route_context.path
@@ -807,20 +823,24 @@ def _app_rate_limit_map() -> dict[tuple[str, str], tuple[str, str]]:
             value = ("not limited", _NOT_LIMITED_COUNTED_PER)
         elif name in limiter._route_limits:
             route_limits = limiter._route_limits[name]
-            own = [rl for rl in route_limits if rl.key_func is not client_site_key]
-            per_site = [rl for rl in route_limits if rl.key_func is client_site_key]
+            counted_by = route_limits[0].key_func
+            own = [rl for rl in route_limits if rl.key_func is counted_by]
+            on_top = [rl for rl in route_limits if rl.key_func is not counted_by]
             # Checked last, so a client past its own limit adds nothing to
-            # its /48's count; and only for an IPv6 client.
-            assert route_limits == own + per_site, (
-                f"{path}: the limit per /48 goes above the route's own decorator"
+            # the count of its /48 or of the account.
+            assert counted_by is not client_site_key and route_limits == own + on_top, (
+                f"{path}: a limit on top goes above the route's own decorator"
             )
-            assert all(rl.exempt_when is not_ipv6_client for rl in per_site), path
-            key_funcs = {route_limit.key_func for route_limit in own}
-            assert len(key_funcs) == 1, f"{path}: one 'Counted per' cell, limits with two keys"
-            counted_per = "account" if key_funcs == {account_or_ip} else "IP"
+            assert all(rl.key_func in _ON_TOP for rl in on_top), (
+                f"{path}: the limit per IP goes below the one per account"
+            )
+            assert all(
+                rl.exempt_when is not_ipv6_client for rl in on_top if rl.key_func is client_site_key
+            ), f"{path}: a limit per /48 is for IPv6 clients only"
+            counted_per = {account_or_ip: "account", client_ip_key: "IP"}[counted_by]
             limits_cell = ", ".join(
                 [_limit_text(rl.limit) for rl in own]
-                + [f"{_limit_text(rl.limit)} per /48" for rl in per_site]
+                + [f"{_limit_text(rl.limit)} {_ON_TOP[rl.key_func]}" for rl in on_top]
             )
             value = (limits_cell, counted_per)
         else:
@@ -992,3 +1012,146 @@ def test_a_request_its_64_refuses_does_not_count_for_its_48(rate_limiter_enabled
     for host in _SITE_64S[1:4]:
         assert _posts_from(host, login, body, 5) == [200] * 5, host
     assert _posts_from(_SITE_64S[4], login, body, 1) == [429]
+
+
+# ══ 10. Deleting the account: one a minute per IP, five an hour per account ══
+
+_DELETIONS_PER_HOUR = 5
+_OWN_PASSWORD = "rl-test-password-1"  # what _insert_user sets
+# RFC 5737 documentation addresses: each has a budget per IP of its own.
+_CLIENT_IPS = [f"203.0.113.{i}" for i in range(1, 9)]
+
+
+@pytest.fixture
+def no_mail(monkeypatch):
+    """The mail after a deletion goes nowhere."""
+    monkeypatch.setattr(email_mod, "send_email", AsyncMock())
+
+
+def _delete_account_from(
+    host: str, user: User, password: str = _OWN_PASSWORD, confirm_email: str | None = None
+) -> Response:
+    """One ``DELETE /api/v1/auth/account`` from ``host``, signed in as ``user``."""
+    # No `with`: the app is already started by the `client` fixture.
+    c = _client_at(host)
+    try:
+        return c.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={
+                "password": password,
+                "confirm_email": confirm_email or user.email,
+                "confirm_word": "DELETE",
+            },
+            headers=_bearer_headers(user),
+        )
+    finally:
+        c.close()
+
+
+def _account_exists(user: User) -> bool:
+    async def _q():
+        async with TestSession() as s:
+            return await s.get(User, user.id) is not None
+
+    return asyncio.run(_q())
+
+
+def _use_up_deletion_budget(user: User) -> None:
+    """Five refused confirmations, each from an IP with a budget of its own."""
+    ips = _CLIENT_IPS[:_DELETIONS_PER_HOUR]
+    codes = [_delete_account_from(ip, user, "not-the-password-1").status_code for ip in ips]
+    assert codes == [400] * _DELETIONS_PER_HOUR, codes
+
+
+def test_deletion_requests_count_per_account_wherever_they_come_from(
+    client, rate_limiter_enabled, monkeypatch
+):
+    """Five an hour: a sixth request is refused from yet another IP, with the
+    right password and a token of its own too."""
+    user = asyncio.run(_insert_user(email=f"rl-delete-{uuid4().hex}@example.com"))
+    _use_up_deletion_budget(user)
+
+    monkeypatch.setattr(tokens_module, "ACCESS_TOKEN_EXPIRE_MINUTES", 10)  # another token
+    res = _delete_account_from(_CLIENT_IPS[5], user)
+    assert res.status_code == 429, res.text
+    assert "5 per 1 hour" in res.json()["error"], "refused by the limit per IP"
+    assert _account_exists(user)
+
+
+def test_the_deletion_budget_is_back_after_an_hour(
+    client, rate_limiter_enabled, limiter_clock, no_mail
+):
+    """An hour from the first request, not from the last one."""
+    user = asyncio.run(_insert_user(email=f"rl-delete-hour-{uuid4().hex}@example.com"))
+    _use_up_deletion_budget(user)
+
+    limiter_clock.advance(59 * 60)
+    assert _delete_account_from(_CLIENT_IPS[5], user).status_code == 429
+    limiter_clock.advance(60)
+    assert _delete_account_from(_CLIENT_IPS[6], user).status_code == 204
+    assert not _account_exists(user)
+
+
+def test_another_users_requests_do_not_count_for_the_account(client, rate_limiter_enabled, no_mail):
+    """A stranger who enters the owner's address and password is refused and
+    uses up their own budget, and a request without a sign-in uses up none:
+    the owner can still delete the account."""
+    owner = asyncio.run(_insert_user(email=f"rl-delete-own-{uuid4().hex}@example.com"))
+    stranger = asyncio.run(_insert_user(email=f"rl-delete-other-{uuid4().hex}@example.com"))
+
+    for ip in _CLIENT_IPS[:_DELETIONS_PER_HOUR]:
+        res = _delete_account_from(ip, stranger, confirm_email=owner.email)
+        assert res.status_code == 400, res.text
+    assert _delete_account_from(_CLIENT_IPS[5], stranger).status_code == 429
+    body = {"password": _OWN_PASSWORD, "confirm_email": owner.email, "confirm_word": "DELETE"}
+    for _ in range(_DELETIONS_PER_HOUR + 1):
+        assert client.request("DELETE", "/api/v1/auth/account", json=body).status_code == 401
+
+    assert _account_exists(owner) and _account_exists(stranger)
+    assert _delete_account_from(_CLIENT_IPS[6], owner).status_code == 204
+
+
+def test_failed_sign_ins_do_not_count_as_deletion_requests(client, rate_limiter_enabled, no_mail):
+    """Anyone who knows the address can fail to sign in with it. That holds
+    up new sign-ins for a while, but uses up none of the five here."""
+    user = asyncio.run(_insert_user(email=f"rl-delete-login-{uuid4().hex}@example.com"))
+    wrong = {"email": user.email, "password": "not-the-password-1"}
+    codes = [
+        code for ip in _CLIENT_IPS[:3] for code in _posts_from(ip, "/api/v1/auth/login", wrong, 4)
+    ]
+    assert codes == [401] * 10 + [429] * 2, codes
+
+    assert _delete_account_from(_CLIENT_IPS[0], user).status_code == 204
+
+
+def test_a_deletion_request_its_ip_refuses_does_not_count_for_the_account(
+    client, rate_limiter_enabled
+):
+    """slowapi checks the limit per IP first and stops at a refusal: pressing
+    the button again within the minute costs nothing of the hour's five."""
+    user = asyncio.run(_insert_user(email=f"rl-delete-ip-{uuid4().hex}@example.com"))
+    ip, *others = _CLIENT_IPS
+    again = [_delete_account_from(ip, user, "not-the-password-1") for _ in range(7)]
+    assert [res.status_code for res in again] == [400] + [429] * 6
+    assert all("1 per 1 minute" in res.json()["error"] for res in again[1:])
+
+    for other in others[: _DELETIONS_PER_HOUR - 1]:
+        assert _delete_account_from(other, user, "not-the-password-1").status_code == 400
+    res = _delete_account_from(others[_DELETIONS_PER_HOUR - 1], user)
+    assert res.status_code == 429 and "5 per 1 hour" in res.json()["error"], res.text
+
+
+def test_a_token_that_expires_before_the_limit_counts_is_refused(
+    client, rate_limiter_enabled, monkeypatch
+):
+    """The limit per account reads the token after the session check. One that
+    has expired in between gets the same ``401`` as one that came too late,
+    and nothing is deleted."""
+    user = asyncio.run(_insert_user(email=f"rl-delete-ended-{uuid4().hex}@example.com"))
+    still_valid = (str(user.id), password_hash_version(user.password_hash))
+    monkeypatch.setattr(auth_module, "decode_session_token", lambda *_, **__: still_valid)
+    monkeypatch.setattr(tokens_module, "ACCESS_TOKEN_EXPIRE_MINUTES", -1)
+
+    assert _delete_account_from(_CLIENT_IPS[0], user).status_code == 401
+    assert _account_exists(user)

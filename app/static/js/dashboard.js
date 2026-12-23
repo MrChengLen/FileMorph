@@ -274,9 +274,10 @@ async function confirmDeleteAccount() {
   // data-err-400 / -409 / -429 / -500 via getAttribute, as for the billing
   // errors above: dataset.err400 is undefined (a dash before a digit stays
   // in the dataset key), so a failed deletion used to show no message at
-  // all. 429: the limit also counts an attempt refused for its password or
-  // address, so a corrected retry within the minute lands here. Without an
-  // answer the page cannot know the account is unchanged: then data-err.
+  // all. 429: the limits (one a minute per IP, five an hour per account)
+  // also count an attempt refused for its password or address, so a
+  // corrected retry within the minute lands here. Without an answer the
+  // page cannot know the account is unchanged: then data-err.
   const code = res && (res.status === 422 ? 400 : res.status);
   status.textContent = (code && status.getAttribute('data-err-' + code)) ||
     (res ? status.getAttribute('data-err-500') : status.dataset.err);

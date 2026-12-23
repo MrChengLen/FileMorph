@@ -6,7 +6,8 @@ ISO/IEC 27001:2022 A.8.5 ("Secure authentication") and A.5.16
 failed authentication events to leave a tamper-evident trail.
 NEU-B.1 shipped the chain itself; this slice wires four routes —
 ``/auth/register``, ``/auth/login``, ``/auth/forgot-password``,
-``/auth/reset-password`` — into that chain.
+``/auth/reset-password`` — into that chain. A refused confirmation on
+``DELETE /auth/account`` is a failed authentication too.
 
 These tests drive the routes through ``TestClient`` and inspect
 the resulting ``audit_events`` rows, on the shared Cloud test database
@@ -32,7 +33,11 @@ Properties verified
    sets ``actor_user_id``; the no-match path leaves it null.
 6. ``/auth/reset-password`` (happy path) writes
    ``auth.password_reset.completed`` with the user's id.
-7. The chain remains intact after the auth events — verifiable via
+7. A refused confirmation of an account deletion writes
+   ``auth.account_deletion.failure`` naming the account and nothing that was
+   entered. A ``409`` (the only admin) or a ``422`` (a wrong word) records
+   nothing.
+8. The chain remains intact after the auth events — verifiable via
    ``audit.verify_chain``.
 """
 
@@ -40,13 +45,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
+import pytest
+from httpx import Response
 from sqlalchemy import select
 
 from app.core import audit as audit_module
+from app.core import email as email_mod
 from app.core.audit import verify_chain
 from app.core.auth import hash_password
-from app.db.models import AuditEvent, TierEnum, User
+from app.core.tokens import create_access_token, password_hash_version
+from app.db.models import AuditEvent, RoleEnum, TierEnum, User
 
 from tests.support.db import TestSession, cloud_db
 
@@ -80,7 +90,11 @@ def _all_events() -> list[AuditEvent]:
 
 
 async def _insert_user(
-    *, email: str, password: str = "initial-password", is_active: bool = True
+    *,
+    email: str,
+    password: str = "initial-password",
+    is_active: bool = True,
+    role: RoleEnum = RoleEnum.user,
 ) -> User:
     async with TestSession() as s:
         user = User(
@@ -88,6 +102,7 @@ async def _insert_user(
             password_hash=hash_password(password),
             tier=TierEnum.free,
             is_active=is_active,
+            role=role,
         )
         s.add(user)
         await s.commit()
@@ -218,9 +233,6 @@ def test_wrong_password_and_unknown_email_answer_identically(client):
 
 
 def test_forgot_password_match_writes_event_with_user_id(client, monkeypatch):
-    from app.core import email as email_mod
-    from unittest.mock import AsyncMock
-
     monkeypatch.setattr(email_mod, "send_email", AsyncMock())
 
     user = asyncio.run(_insert_user(email="real@example.com"))
@@ -235,9 +247,6 @@ def test_forgot_password_match_writes_event_with_user_id(client, monkeypatch):
 
 
 def test_forgot_password_no_match_writes_event_without_user_id(client, monkeypatch):
-    from app.core import email as email_mod
-    from unittest.mock import AsyncMock
-
     mock = AsyncMock()
     monkeypatch.setattr(email_mod, "send_email", mock)
 
@@ -257,9 +266,6 @@ def test_forgot_password_no_match_writes_event_without_user_id(client, monkeypat
 def test_reset_password_completion_writes_event(client, monkeypatch):
     """End-to-end: forgot → reset → login. Audit chain has the
     completed event with the user's id."""
-    from app.core import email as email_mod
-    from unittest.mock import AsyncMock
-
     mock = AsyncMock()
     monkeypatch.setattr(email_mod, "send_email", mock)
 
@@ -280,7 +286,72 @@ def test_reset_password_completion_writes_event(client, monkeypatch):
     assert str(rows[0].actor_user_id) == str(user.id)
 
 
-# ── 7. Chain integrity after auth events ────────────────────────────────────
+# ── 7. DELETE /account: a refused confirmation ──────────────────────────────
+
+
+def _delete_account(client, user: User, **entered: str) -> Response:
+    """Ask to delete ``user``'s account, signed in as them; ``entered``
+    replaces what belongs in a field."""
+    token = create_access_token(
+        str(user.id), phv=password_hash_version(user.password_hash), role=user.role.value
+    )
+    right = {
+        "password": "initial-password",
+        "confirm_email": user.email,
+        "confirm_word": "DELETE",
+    }
+    return client.request(
+        "DELETE",
+        "/api/v1/auth/account",
+        json=right | entered,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+@pytest.mark.parametrize(
+    "entered",
+    [{"password": "wrong-password"}, {"confirm_email": "other@example.com"}],
+    ids=["password", "address"],
+)
+def test_refused_deletion_names_the_account_and_nothing_entered(client, entered):
+    """Each refused confirmation is on record, linked to the account like a
+    failed sign-in; the entry says neither what was entered nor which field
+    was wrong."""
+    user = asyncio.run(_insert_user(email="leaving@example.com"))
+
+    for _ in range(2):
+        assert _delete_account(client, user, **entered).status_code == 400
+
+    rows = _all_events()
+    assert [row.event_type for row in rows] == ["auth.account_deletion.failure"] * 2
+    for row in rows:
+        assert str(row.actor_user_id) == str(user.id)
+        assert json.loads(row.payload_json) == {}
+
+
+def test_a_deletion_refused_for_another_reason_records_nothing(client):
+    """The only admin (``409``) and a wrong word (``422``) are not refused for
+    the password or the address: no failed confirmation."""
+    admin = asyncio.run(_insert_user(email="admin@example.com", role=RoleEnum.admin))
+    assert _delete_account(client, admin, password="wrong-password").status_code == 409
+    user = asyncio.run(_insert_user(email="leaving@example.com"))
+    assert _delete_account(client, user, confirm_word="delete").status_code == 422
+
+    assert _all_events() == []
+
+
+def test_a_confirmed_deletion_records_no_failure(client, monkeypatch):
+    monkeypatch.setattr(email_mod, "send_email", AsyncMock())
+    user = asyncio.run(_insert_user(email="leaving@example.com"))
+    assert _delete_account(client, user).status_code == 204
+
+    assert [row.event_type for row in _all_events()] == [
+        "auth.account_deletion.requested",
+        "auth.account_deletion.completed",
+    ]
+
+
+# ── 8. Chain integrity after auth events ────────────────────────────────────
 
 
 def test_chain_remains_intact_after_auth_events(client):

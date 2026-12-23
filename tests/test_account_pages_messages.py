@@ -30,7 +30,8 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.core.i18n import _js_i18n_strings
 
-JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
+ROOT = Path(__file__).resolve().parent.parent
+JS = ROOT / "app" / "static" / "js"
 
 # The account scripts these checks cover.
 _SCRIPTS = [
@@ -193,6 +194,39 @@ def test_a_refused_deletion_explains_itself(client, accounts_on):
     status = _main(client, "/en/dashboard").find(id="delete-status")
     assert status.get("data-err-429") and status.get("data-err")
     assert "status.dataset.err" in _function(_js("dashboard.js"), "confirmDeleteAccount")
+
+
+@pytest.mark.parametrize(
+    ("path", "waits"),
+    [("/en/dashboard", ("a minute", "an hour")), ("/de/dashboard", ("Minute", "Stunde"))],
+)
+def test_too_many_deletion_attempts_name_both_waits(client, accounts_on, path, waits):
+    """One a minute per IP, five an hour per account: the page has one text
+    for both, so "in a minute" alone would be wrong for the second."""
+    refusal = _main(client, path).find(id="delete-status")["data-err-429"]
+    assert all(wait in refusal for wait in waits), refusal
+
+
+def test_the_deletion_doc_quotes_the_dialog(client, accounts_on):
+    """The design document lists what the dialog shows for each answer, in
+    the page's own words; a text without a row there fails too."""
+    status = _main(client, "/en/dashboard").find(id="delete-status")
+    doc = (ROOT / "docs" / "gdpr-account-deletion-design.md").read_text(encoding="utf-8")
+    rows = dict(re.findall(r"^   \| (.+?) \| (.+) \|$", doc, re.M))
+    answers = {
+        "`400`, `422`": "data-err-400",
+        "`409`": "data-err-409",
+        "`429`": "data-err-429",
+        "`500`, any other status": "data-err-500",
+        "No answer": "data-err",
+    }
+    for answer, attr in answers.items():
+        assert f'"{status[attr]}"' in rows[answer], answer
+    assert "login page" in rows["`401`"]
+    assert {attr for attr in status.attrs if attr.startswith("data-err")} == set(answers.values())
+    script = _function(_js("dashboard.js"), "confirmDeleteAccount")
+    assert "res.status === 422 ? 400 : res.status" in script
+    assert "res ? status.getAttribute('data-err-500') : status.dataset.err" in script
 
 
 @pytest.mark.parametrize("script", _SCRIPTS)

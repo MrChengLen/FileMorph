@@ -96,7 +96,7 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `POST /api/v1/auth/reset-password` | reset-token in body | Set a new password. Every access and refresh token issued before the reset stops working, so all existing sign-ins end. |
 | `POST /api/v1/auth/verify-email` | verify-token | Mark the user's email as verified. |
 | `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day, or once the address has had its account emails for the day (see Rate Limiting). |
-| `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
+| `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. `400` when the password or the email does not match, without saying which; the audit log records it as `auth.account_deletion.failure` with the account's id and nothing that was entered. The only active admin gets `409`, whether or not the password and the email match. `429` past 1 request a minute per IP or 5 an hour per account (see [Rate Limiting](#rate-limiting)). Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
 An email address is one account whatever the case of its letters A–Z:
 `Anna@example.com` and `anna@example.com` cannot be two accounts,
@@ -864,9 +864,10 @@ over the many /64s in it; any other client counts per IP only. The
 account endpoints for API keys, billing, the email language and a new
 verification email count per signed-in account instead, so colleagues
 behind one office IP don't share a budget, and a new IP address is no new
-budget. Every API endpoint is listed, including the four that are
-deliberately not limited; there is no catch-all limit, so the HTML pages
-and `/static` are not rate-limited.
+budget. Deleting an account counts per IP and also per account ("per
+account" below), wherever the requests come from. Every API endpoint is
+listed, including the four that are deliberately not limited; there is no
+catch-all limit, so the HTML pages and `/static` are not rate-limited.
 
 The client IP is the address uvicorn sees. Behind a reverse proxy that is
 the visitor's address only when `FORWARDED_ALLOW_IPS` trusts the proxy —
@@ -890,7 +891,7 @@ item 3).
 | `POST /api/v1/auth/reset-password` | 5 / minute | IP |
 | `POST /api/v1/auth/forgot-password` | 3 / minute, 12 / minute per /48 | IP |
 | `POST /api/v1/auth/verify-email` | 10 / minute | IP |
-| `DELETE /api/v1/auth/account` | 1 / minute | IP |
+| `DELETE /api/v1/auth/account` | 1 / minute, 5 / hour per account | IP |
 | `POST /api/v1/auth/resend-verification` | 3 / minute, 5 / day | account |
 | `PUT /api/v1/auth/account/language` | 10 / minute | account |
 | `POST /api/v1/keys` | 10 / minute | account |
@@ -906,15 +907,17 @@ item 3).
 | `POST /api/v1/billing/webhook` | not limited — Stripe signs every delivery and retries failed ones | — |
 | `GET /api/v1/metrics` | not limited — Prometheus scrape target; restrict it at your proxy (see [`security-overview.md`](./security-overview.md)) | — |
 
-A row with two limits enforces both. A day is the 24 hours from the
-first request it counts, not a calendar day. A request the minute limit
-refuses does not count toward the day; one that ends in `503` (the
+A row with two limits enforces both. An hour or a day runs from the first
+request it counts, not by the clock or the calendar. A request the minute
+limit refuses does not count toward the day; one that ends in `503` (the
 verification email did not go out) does. Likewise, a request refused by
-the limit per IP does not count toward the limit per /48, so one /64
-alone can't use up the budget of its /48. These limits, like the
-per-address budgets and the failed-key budget below, count in the
-server's memory, so a restart starts them afresh; the monthly quota
-further down is kept in the database.
+the limit per IP does not count toward the limit per /48 or per account,
+so one /64 alone can't use up the budget of its /48. A deletion request
+counts for the account it is signed in to, also when it is refused for
+the password or the email (`400`); failed sign-ins do not count there.
+These limits, like the per-address budgets and the failed-key budget
+below, count in the server's memory, so a restart starts them afresh; the
+monthly quota further down is kept in the database.
 
 When exceeded, the response is `429 Too Many Requests`. For higher
 limits, self-host your own instance and adjust the decorators in

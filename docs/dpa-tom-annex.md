@@ -209,7 +209,8 @@ physical assets of its own.
   loop.
 - Rate limiting: explicit slowapi limits per API endpoint, from 1 to
   120 requests per minute (the contact form: 5 per hour; a new
-  verification email: also 5 per day), counted per client IP — per
+  verification email: also 5 per day; deleting an account: also 5 per
+  hour per account), counted per client IP — per
   signed-in account on the account endpoints (API keys, billing, email
   language, a new verification email); every limit, and the four
   endpoints exempt on purpose, are listed in

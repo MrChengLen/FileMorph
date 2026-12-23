@@ -403,17 +403,19 @@ def test_account_lifecycle_stores_no_ip(ip_client, mail, monkeypatch):
         "/api/v1/auth/login", json={"email": creds["email"], "password": new_password}
     )
     assert res.status_code == 200, res.text
-    res = ip_client.request(
-        "DELETE",
-        "/api/v1/auth/account",
-        headers={"Authorization": f"Bearer {res.json()['access_token']}"},
-        json={
-            "password": new_password,
-            "confirm_email": creds["email"],
-            "confirm_word": "DELETE",
-        },
-    )
-    assert res.status_code == 204, res.text
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
+    for password, answer in [("wrong-password", 400), (new_password, 204)]:
+        res = ip_client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            headers=headers,
+            json={
+                "password": password,
+                "confirm_email": creds["email"],
+                "confirm_word": "DELETE",
+            },
+        )
+        assert res.status_code == answer, res.text
 
     _assert_no_address_stored(
         {
@@ -426,6 +428,7 @@ def test_account_lifecycle_stores_no_ip(ip_client, mail, monkeypatch):
             "auth.password_reset.requested",
             "auth.password_reset.completed",
             "auth.login.success",
+            "auth.account_deletion.failure",
             "auth.account_deletion.requested",
             "auth.account_deletion.completed",
         }
