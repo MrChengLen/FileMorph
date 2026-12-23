@@ -75,6 +75,16 @@ _STEPS: dict[str, tuple[str, str, int, float, int]] = {
     "pdf-split": ("app.converters.pdf_pages", "split_step", 3 * _GIB, 90, _GIB),
     # PDF → PDF on /convert: the extraction above, of every page.
     "pdf-to-pdf": ("app.converters._isolated", "_convert", 3 * _GIB, 90, _GIB),
+    # PDF → PDF/A: one child checks that the PDF opens, Ghostscript re-renders
+    # it (up to 60 s, started by the app: a child may not start processes),
+    # one child writes the PDF/A markers. 10 + 60 + 20 s stay under the 100 s.
+    # A PDF the size of the largest upload (500 MB, 10,000 pages), whole or
+    # cut off like an interrupted download, took up to 1.5 s to check and 9 s
+    # to mark, with at most 1 GiB of address space.
+    # 1 GiB per file: twice the largest output cap (500 MB), past which no
+    # result is delivered anyway.
+    "pdfa-check": ("app.converters.pdfa", "check_step", 3 * _GIB, 10, _GIB),
+    "pdfa-markup": ("app.converters.pdfa", "markup_step", 3 * _GIB, 20, _GIB),
 }
 
 

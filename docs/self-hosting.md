@@ -1191,7 +1191,15 @@ sudo apt-get install -y ghostscript
 Without `gs`, `pdf → pdfa` still succeeds — it just produces
 markup-only output that veraPDF will reject if the source has
 unembedded fonts. The structured log records `mode=rerender` vs
-`mode=markup` for each conversion so you can spot the gap.
+`mode=markup` for each conversion so you can spot the gap. When
+Ghostscript fails — with an error, at its 60-second time limit or, on
+Linux, at one of its limits on memory (2 GiB of address space), CPU time
+and file size (1 GiB per file written) — the conversion takes the
+markup-only path, and the log line before it says how Ghostscript ended
+(its exit status, the signal that stopped it or the time limit), not which
+file it was. At the memory limit an allocation fails, which Ghostscript
+handles like any other error: it stops with an exit status, or it gets past
+it, as on a page it fails to draw, and the PDF/A may then lack that content.
 
 ### JWT secret (Cloud Edition)
 

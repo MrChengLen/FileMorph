@@ -239,6 +239,13 @@ _TOO_LARGE_TO_CONVERT = (
     "smaller files and convert them one by one."
 )
 
+# What the routes suggest (``output_cap_tip``, read via getattr) for a
+# document past the output cap, instead of their general tip about image and
+# audio formats: a document has no more compact format to convert to. Kept
+# here rather than in ``document``, so a converter that runs in a child
+# process gets it without importing the app's settings and database layer.
+DOCUMENT_OUTPUT_CAP_TIP = "Split the document into smaller files and convert them one by one"
+
 
 class BaseConverter(ABC):
     """Abstract base class for all file converters."""

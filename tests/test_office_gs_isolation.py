@@ -6,8 +6,9 @@ On the ``filemorph:office`` image, a complex DOCX is rendered by a LibreOffice
 defense-in-depth: application secrets are dropped from it, and a Ghostscript
 stub is prepended to its ``PATH`` so it cannot start the real ``gs``.
 FileMorph's own PDF/A path resolves Ghostscript in the app process and must
-keep working, with the app's secrets dropped from that gs as well; the
-pure-Python (mammoth) path is unaffected.
+keep working, with the app's secrets dropped from that gs as well and, on
+Linux, its memory, CPU time and file size capped; the pure-Python (mammoth)
+path is unaffected.
 
 These tests fake ``shutil.which`` and the calls that start ``soffice``/``gs``
 (``_run_soffice``, ``subprocess.run``) so the wiring is asserted on any
@@ -19,12 +20,18 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 from app.converters import _ghostscript, document
+from app.converters._limited_exec import PARENT_PID_ENV
+from app.core.config import settings
 
 
 def test_gs_binary_names_are_a_single_source_of_truth():
@@ -208,6 +215,87 @@ def test_the_pdfa_rerender_keeps_ghostscript_scratch_files_in_its_temp_dir(monke
     assert {seen["env"][name] for name in ("TMPDIR", "TEMP", "TMP")} == {str(prefix_dir)}
     assert seen["scratch_existed"]
     assert not prefix_dir.exists()
+
+
+def _fake_gs_run(
+    seen: dict[str, object], returncode: int = 0
+) -> Callable[..., subprocess.CompletedProcess[bytes]]:
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        seen.update(kwargs, argv=argv)
+        return subprocess.CompletedProcess(argv, returncode, stdout=None, stderr=b"")
+
+    return fake_run
+
+
+def test_on_linux_the_pdfa_rerender_starts_ghostscript_with_its_limits(monkeypatch, tmp_path):
+    """On Linux gs starts through ``_limited_exec.py``: its address space and
+    each file it writes capped, 5 s more CPU time than its time limit, and it
+    ends with the app process."""
+    monkeypatch.setattr(_ghostscript.sys, "platform", "linux")
+    monkeypatch.setattr(_ghostscript, "_GS_BINARY", "/usr/bin/gs")
+    seen: dict = {}
+    monkeypatch.setattr(_ghostscript.subprocess, "run", _fake_gs_run(seen))
+    _ghostscript.rerender_to_pdfa(tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc")
+
+    assert seen["argv"][:8] == [
+        *(sys.executable, "-I", "-S", str(_ghostscript._LIMITED_EXEC)),
+        # memory, the 60 s time limit's CPU time and 5 s more, file size
+        *(str(_ghostscript._MEMORY_LIMIT_BYTES), "65", str(_ghostscript._FILE_LIMIT_BYTES)),
+        "/usr/bin/gs",
+    ]
+    assert seen["timeout"] == 60
+    assert seen["env"][PARENT_PID_ENV] == str(os.getpid())
+
+
+@pytest.mark.parametrize(
+    ("debug", "stderr"), [(False, subprocess.DEVNULL), (True, subprocess.PIPE)]
+)
+def test_ghostscript_reads_no_stdin_and_its_output_stays_out_of_memory(
+    monkeypatch, tmp_path, debug, stderr
+):
+    """gs's notes (a line per page and per font) and its error messages grow
+    with the PDF: none of it enters the app's memory. Only a debugging
+    instance (APP_DEBUG) reads the error messages, to put them into the error
+    (``tests/test_log_privacy.py``)."""
+    monkeypatch.setattr(settings, "app_debug", debug)
+    monkeypatch.setattr(_ghostscript, "_GS_BINARY", "/usr/bin/gs")
+    seen: dict = {}
+    monkeypatch.setattr(_ghostscript.subprocess, "run", _fake_gs_run(seen))
+    _ghostscript.rerender_to_pdfa(tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc")
+    assert (seen["stdin"], seen["stdout"], seen["stderr"]) == (
+        subprocess.DEVNULL,
+        subprocess.DEVNULL,
+        stderr,
+    )
+
+
+def test_elsewhere_the_pdfa_rerender_starts_ghostscript_directly(monkeypatch, tmp_path):
+    monkeypatch.setattr(_ghostscript.sys, "platform", "win32")
+    monkeypatch.setattr(_ghostscript, "_GS_BINARY", "gswin64c")
+    seen: dict = {}
+    monkeypatch.setattr(_ghostscript.subprocess, "run", _fake_gs_run(seen))
+    _ghostscript.rerender_to_pdfa(tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc")
+    assert seen["argv"][0] == "gswin64c"
+
+
+@pytest.mark.parametrize(
+    ("returncode", "ending"),
+    [
+        (1, "exit 1"),
+        (-signal.SIGTERM, "stopped by SIGTERM"),
+        (-200, "stopped by signal 200"),  # no signal of that number
+    ],
+)
+def test_the_rerender_error_says_how_ghostscript_ended(monkeypatch, tmp_path, returncode, ending):
+    """The reason PDF/A falls back to its markup-only path, as its log shows
+    it: gs's exit status or the signal that stopped it (on Linux SIGXFSZ at
+    its file size limit, SIGKILL at its CPU time limit)."""
+    monkeypatch.setattr(settings, "app_debug", False)
+    monkeypatch.setattr(_ghostscript, "_GS_BINARY", "/usr/bin/gs")
+    monkeypatch.setattr(_ghostscript.subprocess, "run", _fake_gs_run({}, returncode))
+    with pytest.raises(_ghostscript.GhostscriptError) as excinfo:
+        _ghostscript.rerender_to_pdfa(tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc")
+    assert str(excinfo.value) == f"ghostscript {ending}"
 
 
 def test_building_child_env_does_not_mutate_the_process_and_stub_is_discoverable(tmp_path):
