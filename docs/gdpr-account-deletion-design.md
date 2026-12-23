@@ -36,7 +36,11 @@ list, search and counts, and its change and deactivate calls answer
 called out in §§ 5.B + 12 stays tracked as a separate follow-up.
 **Audience:** Self-hosters, contributors, and the FileMorph cloud
 operator.
-**Last updated:** 2026-12-07 (status row: the cockpit guard shipped;
+**Last updated:** 2026-12-22 (§ 3: `confirm_email` is matched as
+sign-in matches it; the body schema, the status codes and the
+paragraph under them follow the code, a wrong `confirm_word` being
+a `422`; § 11 follows). Before that
+2026-12-07 (status row: the cockpit guard shipped;
 §§ 4 + 5.B: the paid path anonymises `ai_usage` too, and the field
 table lists every nulled column; § 9: a deleted account counts as no
 admin and opens no reset or confirmation link). Before that
@@ -117,7 +121,7 @@ policy describe a button that exists, not just an email address.
 | Path | `DELETE /api/v1/auth/account` |
 | Auth | `Depends(get_current_user)` (JWT bearer only) |
 | Rate limit | `1/minute` per IP, via `slowapi` |
-| Body schema (Pydantic) | `password: str`, `confirm_email: EmailStr`, `confirm_word: Literal["DELETE"]` |
+| Body schema (Pydantic) | `password: str` (at most 128 characters), `confirm_email: EmailStr`, `confirm_word: str` (a validator requires `DELETE`) |
 | Success response | `204 No Content` |
 
 The endpoint accepts a JSON body with three fields. All three must
@@ -125,8 +129,10 @@ match before deletion proceeds:
 
 - `password` — the user's current password. Verified with the
   same bcrypt path as `POST /auth/login`.
-- `confirm_email` — must equal the JWT subject's stored email
-  address.
+- `confirm_email` — must be the JWT subject's stored email
+  address, matched as sign-in matches it: after the `EmailStr`
+  normalization, upper and lower case of A–Z count as one, and
+  only those.
 - `confirm_word` — must equal the literal string `DELETE`.
 
 Each field defends a different mistake mode. `password` defends
@@ -146,16 +152,19 @@ the dashboard.
 | Code | Trigger |
 |---|---|
 | `204 No Content` | Deletion succeeded; no body returned. The internal path is hard-delete (free) or tax-retained (paid) — see § 4 + § 5.B. |
-| `400 Bad Request` | `password`, `confirm_email`, or `confirm_word` did not match. |
+| `400 Bad Request` | `password` or `confirm_email` did not match. |
 | `401 Unauthorized` | No valid `Authorization: Bearer …` header, or the JWT has expired. |
 | `409 Conflict` | The caller is the last active admin in the system (see § 9). |
+| `422 Unprocessable Entity` | The body failed schema validation, e.g. a `confirm_word` other than `DELETE` or a `confirm_email` that is no email address; the handler does not run. |
+| `429 Too Many Requests` | More than one request a minute from one IP address (an IPv6 client per /64 network) past the token and schema checks: a request refused with `400` counts, one refused with `401` or `422` does not. |
 | `500 Internal Server Error` | Stripe API failed before the database delete; nothing was deleted. See § 5. |
 | `503 Service Unavailable` | Database not configured (consistent with `_db_required` in `app/api/routes/auth.py`). |
 
-The `400` cases all return the same generic error string
-("Confirmation did not match.") — the endpoint does not say which
-of the three fields was wrong. This avoids leaking whether the
-password was correct on a session whose JWT may have been stolen.
+Both `400` cases return the same generic error string
+("Confirmation did not match.") — the message does not say
+whether the password or the address was wrong. A wrong
+`confirm_word` fails the schema first (`422`, naming the field),
+before the password is checked.
 
 ### Code anchor (after implementation)
 
@@ -727,7 +736,7 @@ date. This document does not pre-set a date.
 ## 11. Test plan
 
 The implementing sprint adds `tests/test_account_deletion.py`
-covering the following twelve cases. They are written here in
+covering the following cases. They are written here in
 acceptance-test form so the implementation can adopt them
 directly.
 
@@ -742,9 +751,12 @@ directly.
 
 2. **Wrong password** → `400`.
 
-3. **Wrong `confirm_email`** → `400`.
+3. **Wrong `confirm_email`** → `400`. The address matches as
+   sign-in matches it: in another case of A–Z it confirms (`204`),
+   with `Ä` for `ä` it does not (`400`).
 
-4. **Wrong `confirm_word`** → `400`.
+4. **Wrong `confirm_word`** → `422` (schema validation; the handler
+   never runs).
 
 5. **Missing `Authorization` header** → `401`.
 

@@ -13,6 +13,8 @@ Free path (slice c.1):
    the User row is checked here on the free path).
 2. Confirmation gate uniformity — wrong password / wrong confirm_email
    both return the same 400; wrong confirm_word is a Pydantic 422.
+   confirm_email matches as sign-in matches it: in any case of A–Z, and
+   only that.
 3. Auth gate — no Authorization header → 401.
 4. Last-admin guard — sole active admin → 409; a deleted account kept for
    the tax records is no other admin, even with the admin role.
@@ -284,6 +286,31 @@ def test_delete_account_wrong_confirm_email_returns_400(client):
     assert res.status_code == 400
     assert res.json()["detail"] == "Confirmation did not match."
     assert asyncio.run(_user_exists("alice@example.com")) is True
+
+
+def test_delete_account_takes_confirm_email_in_any_case_of_a_to_z(client, mock_send_email):
+    """The address is confirmed as sign-in matches it: whatever the case of
+    its letters A–Z."""
+    asyncio.run(_insert_user(email="Alice@example.com"))
+    token = _login(client, "alice@example.com")
+
+    assert _delete(client, "ALICE@example.com", token).status_code == 204
+    assert asyncio.run(_user_exists("Alice@example.com")) is False
+
+
+def test_delete_account_refuses_confirm_email_of_another_account(client):
+    """Only A–Z fold, as at sign-in: ``Ärger@…`` and ``ärger@…`` are two
+    accounts, so typing the one while signed in to the other is the mistake
+    the field is there to catch. Python's ``lower()`` would have let it pass."""
+    asyncio.run(_insert_user(email="\u00e4rger@example.com"))
+    asyncio.run(_insert_user(email="\u00c4rger@example.com"))
+    token = _login(client, "\u00e4rger@example.com")
+
+    res = _delete(client, "\u00c4rger@example.com", token)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Confirmation did not match."
+    assert asyncio.run(_user_exists("\u00e4rger@example.com")) is True
+    assert asyncio.run(_user_exists("\u00c4rger@example.com")) is True
 
 
 def test_delete_account_wrong_confirm_word_returns_422(client):

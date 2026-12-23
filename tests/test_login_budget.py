@@ -29,6 +29,7 @@ from app.core.tokens import create_password_reset_token, password_hash_version
 from app.db.models import TierEnum, User
 from app.main import app
 from tests.support.db import TestSession, cloud_db
+from tests.support.email_case import FOLDED_ADDRESSES
 
 PER_WINDOW = 10  # mirrors _LOGIN_BUDGET in app/core/login_budget.py
 _MINUTE = 60
@@ -239,6 +240,16 @@ def test_the_budget_is_off_while_the_limiter_is(client):
 # ── The key ──────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize(("address", "folded"), FOLDED_ADDRESSES)
+def test_the_key_folds_the_address_itself(address, folded):
+    """The key folds A–Z itself, as the lookup does, and no other letter:
+    an address passed unfolded counts toward the one budget of its
+    account, and ``Ärger`` keeps a count apart from ``ärger``."""
+    assert login_attempt_key(address) == login_attempt_key(folded)
+    if folded != folded.lower():
+        assert login_attempt_key(folded) != login_attempt_key(folded.lower())
+
+
 @pytest.mark.parametrize(
     "other",
     [
@@ -248,7 +259,7 @@ def test_the_budget_is_off_while_the_limiter_is(client):
     ],
 )
 def test_every_other_address_has_a_count_of_its_own(other):
-    """Only A–Z are folded, by ``fold_email`` before the key is made (above).
-    Unlike for the email budget, a ``+tag``, a dot or another domain is
-    another account to the sign-in, with a count of its own."""
+    """Only A–Z are folded, by the key itself (above). Unlike for the email
+    budget, a ``+tag``, a dot or another domain is another account to the
+    sign-in, with a count of its own."""
     assert login_attempt_key(other) != login_attempt_key("anna.berg@example.com")
