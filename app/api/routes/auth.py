@@ -1093,14 +1093,15 @@ async def delete_account(
 
     Re-confirmation: three fields must match (``password``,
     ``confirm_email``, ``confirm_word == 'DELETE'``). A ``password`` /
-    ``confirm_email`` mismatch returns the same generic 400 so a
-    stolen-JWT attacker cannot probe which one was wrong; a bad
-    ``confirm_word`` is a Pydantic 422 before the body runs.
+    ``confirm_email`` mismatch returns the same generic 400, whose
+    message does not say which one was wrong; a bad ``confirm_word``
+    is a Pydantic 422 before the body runs.
     """
     db = _db_required(db)
 
-    # 1. Re-confirmation gate — uniform 400 on any mismatch.
-    if body.confirm_email.lower() != user.email.lower():
+    # 1. Re-confirmation gate — uniform 400 on any mismatch. The address
+    #    matches as sign-in matches it: in any case of A–Z, and only that.
+    if fold_email(body.confirm_email) != fold_email(user.email):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_DELETE_GENERIC_400)
     if not await asyncio.to_thread(verify_password, body.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_DELETE_GENERIC_400)

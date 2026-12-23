@@ -99,10 +99,11 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
 An email address is one account whatever the case of its letters A–Z:
-`Anna@example.com` and `anna@example.com` cannot be two accounts, and
-signing in and a password reset find the account in either. Other letters
-count as typed (`Ä` is not `ä`). Emails go to the address as it was
-registered.
+`Anna@example.com` and `anna@example.com` cannot be two accounts,
+signing in and a password reset find the account in either, and
+deleting the account takes either as its confirmation. Other letters
+before the @ count as typed, after Unicode normalization (`Ä` is not
+`ä`). Emails go to the address as it was registered.
 
 **API keys (`/api/v1/keys`)**
 
