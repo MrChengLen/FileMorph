@@ -50,7 +50,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import BinaryIO
 
 from app.converters._limited_exec import PARENT_PID_ENV
 from app.core.config import settings
@@ -89,13 +91,29 @@ _GS_BINARY: str | None = _resolve_binary()
 # so the time limit ends a run first). A PDF the size of the largest upload
 # (500 MB, 10,000 pages) took at most 56 s and 461 MiB and wrote at most its
 # own size. When gs stops at a limit, pdfa.py falls back to the markup-only
-# path as on any other failure; at the memory limit gs may instead get past
-# the failed allocation (see ``_ending``).
+# path as on any other failure. At the memory limit gs may instead go on
+# without what it failed to draw (see ``_CONTENT_MISSING``).
 _GIB = 1024 * 1024 * 1024
 _TIME_LIMIT_SECONDS = 60
 _MEMORY_LIMIT_BYTES = 2 * _GIB
 _FILE_LIMIT_BYTES = _GIB
 _LIMITED_EXEC = Path(__file__).with_name("_limited_exec.py")
+
+# gs goes on after most errors in a PDF and still exits 0. With one of these
+# messages on its stdout, though, its result can lack content: every page, a
+# page it couldn't find, the rest of a page, or an image. An image is damaged or
+# takes more memory to decode than the limit above (a JPEG 2000 image of
+# 14,000 x 14,000 pixels in colour does); gs says the same for both, and also
+# when only a few lines of the image are damaged. ``-q`` would hide that
+# message. Pages can also be missing without a message, so pdfa.py counts them.
+# gs 10.0 to 10.08 word all four alike; 9.55 words only the first one like this.
+_CONTENT_MISSING = (
+    b"No pages will be processed",
+    b"Couldn't get page info",
+    b"Page drawing error occurred",
+    b"recoverable image error",
+)
+_STDOUT_CHUNK_BYTES = 64 * 1024
 
 
 class GhostscriptError(RuntimeError):
@@ -137,7 +155,7 @@ def rerender_to_pdfa(
     *,
     icc_bytes: bytes,
     timeout: int = _TIME_LIMIT_SECONDS,
-) -> Path:
+) -> str | None:
     """Run ghostscript with the PDF/A-2 device, embedding fonts.
 
     Writes the sRGB ICC profile and a generated PDFA_def.ps to a
@@ -147,6 +165,9 @@ def rerender_to_pdfa(
     in a single pass. gs gets the app's environment without its secrets
     and no stdin, and keeps its own temporary files in that directory too,
     so none are left in the system temp dir when it is stopped halfway.
+
+    Returns None, or gs's message if ``output_path`` can lack content of the
+    PDF (``_CONTENT_MISSING``).
 
     Raises :class:`GhostscriptError` on any failure mode (binary not
     on PATH, non-zero exit, timeout, a stop at a limit above). The
@@ -203,23 +224,33 @@ def rerender_to_pdfa(
         env = {k: v for k, v in os.environ.items() if not _is_secret_env_name(k)}
         env.update(TMPDIR=tmpdir, TEMP=tmpdir, TMP=tmpdir)
         env[PARENT_PID_ENV] = str(os.getpid())  # the process gs ends with
-        # Its notes (a line per page and per font it loads) and its error
-        # messages grow with the PDF and can quote it, so neither enters the
-        # app's memory; only a debugging instance (APP_DEBUG) reads the error
-        # messages, to put them into the error.
+        # Its notes on stdout (a line per page and per font it loads) and its
+        # error messages grow with the PDF and can quote it, so the app keeps
+        # neither: it looks through the notes for ``_CONTENT_MISSING``, and
+        # only a debugging instance (APP_DEBUG) reads the error messages, to
+        # put them into the error.
         debug = settings.app_debug
-        try:
-            result = subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE if debug else subprocess.DEVNULL,
-                timeout=timeout,
-                check=False,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise GhostscriptError(f"ghostscript timed out after {timeout}s") from exc
+        read_end, write_end = os.pipe()
+        with (
+            open(read_end, "rb") as notes,
+            ThreadPoolExecutor(max_workers=1) as reader,
+            # Last, so that it is closed first: the reader stops when gs and
+            # this process have both closed their end.
+            open(write_end, "wb") as gs_stdout,
+        ):
+            missing = reader.submit(_missing_content, notes)
+            try:
+                result = subprocess.run(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=gs_stdout,
+                    stderr=subprocess.PIPE if debug else subprocess.DEVNULL,
+                    timeout=timeout,
+                    check=False,
+                    env=env,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise GhostscriptError(f"ghostscript timed out after {timeout}s") from exc
 
         if result.returncode != 0:
             detail = ""
@@ -228,7 +259,22 @@ def rerender_to_pdfa(
                 detail = f": {tail or '<no stderr>'}"
             raise GhostscriptError(f"ghostscript {_ending(result.returncode)}{detail}")
 
-    return output_path
+    return missing.result()
+
+
+def _missing_content(notes: BinaryIO) -> str | None:
+    """The first of ``_CONTENT_MISSING`` found in what gs prints, or None.
+
+    Reads ``notes`` to their end, so that gs never waits on a full pipe, and
+    keeps one chunk of them at a time."""
+    overlap = max(map(len, _CONTENT_MISSING)) - 1  # a message can span two chunks
+    found = None
+    window = b""
+    while chunk := notes.read(_STDOUT_CHUNK_BYTES):
+        window = window[-overlap:] + chunk
+        if found is None:
+            found = next((message for message in _CONTENT_MISSING if message in window), None)
+    return found.decode() if found else None
 
 
 def _ending(returncode: int) -> str:
@@ -236,8 +282,8 @@ def _ending(returncode: int) -> str:
     SIGXFSZ at the file size limit, SIGKILL at the CPU time limit or from the
     kernel when the host ran short of memory. The memory limit has no ending
     of its own: gs handles a failed allocation like any other error, so it
-    ends with an exit status, or gets past it (on a page, "Page drawing error
-    occurred") and finishes without that content."""
+    ends with an exit status, or goes on and exits 0 without what it failed to
+    draw (``_CONTENT_MISSING``)."""
     if returncode >= 0:
         return f"exit {returncode}"
     try:

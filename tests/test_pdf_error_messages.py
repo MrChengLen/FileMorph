@@ -235,7 +235,6 @@ def test_pdfa_still_lets_ghostscript_repair_a_pdf_pikepdf_cannot_open(tmp_path, 
 
     def _repair(_src, dst, **_kwargs):
         dst.write_bytes(_pdf(1))
-        return dst
 
     monkeypatch.setattr(gs, "is_available", lambda: True)
     monkeypatch.setattr(gs, "rerender_to_pdfa", _repair)

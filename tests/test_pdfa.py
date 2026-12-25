@@ -42,6 +42,7 @@ import os
 import signal
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -65,7 +66,12 @@ pytestmark = pytest.mark.skipif(
 
 from app.converters import _ghostscript, _isolated  # noqa: E402
 from app.converters.base import InvalidInputError  # noqa: E402
-from app.converters.pdfa import _MAX_SWEEP_OBJECTS, PdfToPdfaConverter, markup_step  # noqa: E402
+from app.converters.pdfa import (  # noqa: E402
+    _MAX_SWEEP_OBJECTS,
+    PdfToPdfaConverter,
+    _keeps_content,
+    markup_step,
+)
 from app.core.quotas import _MB, QUOTAS  # noqa: E402
 
 
@@ -133,14 +139,19 @@ def test_output_intent_is_gts_pdfa1_with_icc(converted):
         assert len(bytes(icc.read_bytes())) > 100
 
 
-def test_forbidden_surfaces_are_stripped(tmp_path, simple_pdf):
-    """Inject a /JavaScript and /OpenAction into a source PDF and
-    confirm the converter strips them on output. Guards against a
-    silent regression where a future refactor drops the strip pass."""
+@pytest.mark.parametrize("ghostscript", [True, False], ids=["ghostscript", "no-ghostscript"])
+@pytest.mark.parametrize("key", ["/OpenAction", "/A"])
+def test_forbidden_surfaces_are_stripped(tmp_path, simple_pdf, monkeypatch, key, ghostscript):
+    """Inject a script that runs on opening and a /JavaScript name tree into
+    a source PDF and confirm that nothing of them is left in the output,
+    wherever Ghostscript, if it is installed, puts the script. Guards against
+    a silent regression where a future refactor drops the strip pass."""
     pikepdf = pytest.importorskip("pikepdf")
+    if not ghostscript:
+        monkeypatch.setattr(_ghostscript, "is_available", lambda: False)
     spiked = tmp_path / "spiked.pdf"
     with pikepdf.open(str(simple_pdf)) as pdf:
-        pdf.Root["/OpenAction"] = pikepdf.Dictionary(
+        pdf.Root[key] = pikepdf.Dictionary(
             S=pikepdf.Name("/JavaScript"),
             JS=pikepdf.String("app.alert('xss');"),
         )
@@ -152,6 +163,7 @@ def test_forbidden_surfaces_are_stripped(tmp_path, simple_pdf):
     out = tmp_path / "cleaned.pdf"
     PdfToPdfaConverter().convert(spiked, out)
 
+    assert b"app.alert" not in out.read_bytes()  # its dictionaries are plain text
     with pikepdf.open(str(out)) as pdf:
         assert "/OpenAction" not in pdf.Root
         names = pdf.Root.get("/Names")
@@ -179,8 +191,6 @@ def _annot(pdf, subtype, **entries):
 def _convert_without_ghostscript(pdf, tmp_path, monkeypatch) -> Path:
     """Save ``pdf`` and convert it on the markup-only path, which also runs
     when Ghostscript fails; return the output's path."""
-    from app.converters import _ghostscript
-
     monkeypatch.setattr(_ghostscript, "is_available", lambda: False)
     src, out = tmp_path / "in.pdf", tmp_path / "out.pdf"
     pdf.save(str(src))
@@ -198,6 +208,7 @@ def test_active_content_is_removed_without_ghostscript(tmp_path, monkeypatch):
     pdf = pikepdf.new()
     pdf.add_blank_page(page_size=(200, 200))
     page = pdf.pages[0].obj
+    page["/A"] = _js("page")
     page["/AA"] = Dictionary(O=_js("page open"))
     page["/PresSteps"] = Dictionary(Type=Name("/NavNode"), NA=_js("next step"))
     filespec = pdf.make_indirect(
@@ -211,7 +222,7 @@ def test_active_content_is_removed_without_ghostscript(tmp_path, monkeypatch):
     uri["/Next"] = Array([_js("then"), Dictionary(S=Name("/URI"), URI=String("https://a.example"))])
     page["/Annots"] = Array(
         [
-            _annot(pdf, "/Link", A=_js("link")),
+            _annot(pdf, "/Link", A=_js("link"), AF=Array([filespec])),
             _annot(pdf, "/Link", A=uri),
             _annot(pdf, "/Link", A=Dictionary(S=Name("/Named"), N=Name("/Print"))),
             _annot(pdf, "/Link", A=Dictionary(S=Name("/Named"), N=Name("/NextPage"))),
@@ -263,7 +274,7 @@ def test_active_content_is_removed_without_ghostscript(tmp_path, monkeypatch):
 
     with pikepdf.open(str(out)) as pdf:
         root, page = pdf.Root, pdf.pages[0].obj
-        for key in ("/AA", "/PresSteps", "/AF"):
+        for key in ("/A", "/AA", "/PresSteps", "/AF"):
             assert key not in page
         annots = list(page["/Annots"])
         assert [str(a["/Subtype"]) for a in annots] == [
@@ -291,6 +302,195 @@ def test_active_content_is_removed_without_ghostscript(tmp_path, monkeypatch):
             assert key not in root
         assert list(root["/Names"].keys()) == []
         assert "/A" not in root["/Outlines"]["/First"]
+
+
+def test_active_content_in_a_stream_is_removed_too(tmp_path, monkeypatch):
+    """Viewers read a stream's own dictionary where a PDF has a stream in place
+    of a dictionary. Each object that can hold active content is a stream here."""
+    pikepdf = pytest.importorskip("pikepdf")
+    from pikepdf import Array, Dictionary, Name, String
+
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(200, 200)).obj
+
+    def stream(**entries):
+        return pdf.make_stream(b"", **entries)
+
+    def annot(subtype, **entries):
+        rect = Array([0, 0, 9, 9])
+        return stream(Type=Name.Annot, Subtype=Name(subtype), Rect=rect, **entries)
+
+    def copy_of_a_file():
+        return Dictionary(F=pdf.make_stream(b"secret"))
+
+    attachment = annot("/FileAttachment", FS=stream(F=String("a.txt"), EF=copy_of_a_file()))
+    shown = b"0 0 9 9 re f"  # by the page, whose content it is as well
+    png_row = zlib.compress(b"\2" + shown)
+    parms = Dictionary(Predictor=12, Columns=len(shown))
+    attachment.write(png_row, filter=Name.FlateDecode, decode_parms=parms)
+    page.Contents = attachment
+    other_pdf = stream(F=String("other.pdf"), EF=copy_of_a_file())
+    page.Annots = Array(
+        [
+            attachment,
+            annot("/Popup", Parent=attachment),  # still points at the attachment
+            annot("/Link", A=stream(S=Name.JavaScript, JS=String("link"))),
+            annot("/Link", A=stream(S=Name.GoToR, F=other_pdf, Next=_js("then"))),
+            annot("/Widget", Parent=stream(T=String("group"), AA=Dictionary(K=_js("group")))),
+        ]
+    )
+    pdf.Root.Names = stream(
+        JavaScript=Dictionary(Names=Array([String("js"), _js("named")])),
+        EmbeddedFiles=Dictionary(Names=Array()),
+    )
+    pdf.Root.AcroForm = stream(XFA=String("<xdp/>"), Fields=Array([stream(A=_js("field"))]))
+    pdf.Root.Outlines = stream(First=stream(Title=String("t"), A=_js("bookmark")))
+
+    out = _convert_without_ghostscript(pdf, tmp_path, monkeypatch)
+
+    with pikepdf.open(str(out)) as pdf:
+        annots = list(pdf.pages[0].obj.Annots)
+        assert [str(a.Subtype) for a in annots] == ["/Popup", "/Link", "/Link", "/Widget"]
+        assert annots[2].A.F.F == "other.pdf"
+        assert pdf.pages[0].Contents.read_bytes() == shown
+    written = out.read_bytes()  # its dictionaries are plain text
+    for name in (b"/JavaScript", b"/AA", b"/EF", b"/EmbeddedFiles", b"/XFA"):
+        assert name not in written
+
+
+def test_active_content_inherited_through_parent_is_removed(tmp_path, monkeypatch):
+    """Firefox's viewer looks for /AA and /Annots along a page's /Parent chain
+    too, and for /AA along the catalog's."""
+    pikepdf = pytest.importorskip("pikepdf")
+    from pikepdf import Array, Dictionary
+
+    pdf = pikepdf.new()
+    for _ in range(2):
+        pdf.add_blank_page(page_size=(200, 200))
+    above = pdf.make_indirect(Dictionary())
+    beside_the_tree = pdf.make_indirect(Dictionary(Parent=above))
+    pdf.pages[1].obj.Parent = beside_the_tree
+    for node in (pdf.Root.Pages, beside_the_tree, above):
+        node.AA = Dictionary(O=_js("page open"))
+        node.Annots = Array([_annot(pdf, "/FileAttachment"), _annot(pdf, "/Link", A=_js("link"))])
+    pdf.Root.Parent = Dictionary(AA=Dictionary(WC=_js("close")))
+
+    out = _convert_without_ghostscript(pdf, tmp_path, monkeypatch)
+
+    with pikepdf.open(str(out)) as pdf:
+        tree, beside_the_tree = (page.obj.Parent for page in pdf.pages)
+        for node in (tree, beside_the_tree, beside_the_tree.Parent):
+            assert [str(annot.Subtype) for annot in node.Annots] == ["/Link"]
+    written = out.read_bytes()  # its dictionaries are plain text
+    for name in (b"/JavaScript", b"/AA", b"/FileAttachment"):
+        assert name not in written
+
+
+def test_actions_outside_a_are_checked_too(tmp_path, monkeypatch):
+    """Without an /A, Firefox's viewer takes a dictionary in /Dest for a
+    link's, button's or bookmark's action, and else a bookmark's /AA."""
+    pikepdf = pytest.importorskip("pikepdf")
+    from pikepdf import Array, Dictionary, Name, String
+
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(200, 200)).obj
+    first_page = Array([page, Name.Fit])
+    go_to = Dictionary(S=Name.GoTo, D=first_page, Next=_js("then"))
+    page.Annots = Array(
+        [
+            _annot(pdf, "/Link", Dest=_js("link")),
+            _annot(pdf, "/Link", Dest=go_to),
+            _annot(pdf, "/Link", Dest=first_page),
+            _annot(pdf, "/Widget", FT=Name.Btn, T=String("b"), TU=String("tip"), Dest=_js("push")),
+        ]
+    )
+    pdf.Root.AcroForm = Dictionary(Fields=page.Annots)
+    second = pdf.make_indirect(Dictionary(Title=String("2"), AA=Dictionary(D=_js("down"))))
+    first = pdf.make_indirect(Dictionary(Title=String("1"), Dest=_js("bookmark"), Next=second))
+    pdf.Root.Outlines = pdf.make_indirect(Dictionary(First=first))
+
+    out = _convert_without_ghostscript(pdf, tmp_path, monkeypatch)
+
+    with pikepdf.open(str(out)) as pdf:
+        forbidden, go_to, destination, button = pdf.pages[0].obj.Annots
+        assert "/Dest" not in forbidden and "/Dest" not in button
+        assert go_to.Dest.S == "/GoTo" and go_to.Dest.D[1] == "/Fit"
+        assert destination.Dest[1] == "/Fit"
+    written = out.read_bytes()  # its dictionaries are plain text
+    for name in (b"/JavaScript", b"/AA"):
+        assert name not in written
+
+
+def _disguised(name: str) -> str:
+    """``name`` for pikepdf to write as, for "/AA", ``/##341A``: qpdf doesn't
+    read "/AA" there, but saves ``/#41A``, where a viewer does."""
+    high, low = f"{ord(name[1]):02x}"
+    return f"/\0\0{ord(high):x}{low}{name[2:]}"
+
+
+@pytest.mark.filterwarnings("ignore:This document has 1 form widget")  # the unlisted one
+def test_no_name_hides_active_content(tmp_path, monkeypatch):
+    """Every dictionary that can lead a viewer to active content does so here
+    under a name qpdf doesn't recognise."""
+    pikepdf = pytest.importorskip("pikepdf")
+    from pikepdf import Array, Dictionary, Name, String
+
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(200, 200)).obj
+    other_pdf = Dictionary(F=String("other.pdf"))
+    link = _annot(pdf, "/Link", A=Dictionary(S=Name.GoToR, D=String("x"), F=other_pdf))
+    group = pdf.make_indirect(Dictionary(T=String("group")))
+    page.Annots = Array(
+        [
+            link,
+            _annot(pdf, "/Link", A=Dictionary(S=Name(_disguised("/JavaScript")), JS="x")),
+            _annot(pdf, _disguised("/Widget"), Parent=Dictionary(AA=Dictionary(K=_js("key")))),
+            _annot(pdf, "/FileAttachment\0zz", FS=Dictionary(EF=pdf.make_stream(b"secret"))),
+            _annot(pdf, "/Widget", Parent=group),
+        ]
+    )
+    pdf.Root.Names = Dictionary()
+    pdf.Root.AcroForm = Dictionary(Fields=Array([]))
+    bookmark = pdf.make_indirect(Dictionary(Title=String("t")))
+    pdf.Root.Outlines = Dictionary(First=bookmark)
+    root = pdf.Root
+    for node in (
+        *(pdf.trailer, root, root.Names, root.AcroForm, root.Outlines, bookmark),
+        *(root.Pages, page, link, link.A, link.A.F, group),
+    ):
+        node[_disguised("/AA")] = Dictionary(O=_js("hidden"))
+
+    out = _convert_without_ghostscript(pdf, tmp_path, monkeypatch)
+
+    with pikepdf.open(str(out)) as pdf:
+        annots = pdf.pages[0].obj.Annots
+        assert [str(annot.Subtype) for annot in annots] == ["/Link", "/Link", "/Widget"]
+        assert annots[0].A.F.F == "other.pdf"
+    written = out.read_bytes()  # its dictionaries are plain text
+    for name in (b"/#", b"/JavaScript", b"/FileAttachment", b"/EF"):
+        assert name not in written
+
+
+@pytest.mark.parametrize("place", ["catalog", "beside-the-catalog"])
+def test_no_page_hides_from_the_sweep(tmp_path, monkeypatch, place):
+    """Viewers look for /Linearized in the first object of a file. There it can
+    name a page, with actions of its own, that isn't among the document's."""
+    pikepdf = pytest.importorskip("pikepdf")
+    from pikepdf import Dictionary, Name
+
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(200, 200))
+    if place == "catalog":
+        pdf.Root.Linearized = 1
+    else:  # the first object in the file, when the trailer holds the catalog itself
+        first = pdf.make_indirect(Dictionary(Linearized=1))
+        pdf.trailer.Root = Dictionary(A0=first, Type=Name.Catalog, Pages=pdf.Root.Pages)
+
+    out = _convert_without_ghostscript(pdf, tmp_path, monkeypatch)
+
+    first_object = out.read_bytes().partition(b" obj")[2].partition(b"endobj")[0]
+    assert b"/Catalog" in first_object
+    assert b"/Linearized" not in first_object
 
 
 @pytest.mark.filterwarnings("ignore:This document has 1 form widget")  # the unlisted one
@@ -362,7 +562,8 @@ def test_annotations_shared_by_pages_stay_one_array(tmp_path, monkeypatch):
         assert "/A" not in first[0]
 
 
-def test_a_pdf_with_more_than_the_sweep_checks_is_refused(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("links", "keys"), [(20, 0), (1, 1000)])
+def test_a_pdf_with_more_than_the_sweep_checks_is_refused(tmp_path, monkeypatch, links, keys):
     """The markup step runs in this process here: a patched limit doesn't
     reach the child that runs it in a conversion."""
     pikepdf = pytest.importorskip("pikepdf")
@@ -371,7 +572,8 @@ def test_a_pdf_with_more_than_the_sweep_checks_is_refused(tmp_path, monkeypatch)
     monkeypatch.setattr("app.converters.pdfa._MAX_SWEEP_OBJECTS", 10)
     pdf = pikepdf.new()
     pdf.add_blank_page(page_size=(200, 200))
-    pdf.pages[0].obj["/Annots"] = Array([_annot(pdf, "/Link") for _ in range(20)])
+    more = {f"K{number}": number for number in range(keys)}
+    pdf.pages[0].obj["/Annots"] = Array([_annot(pdf, "/Link", **more) for _ in range(links)])
     src = tmp_path / "in.pdf"
     pdf.save(str(src))
 
@@ -401,6 +603,7 @@ def test_malformed_entries_do_not_fail_the_conversion(tmp_path, monkeypatch):
             _annot(pdf, not_utf8, AA=Dictionary(E=_js("enter"))),
             _annot(pdf, "/Link", A=Dictionary(S=not_utf8)),
             _annot(pdf, "/Link", A=Dictionary(S=Name("/Named"), N=not_utf8)),
+            Dictionary(Type=Name("/Annot"), A=Dictionary(URI=String("x"))),  # no types
         ]
     )
     pdf.Root["/AcroForm"] = Dictionary(Fields=5)
@@ -415,6 +618,7 @@ def test_malformed_entries_do_not_fail_the_conversion(tmp_path, monkeypatch):
         assert "/Next" not in annots[3]["/A"]
         assert "/AA" not in annots[4]
         assert "/A" not in annots[5] and "/A" not in annots[6]
+        assert "/A" not in annots[7]
 
 
 def test_id_array_is_set(converted):
@@ -472,8 +676,9 @@ def test_route_accepts_pdf_to_pdfa(client, auth_headers, simple_pdf):
 
 # ── At the limits ────────────────────────────────────────────────────────────
 #
-# Only two child processes parse the PDF: ``pdfa-check`` before Ghostscript and
-# ``pdfa-markup`` after it. Ghostscript runs in between with limits of its own.
+# The app process never parses the PDF. Two child processes do, ``pdfa-check``
+# before Ghostscript and ``pdfa-markup`` after it, and Ghostscript itself, with
+# limits of its own.
 # Past a child's limits the request gets the answer every isolated conversion
 # gives; when Ghostscript stops at one of its own, the conversion takes the
 # markup-only path, as on any other Ghostscript failure.
@@ -595,19 +800,24 @@ def test_a_pdfa_over_the_output_cap_gets_the_413_of_every_conversion(
     assert detail.startswith("Output too large (") and "> 1 MB cap)." in detail
 
 
-def test_ghostscript_at_a_limit_falls_back_to_the_markup_path(
-    tmp_path, simple_pdf, monkeypatch, caplog
-):
-    """When Ghostscript stops at a limit (here SIGXFSZ, at its file size
-    limit), it ends as on any other failure: the markup-only path makes the
-    PDF/A, and the log names the reason, not the file."""
-    pikepdf = pytest.importorskip("pikepdf")
+def _stop_ghostscript(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let Ghostscript stop at its file size limit."""
 
-    def stopped(*_args, **_kwargs):
+    def stopped(*_args: object, **_kwargs: object) -> None:
         raise _ghostscript.GhostscriptError("ghostscript stopped by SIGXFSZ")
 
     monkeypatch.setattr(_ghostscript, "is_available", lambda: True)
     monkeypatch.setattr(_ghostscript, "rerender_to_pdfa", stopped)
+
+
+def test_ghostscript_at_a_limit_falls_back_to_the_markup_path(
+    tmp_path, simple_pdf, monkeypatch, caplog
+):
+    """When Ghostscript stops at a limit, it ends as on any other failure: the
+    markup-only path makes the PDF/A, and the log names the reason, not the
+    file."""
+    pikepdf = pytest.importorskip("pikepdf")
+    _stop_ghostscript(monkeypatch)
     out = tmp_path / "out.pdf"
     with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
         PdfToPdfaConverter().convert(simple_pdf, out)
@@ -621,9 +831,185 @@ def test_ghostscript_at_a_limit_falls_back_to_the_markup_path(
     assert out.name not in caplog.text
 
 
+# ── What Ghostscript leaves out ──────────────────────────────────────────────
+#
+# Ghostscript goes on after most errors in a PDF and exits 0, with pages or
+# images missing from its result. It is faked here and writes pages wider than
+# the original's; tests/test_pdfa_ghostscript.py runs the real one.
+
+_ORIGINAL_WIDTH, _RERENDERED_WIDTH = 200, 300
+
+
+def _blank_pdf(path: Path, pages: int, width: int) -> Path:
+    import pikepdf
+
+    pdf = pikepdf.new()
+    for _ in range(pages):
+        pdf.add_blank_page(page_size=(width, 200))
+    pdf.save(str(path))
+    return path
+
+
+def _only_a_header(path: Path) -> None:
+    path.write_bytes(b"%PDF-1.4\nno objects here\n")
+
+
+def _fake_rerender(monkeypatch: pytest.MonkeyPatch, pages: int | None, missing: str | None) -> None:
+    """Let Ghostscript write ``pages`` pages, or with None a PDF that can't be
+    read, and report ``missing``."""
+
+    def rerender(_src: Path, dst: Path, **_kwargs: object) -> str | None:
+        if pages is None:
+            _only_a_header(dst)
+        else:
+            _blank_pdf(dst, pages, _RERENDERED_WIDTH)
+        return missing
+
+    monkeypatch.setattr(_ghostscript, "is_available", lambda: True)
+    monkeypatch.setattr(_ghostscript, "rerender_to_pdfa", rerender)
+
+
+@pytest.mark.parametrize(
+    ("rerendered", "pages", "complete", "keeps"),
+    [
+        (3, 3, True, True),
+        (4, 3, True, True),  # a page qpdf gave up on, in a damaged PDF
+        (2, 3, True, False),
+        (1, None, True, True),  # repaired: qpdf can't open the PDF
+        (1, 0, True, True),  # a page qpdf doesn't see
+        (3, 3, False, False),
+        (4, 3, False, True),
+        (2, 0, False, True),
+        (1, 0, False, False),  # may be the blank page Ghostscript writes for none
+        (2, None, False, False),
+    ],
+)
+def test_a_rerender_stands_in_for_the_original_only_with_all_its_pages(
+    rerendered, pages, complete, keeps
+):
+    assert _keeps_content(rerendered, pages, complete) is keeps
+
+
+@pytest.mark.parametrize(
+    ("rerendered", "missing", "used", "reason"),
+    [
+        (2, None, "original", "(pages); using markup-only path"),
+        (None, None, "original", "(pages); using markup-only path"),
+        (
+            *(3, "recoverable image error", "original"),
+            "(recoverable image error); using markup-only path",
+        ),
+        (
+            *(4, "Couldn't get page info", "re-render"),
+            "(Couldn't get page info); using its result, which has more pages",
+        ),
+    ],
+    ids=["fewer-pages", "unreadable", "image", "more-pages"],
+)
+def test_the_original_replaces_a_rerender_that_lacks_content(
+    tmp_path, monkeypatch, caplog, rerendered, missing, used, reason
+):
+    """The PDF/A keeps every page of a three-page PDF, and the log says what
+    Ghostscript left out."""
+    pikepdf = pytest.importorskip("pikepdf")
+    src = _blank_pdf(tmp_path / "in.pdf", 3, _ORIGINAL_WIDTH)
+    out = tmp_path / "out.pdf"
+    _fake_rerender(monkeypatch, rerendered, missing)
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+
+    with pikepdf.open(str(out)) as pdf:
+        widths = [int(page.mediabox[2]) for page in pdf.pages]
+    if used == "original":
+        assert widths == [_ORIGINAL_WIDTH] * 3
+        assert "mode=markup" in caplog.text
+    else:
+        assert widths == [_RERENDERED_WIDTH] * rerendered
+        assert "mode=rerender" in caplog.text
+    assert f"ghostscript left content out {reason}" in caplog.text
+
+
+def _without_pages(path: Path) -> None:
+    _blank_pdf(path, 0, _ORIGINAL_WIDTH)
+
+
+def _page_tree_in_a_loop(path: Path) -> None:
+    """The PDF opens, but its pages can't be counted."""
+    import pikepdf
+
+    pdf = pikepdf.new()
+    pdf.add_blank_page()
+    pdf.Root.Pages.Kids.append(pdf.Root.Pages)
+    pdf.save(str(path))
+
+
+def _wrong_page_count(path: Path) -> None:
+    """qpdf gives up on this page tree with its own error, not a PdfError."""
+    page = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]/Resources<<>>>>"
+    path.write_bytes(
+        b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        b"2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R 5]/Count 1>>endobj\n"
+        b"3 0 obj" + page + b"endobj\n4 0 obj" + page + b"endobj\ntrailer<</Root 1 0 R>>\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rerender", "reason"),
+    [
+        ((1, "No pages will be processed"), "No pages will be processed"),
+        ((None, None), "pages"),
+        ("stopped", None),
+        (None, None),
+    ],
+    ids=["blank-page", "unreadable", "stopped", "no-ghostscript"],
+)
+@pytest.mark.parametrize(
+    ("write", "detail"),
+    [
+        (_without_pages, "The PDF has no pages."),
+        (_page_tree_in_a_loop, "Could not read the PDF. Verify the file is valid."),
+        (_wrong_page_count, "Could not read the PDF. Verify the file is valid."),
+        (_only_a_header, "Could not read the PDF. Verify the file is valid."),
+    ],
+)
+def test_a_pdf_without_a_page_to_keep_gets_a_400(
+    client, auth_headers, tmp_path, monkeypatch, caplog, rerender, reason, write, detail
+):
+    """Ghostscript can turn such a PDF into one blank page, or into a file that
+    can't be read, and exit 0; neither must go out as its PDF/A."""
+    pytest.importorskip("pikepdf")
+    src = tmp_path / "in.pdf"
+    write(src)
+    if rerender == "stopped":
+        _stop_ghostscript(monkeypatch)
+    elif rerender:
+        _fake_rerender(monkeypatch, *rerender)
+    else:
+        monkeypatch.setattr(_ghostscript, "is_available", lambda: False)
+    resp = _convert_via_route(client, auth_headers, src)
+    assert resp.status_code == 400
+    assert resp.headers["X-FileMorph-Error-Code"] == "invalid_pdf"
+    assert resp.json()["detail"] == detail
+    if reason:
+        assert f"left content out ({reason}); the original can't be used" in caplog.text
+    else:
+        assert "left content out" not in caplog.text
+
+
+def test_a_stop_at_a_limit_is_not_blamed_on_the_original(simple_pdf, tmp_path, monkeypatch, caplog):
+    _fake_rerender(monkeypatch, 1, "recoverable image error")
+    _limits(monkeypatch, "pdfa-markup", seconds=0.01)
+    with pytest.raises(InvalidInputError) as refusal:
+        PdfToPdfaConverter().convert(simple_pdf, tmp_path / "out.pdf")
+    assert refusal.value.error_code == "file_too_complex"
+    assert "ghostscript left content out (recoverable image error)" in caplog.text
+    assert "the original can't be used" not in caplog.text
+
+
 def test_the_pdf_children_load_neither_the_settings_nor_the_database_layer() -> None:
-    """Every child imports ``image_hardening``, and each PDF child one of
-    ``pdfa``, ``pdf_pages``, ``pdf_insert`` or ``compressors.pdf``. Importing
+    """Every child of ``run_isolated`` imports ``image_hardening``, and each
+    PDF child among them one of ``pdfa``, ``pdf_pages``, ``pdf_insert`` or
+    ``compressors.pdf``. Importing
     ``document`` from there would load the app's settings (with a ``.env``
     in the app's folder) and the database layer at every start."""
     code = (

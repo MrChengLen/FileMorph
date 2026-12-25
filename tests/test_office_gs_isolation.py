@@ -24,6 +24,8 @@ import signal
 import stat
 import subprocess
 import sys
+import time
+import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 
@@ -250,23 +252,89 @@ def test_on_linux_the_pdfa_rerender_starts_ghostscript_with_its_limits(monkeypat
 @pytest.mark.parametrize(
     ("debug", "stderr"), [(False, subprocess.DEVNULL), (True, subprocess.PIPE)]
 )
-def test_ghostscript_reads_no_stdin_and_its_output_stays_out_of_memory(
+def test_ghostscript_reads_no_stdin_and_its_error_messages_stay_out_of_memory(
     monkeypatch, tmp_path, debug, stderr
 ):
-    """gs's notes (a line per page and per font) and its error messages grow
-    with the PDF: none of it enters the app's memory. Only a debugging
-    instance (APP_DEBUG) reads the error messages, to put them into the error
+    """gs's error messages grow with the PDF: only a debugging instance
+    (APP_DEBUG) reads them, to put them into the error
     (``tests/test_log_privacy.py``)."""
     monkeypatch.setattr(settings, "app_debug", debug)
     monkeypatch.setattr(_ghostscript, "_GS_BINARY", "/usr/bin/gs")
     seen: dict = {}
     monkeypatch.setattr(_ghostscript.subprocess, "run", _fake_gs_run(seen))
     _ghostscript.rerender_to_pdfa(tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc")
-    assert (seen["stdin"], seen["stdout"], seen["stderr"]) == (
-        subprocess.DEVNULL,
-        subprocess.DEVNULL,
-        stderr,
+    assert (seen["stdin"], seen["stderr"]) == (subprocess.DEVNULL, stderr)
+
+
+def _run_instead_of_ghostscript(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
+    """Let the re-render start a Python process with ``code``, not gs."""
+    real_run = subprocess.run
+
+    def run(_argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return real_run([sys.executable, "-c", code], **kwargs)
+
+    monkeypatch.setattr(_ghostscript, "_GS_BINARY", "/usr/bin/gs")
+    monkeypatch.setattr(_ghostscript.subprocess, "run", run)
+
+
+@pytest.mark.parametrize(
+    ("notes", "missing"),
+    [
+        ("Processing pages 1 through 1.\nPage 1", None),
+        ("   No pages will be processed (FirstPage > LastPage).", "No pages will be processed"),
+        ("   **** Error: Couldn't get page info.", "Couldn't get page info"),
+        ("   **** Error: Page drawing error occurred.", "Page drawing error occurred"),
+        ("recoverable image error", "recoverable image error"),
+    ],
+)
+def test_the_rerender_says_what_ghostscript_left_out(monkeypatch, tmp_path, notes, missing):
+    """gs exits 0 although pages, the rest of a page or an image are missing
+    from its result, and says so among its notes. Those can quote the PDF, so
+    only the fixed words of the message leave the function, for the log."""
+    _run_instead_of_ghostscript(monkeypatch, f"print({notes!r})")
+    result = _ghostscript.rerender_to_pdfa(
+        tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc"
     )
+    assert result == missing
+
+
+def test_long_ghostscript_notes_are_searched_in_chunks(monkeypatch, tmp_path):
+    """gs prints lines per page and per font, so its notes grow with the PDF.
+    Here they are 20 MiB, with the message across the border of two chunks:
+    it is found, gs doesn't wait on a full pipe after it, and the app holds
+    one chunk at a time."""
+    message = "Page drawing error occurred"
+    before = _ghostscript._STDOUT_CHUNK_BYTES - len(message) + 1  # all but its last byte
+    code = (
+        "import sys\n"
+        f"sys.stdout.write('x' * {before} + {message!r})\n"
+        "for _ in range(20): sys.stdout.write('x' * 2**20)"
+    )
+    _run_instead_of_ghostscript(monkeypatch, code)
+    tracemalloc.start()
+    try:
+        result = _ghostscript.rerender_to_pdfa(
+            tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc"
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert result == message
+    assert peak < 2**20
+
+
+def test_a_ghostscript_stopped_at_its_time_limit_leaves_no_reader_waiting(monkeypatch, tmp_path):
+    """The app reads gs's notes to their end: stopping gs has to bring it, or
+    the request would hang."""
+    _run_instead_of_ghostscript(
+        monkeypatch, "import time; print('Page 1', flush=True); time.sleep(60)"
+    )
+    start = time.monotonic()
+    with pytest.raises(_ghostscript.GhostscriptError, match="timed out after 1s"):
+        _ghostscript.rerender_to_pdfa(
+            tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc", timeout=1
+        )
+    assert time.monotonic() - start < 30
 
 
 def test_elsewhere_the_pdfa_rerender_starts_ghostscript_directly(monkeypatch, tmp_path):

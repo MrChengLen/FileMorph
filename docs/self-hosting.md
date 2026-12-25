@@ -1197,9 +1197,20 @@ Linux, at one of its limits on memory (2 GiB of address space), CPU time
 and file size (1 GiB per file written) — the conversion takes the
 markup-only path, and the log line before it says how Ghostscript ended
 (its exit status, the signal that stopped it or the time limit), not which
-file it was. At the memory limit an allocation fails, which Ghostscript
-handles like any other error: it stops with an exit status, or it gets past
-it, as on a page it fails to draw, and the PDF/A may then lack that content.
+file it was.
+
+Ghostscript can also exit normally with pages or images missing from its
+result, as with some damaged PDFs or an image too large for its memory limit.
+The conversion then takes the markup-only path too, which works on the
+original PDF. The log line before `mode=markup` reads
+`ghostscript left content out (<reason>)`: the reason is Ghostscript's own
+message, or `pages` when its result has fewer pages than the PDF or can't be
+read. If the original has no pages or can't be read either, the user gets a
+`400` and the line ends in `the original can't be used`. Ghostscript 9.55
+words its messages for a missing image or the rest of a page differently, and
+FileMorph doesn't look for them, so use version 10. Ghostscript's result is
+used all the same when it has more pages than the PDF shows, as for most PDF
+portfolios, where it renders the embedded PDFs.
 
 ### JWT secret (Cloud Edition)
 
