@@ -238,6 +238,7 @@ _TOO_LARGE_TO_CONVERT = (
     "This file is too large or complex to convert in one go. Split it into "
     "smaller files and convert them one by one."
 )
+_UNREADABLE_PDF = "Could not read the PDF. Verify the file is valid."
 
 # What the routes suggest (``output_cap_tip``, read via getattr) for a
 # document past the output cap, instead of their general tip about image and

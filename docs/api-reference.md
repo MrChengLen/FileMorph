@@ -707,7 +707,7 @@ can branch on (the `detail` text may change):
 | `image_unreadable` | `400` | An image that isn't in a supported format or is too damaged to be recognised (`/convert`, `/compress`, `/pdf/insert`) |
 | `invalid_input` | `400` | A problem you can fix that has no code of its own, named in `detail`. The problems this table lists have their own codes; treat it as the general case |
 | `invalid_page_selection` | `400` | `/pdf/extract`: the `pages` selection is malformed, out of range or longer than 65 536 characters |
-| `invalid_pdf` | `400` | `/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`: the PDF can't be read; `/pdf/extract`, `/pdf/split` and `/pdf/insert` also for a PDF with no pages. `/convert`: a PDF converted to TXT, PDF or PDF/A that can't be read |
+| `invalid_pdf` | `400` | `/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`: the PDF can't be read; `/pdf/extract`, `/pdf/split` and `/pdf/insert` also for a PDF with no pages. `/convert`: a PDF converted to TXT, PDF or PDF/A that can't be read; to PDF and PDF/A also for a PDF with no pages |
 | `invalid_position` | `400` | `/pdf/insert`: `after_page` is past the PDF's last page; `X-FileMorph-Page-Count` carries its page count |
 | `json_not_table` | `400` | `/convert` JSON → CSV: the JSON is not a non-empty array of objects |
 | `media_out_of_time` | `400` | `/convert`, `/compress` and their batch routes: the time a request has for its audio and video work (`MEDIA_SUBPROCESS_TIMEOUT_SECONDS`, 85 s by default, shared by a batch's files) ran out before this file was done — in a batch, the files before it took it. Send it again on its own. The JSON body adds `seconds`, that limit |

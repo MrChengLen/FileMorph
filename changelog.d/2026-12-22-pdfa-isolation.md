@@ -13,7 +13,7 @@ PDF built to be expensive could hold the app process's memory and time.
   with `file_too_complex`, the answer the other isolated conversions give.
   PDFs as large as the largest upload (500 MB, 10,000 pages), whole or cut
   off like an interrupted download, took at most 1.5 seconds to check and
-  9 seconds to mark. A file that is no PDF gets `invalid_pdf` as before, now
+  11 seconds to mark. A file that is no PDF gets `invalid_pdf` as before, now
   before the check, so a large one cannot run into the check's time limit.
 - On Linux Ghostscript starts as ffmpeg does: capped at 2 GiB of address
   space, 1 GiB per file written and slightly more CPU time than its time
@@ -22,13 +22,10 @@ PDF built to be expensive could hold the app process's memory and time.
   path, as on any other failure.
 - The log line for that path now says how Ghostscript ended (its exit
   status, the signal that stopped it or the time limit) and no longer names
-  the temporary files. At the memory limit an allocation fails, which
-  Ghostscript handles like any other error: it stops with an exit status, or
-  it gets past it, as on a page it fails to draw, and the PDF/A may then lack
-  that content. Ghostscript reads no stdin, and what it writes, which a
-  damaged PDF can fill with megabytes of warnings, is discarded instead of
-  kept in memory; only a debugging instance (`APP_DEBUG`) still reads its
-  error messages.
+  the temporary files. Ghostscript reads no stdin, and what it writes, which
+  a damaged PDF can fill with megabytes of warnings, is no longer kept in
+  memory; only a debugging instance (`APP_DEBUG`) still reads its error
+  messages.
 - All other answers stay the same, including `invalid_pdf`, `pdf_encrypted`,
   the `400` for a PDF with an extreme number of annotations, form fields and
   bookmarks and the `413` at the output cap. Two exceptions: an encrypted

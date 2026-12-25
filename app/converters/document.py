@@ -16,6 +16,7 @@ from typing import IO
 
 from app.converters._ghostscript import _GS_BINARY_NAMES
 from app.converters.base import (
+    _UNREADABLE_PDF,
     DOCUMENT_OUTPUT_CAP_TIP,
     BaseConverter,
     EncryptedPdfError,
@@ -800,9 +801,7 @@ class PdfToTxtConverter(_DocumentConverter):
             raise InvalidInputError(_TEXT_TOO_LARGE, code="file_too_complex")
         if outcome == "unreadable":
             logger.info("unreadable PDF: %s", detail)
-            raise InvalidInputError(
-                "Could not read the PDF. Verify the file is valid.", code="invalid_pdf"
-            )
+            raise InvalidInputError(_UNREADABLE_PDF, code="invalid_pdf")
         if result.returncode < 0:  # stopped by a signal: memory, CPU time or file size
             logger.info("pdf to txt: stopped by a limit (status %s)", result.returncode)
             raise InvalidInputError(_TEXT_TOO_LARGE, code="file_too_complex")
