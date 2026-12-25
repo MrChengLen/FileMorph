@@ -17,7 +17,7 @@ Tiny PDFs, built in-process, each fail at one stage:
 * a page object without ``/Type`` (``ValueError``), while it is copied;
 * a CID font whose ``/W`` range spans 100 000 glyphs (limit 65 536), during
   text extraction (``pdf`` → ``txt``);
-* a content stream that isn't valid ASCII85 (``ValueError``), during text
+* a content stream that isn't valid ASCII85 (``PdfStreamError``), during text
   extraction;
 * a page tree in an object stream whose filter pypdf doesn't decode, while
   the pages are counted: an unknown filter (``NotImplementedError``), or the
@@ -25,11 +25,11 @@ Tiny PDFs, built in-process, each fail at one stage:
   (``DeprecationError``; pypdf 6 decoded it);
 * a content stream under ``/Fl``, during text extraction.
 
-None of the last three errors derives from ``PyPdfError``. Nor do the
-errors of a JBIG2 stream, which needs the jbig2dec program and so depend on
-the host (``DependencyError`` without it, ``BlockingIOError`` with it in a
-child that may start no processes); they are checked against the guard
-directly.
+Neither ``NotImplementedError`` nor ``DeprecationError`` derives from
+``PyPdfError``. Nor do the errors of a JBIG2 stream, which needs the jbig2dec
+program and so depend on the host (``DependencyError`` without it,
+``BlockingIOError`` with it in a child that may start no processes); they are
+checked against the guard directly.
 
 One more PDF pypdf *can* read: its font map yields an unpaired surrogate,
 which made writing the ``txt`` output fail with a 500.
@@ -44,7 +44,12 @@ import zlib
 
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.errors import DependencyError, DeprecationError, LimitReachedError
+from pypdf.errors import (
+    DependencyError,
+    DeprecationError,
+    LimitReachedError,
+    PdfStreamError,
+)
 
 from app.converters.pdf_pages import UnreadablePdfError, _reading_pdf
 
@@ -210,7 +215,7 @@ def _extract_text(data: bytes) -> None:
         (_oversized_stream, _copy_pages, LimitReachedError),
         (_untyped_page, _copy_pages, ValueError),
         (_huge_font_width_range, _extract_text, LimitReachedError),
-        (_bad_ascii85_content, _extract_text, ValueError),
+        (_bad_ascii85_content, _extract_text, PdfStreamError),
         (_unknown_filter_object_stream, _count_pages, NotImplementedError),
         (_short_filter_name_object_stream, _count_pages, DeprecationError),
         (_short_filter_name_content, _extract_text, DeprecationError),
@@ -240,7 +245,8 @@ def test_surrogate_fixture_yields_an_unpaired_surrogate():
 # One case per error class: the page tools read under one guard at every
 # stage and the txt child in one try block, so the stage changes nothing.
 # _oversized_stream and _huge_font_width_range, the LimitReachedError cases
-# while copying and extracting, run in the batch test instead.
+# while copying and extracting, run in the batch test instead, and pdf → txt
+# meets a ValueError in tests/test_pdf_encrypt_length.py.
 _FOR_PAGES = [
     _deep_page_tree,
     _untyped_page,
