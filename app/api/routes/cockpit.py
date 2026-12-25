@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.routes.auth import require_admin
 from app.core.audit import record_event as audit_record
 from app.core.config import settings
-from app.core.rate_limit import limiter
+from app.core.rate_limit import RefusalBudget, limiter, refusal_metric_key
 from app.db.base import get_db
 from app.db.models import DailyMetric, FileJob, JobStatusEnum, RoleEnum, TierEnum, UsageRecord, User
 
@@ -31,6 +31,11 @@ from app.db.models import DailyMetric, FileJob, JobStatusEnum, RoleEnum, TierEnu
 # converters/compressors flow in via the prefix match; failure counters are
 # explicit so renames stay caught at static analysis.
 _FAILURE_KEYS = ("failures.convert", "failures.compress")
+# The sign-in route's refusals, by the budget that refused them.
+_SIGN_IN_REFUSAL_KEYS = {
+    refusal_metric_key("login", budget): budget.value
+    for budget in (RefusalBudget.ADDRESS, RefusalBudget.IP, RefusalBudget.IPV6_NETWORK)
+}
 
 # A paid account's row outlives its deletion for the tax records
 # (docs/gdpr-account-deletion-design.md § 5.B). The cockpit leaves such rows
@@ -440,6 +445,14 @@ async def cockpit_usage_summary(
     - ``page_views_series``: list of ``{date, count}`` for sparkline rendering.
     - ``conversions_series``: same shape, summed across all ``convert.*`` keys per day.
     - ``registrations_series``: ``registrations`` counter per day.
+    - ``totals.registrations_started``: registrations of a new address by
+      emailed link, counted once the link is sent, over the window
+      (``registrations_started``); those finished count in
+      ``registrations`` as well.
+    - ``refused_sign_ins_series``: sign-ins refused per day, by any of the
+      sign-in route's budgets (``refused.login.*``).
+    - ``refused_sign_ins_by_budget``: the same over the window, per budget
+      (``address``, ``ip``, ``ipv6-48``).
     - ``top_format_pairs``: top-10 ``(src, tgt)`` pairs over the window.
     - ``failure_rate_today``: today's failures / (today's successes + failures).
       Aggregated from ``daily_metrics`` (``failures.convert``, ``failures.compress``
@@ -461,9 +474,17 @@ async def cockpit_usage_summary(
             "page_views_series": [],
             "conversions_series": [],
             "registrations_series": [],
+            "refused_sign_ins_series": [],
+            "refused_sign_ins_by_budget": dict.fromkeys(_SIGN_IN_REFUSAL_KEYS.values(), 0),
             "top_format_pairs": [],
             "failure_rate_today": None,
-            "totals": {"page_views": 0, "conversions": 0, "registrations": 0},
+            "totals": {
+                "page_views": 0,
+                "conversions": 0,
+                "registrations": 0,
+                "registrations_started": 0,
+                "refused_sign_ins": 0,
+            },
         }
 
     today = datetime.now(timezone.utc).date()
@@ -483,7 +504,10 @@ async def cockpit_usage_summary(
     # simple and order-stable for the frontend.
     page_views: dict[str, int] = {}
     registrations: dict[str, int] = {}
+    registrations_started = 0
     conversions: dict[str, int] = {}
+    refused_sign_ins: dict[str, int] = {}
+    refused_by_budget = dict.fromkeys(_SIGN_IN_REFUSAL_KEYS.values(), 0)
     pair_totals: dict[str, int] = {}
     today_str = today.isoformat()
     today_successes = 0
@@ -495,6 +519,8 @@ async def cockpit_usage_summary(
             page_views[d_str] = page_views.get(d_str, 0) + int(count)
         elif key == "registrations":
             registrations[d_str] = registrations.get(d_str, 0) + int(count)
+        elif key == "registrations_started":
+            registrations_started += int(count)
         elif key.startswith("convert."):
             conversions[d_str] = conversions.get(d_str, 0) + int(count)
             pair = key.removeprefix("convert.")
@@ -510,6 +536,9 @@ async def cockpit_usage_summary(
         elif key in _FAILURE_KEYS:
             if d_str == today_str:
                 today_failures += int(count)
+        elif key in _SIGN_IN_REFUSAL_KEYS:
+            refused_sign_ins[d_str] = refused_sign_ins.get(d_str, 0) + int(count)
+            refused_by_budget[_SIGN_IN_REFUSAL_KEYS[key]] += int(count)
 
     def _series(values: dict[str, int]) -> list[dict]:
         # Zero-fill missing days so the sparkline has continuous x-axis ticks.
@@ -537,6 +566,8 @@ async def cockpit_usage_summary(
         "page_views_series": _series(page_views),
         "conversions_series": _series(conversions),
         "registrations_series": _series(registrations),
+        "refused_sign_ins_series": _series(refused_sign_ins),
+        "refused_sign_ins_by_budget": refused_by_budget,
         "top_format_pairs": [{"pair": p, "count": c} for p, c in top_pairs],
         "failure_rate_today": (
             round(failure_rate_today, 4) if failure_rate_today is not None else None
@@ -546,5 +577,7 @@ async def cockpit_usage_summary(
             "page_views": sum(page_views.values()),
             "conversions": sum(conversions.values()),
             "registrations": sum(registrations.values()),
+            "registrations_started": registrations_started,
+            "refused_sign_ins": sum(refused_sign_ins.values()),
         },
     }

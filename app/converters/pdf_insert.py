@@ -53,7 +53,6 @@ from __future__ import annotations
 
 import logging
 import subprocess
-import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -90,9 +89,9 @@ _MAX_ACTIONS = 100
 class WordNotConvertedError(InvalidInputError):
     """A Word file that can't be turned into pages here: no LibreOffice on
     this server (or the operator chose the simple engine), a file that isn't
-    a .docx, is over the unpacked-size limit or packed in a way Word doesn't
-    use, or LibreOffice failed on it. The message says to insert it as a
-    PDF instead."""
+    a .docx, is over the unpacked-size or ZIP-directory limit or packed in a
+    way Word doesn't use, or LibreOffice failed on it. The message says to
+    insert it as a PDF instead."""
 
     error_code = "word_not_converted"
 
@@ -116,26 +115,17 @@ def image_to_pdf(input_path: Path, output_path: Path) -> None:
         raise InvalidInputError(_UNREADABLE_IMAGE, code="image_unreadable") from None
 
 
-def _is_docx(path: Path) -> bool:
-    """Whether ``path`` looks like a Word document: a ZIP with
-    ``word/document.xml``. A ZIP that can't even be listed (a damaged one, a
-    member name that isn't valid UTF-8) is none."""
-    try:
-        with zipfile.ZipFile(path) as archive:
-            return "word/document.xml" in archive.namelist()
-    except Exception:
-        return False
-
-
 def word_to_pdf(input_path: Path, output_path: Path) -> None:
     """Render a ``.docx`` with LibreOffice. Not with the simple engine
     (mammoth): it drops images and much of the layout, and in the middle of a
     finished document that would look like our mistake. LibreOffice picks its
-    import filter from the content, not the name, so only a ZIP holding
-    ``word/document.xml`` goes to it: a renamed RTF, DOC or HTML file doesn't
-    reach those importers."""
+    import filter from the content, not the name, so only a ZIP within the
+    limits that lists a Word main part (``word/document.xml``,
+    ``word/document2.xml`` and so on) goes to it: a renamed RTF, DOC or HTML
+    file doesn't reach those importers."""
     from app.converters.document import (
         _convert_via_libreoffice,
+        _is_docx,
         _soffice_available,
         _unpacked_within_limit,
     )
@@ -143,13 +133,13 @@ def word_to_pdf(input_path: Path, output_path: Path) -> None:
 
     if settings.office_engine.lower() == "mammoth" or not _soffice_available():
         raise WordNotConvertedError(f"This server doesn't convert Word files. {_SAVE_AS_PDF}")
-    if not _is_docx(input_path):
-        raise WordNotConvertedError(f"This isn't a Word document in .docx format. {_SAVE_AS_PDF}")
     if not _unpacked_within_limit(input_path):
         raise WordNotConvertedError(
             "This Word file is too large once unpacked, or packed in a way Word doesn't use. "
             f"{_SAVE_AS_PDF}"
         )
+    if not _is_docx(input_path):
+        raise WordNotConvertedError(f"This isn't a Word document in .docx format. {_SAVE_AS_PDF}")
     try:
         _convert_via_libreoffice(
             input_path, output_path, timeout_s=settings.office_subprocess_timeout_seconds

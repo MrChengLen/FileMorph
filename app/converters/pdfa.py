@@ -45,11 +45,10 @@ pikepdf bundles its own libqpdf shared object. On Windows the
 combination of (a) the Python auth-route's transitive native deps
 (cryptography + sqlalchemy ORM + Jinja2) loaded first and (b) the
 qpdf DLL loaded second produces a process-level segfault during
-DLL initialisation. Deferring the ``import pikepdf`` until the
-converter actually runs sidesteps the order: by then FastAPI has
-finished bootstrapping and qpdf loads cleanly. The cost is one
-extra import on the first PDF/A request — negligible compared to
-the conversion itself.
+DLL initialisation. ``import pikepdf`` therefore sits inside the two
+steps that read the PDF, ``check_step`` and ``markup_step``. They run
+in child processes (``app/converters/_isolated.py``), so the app process
+never loads qpdf for a PDF/A.
 
 The converter is registered as ``(pdf, pdfa)`` so users invoke it
 through the existing ``/api/v1/convert?target_format=pdfa`` route
@@ -64,7 +63,13 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from app.converters.base import BaseConverter, InvalidInputError, open_pikepdf
+from app.converters.base import (
+    _TOO_LARGE_TO_CONVERT,
+    DOCUMENT_OUTPUT_CAP_TIP,
+    BaseConverter,
+    InvalidInputError,
+    open_pikepdf,
+)
 from app.converters.registry import register
 
 if TYPE_CHECKING:
@@ -375,6 +380,52 @@ def _set_pdfa_xmp(pdf: "pikepdf_mod.Pdf") -> None:
         meta["xmpMM:InstanceID"] = instance_id
 
 
+def check_step(input_path: Path) -> None:
+    """Child step ``pdfa-check`` (``_STEPS`` in ``app/converters/_isolated.py``):
+    refuse a PDF whose encryption FileMorph can't open, before Ghostscript.
+
+    Ghostscript doesn't fail on a user password we don't have; it renders the
+    file without it and exits 0, and the markup pass would ship that as a
+    PDF/A. open_pikepdf also refuses a certificate or an unsupported method
+    here, rather than trusting Ghostscript to fail on those. Any other open
+    error is left to the stages after it: Ghostscript repairs some damaged
+    files that pikepdf can't open. A damaged file that qpdf has to rebuild
+    to open takes longer; past the step's time limit it gets the answer for
+    a file too large to convert."""
+    import pikepdf
+
+    try:
+        open_pikepdf(input_path).close()
+    except pikepdf.PdfError:
+        pass
+
+
+def markup_step(input_path: Path, output_path: Path) -> None:
+    """Child step ``pdfa-markup``: write the PDF/A-2b markers into
+    ``input_path`` — the original PDF, or Ghostscript's re-render of it — and
+    save the result as ``output_path``.
+
+    Idempotent: the OutputIntent guard avoids appending a second one when
+    Ghostscript already wrote it via PDFA_def.ps."""
+    import pikepdf
+
+    with pikepdf.open(str(input_path)) as pdf:
+        _strip_forbidden_surfaces(pdf)
+        _ensure_id_array(pdf)
+        if pdf.Root.get("/OutputIntents") is None:
+            _attach_output_intent(pdf, _srgb_icc_bytes())
+        _set_pdfa_xmp(pdf)
+        # ``object_stream_mode=disable`` keeps the byte layout of the output
+        # close to what an external auditor expects: PDF/A-2b allows object
+        # streams, but disabling them produces a more readable file for
+        # forensic review and makes the test assertions deterministic.
+        pdf.save(
+            str(output_path),
+            object_stream_mode=pikepdf.ObjectStreamMode.disable,
+            linearize=False,
+        )
+
+
 class PdfToPdfaConverter(BaseConverter):
     """Convert a PDF to PDF/A-2b.
 
@@ -384,29 +435,18 @@ class PdfToPdfaConverter(BaseConverter):
     invocation fails. Either way the output declares PDF/A-2b
     conformance and carries the structural anchors veraPDF expects.
 
-    See module docstring for the layered conformance scope and for
-    the reason ``pikepdf`` is imported lazily inside ``convert``."""
+    The app process reads only the PDF's header: the check before
+    Ghostscript and the markup pass run in child processes with memory,
+    time and file size limits (``check_step`` and ``markup_step``).
+    Ghostscript runs in between, started by the app, because a child may
+    not start processes. See the module docstring for the layered
+    conformance scope and for the reason ``pikepdf`` is imported lazily."""
+
+    output_cap_tip = DOCUMENT_OUTPUT_CAP_TIP
 
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
-        # Lazy import — see module docstring for the Windows DLL-load
-        # conflict this avoids.
-        import pikepdf
-
         from app.converters import _ghostscript as gs
-
-        icc_bytes = _srgb_icc_bytes()
-
-        # Encryption we can't open: refuse before stage 1. Ghostscript
-        # doesn't fail on a user password we don't have; it renders the file
-        # without it and exits 0, and the markup pass would ship that as a
-        # PDF/A. open_pikepdf also refuses a certificate or an unsupported
-        # method here, rather than trusting ghostscript to fail on those. Any
-        # other open error is left to the stages below: ghostscript repairs
-        # some damaged files that pikepdf can't open.
-        try:
-            open_pikepdf(input_path).close()
-        except pikepdf.PdfError:
-            pass
+        from app.converters._isolated import run_isolated
 
         # Only a file that declares itself a PDF may reach stage 1: Ghostscript
         # reads a file by its content, not by the upload's name, so it must
@@ -414,7 +454,9 @@ class PdfToPdfaConverter(BaseConverter):
         # non-PDF either. A damaged PDF that still carries the header passes
         # this gate so ghostscript keeps its chance to repair it. Refuse with a
         # caller-safe message instead of letting the markup pass fail into a
-        # generic 500.
+        # generic 500. First, because it reads 1 KiB: on a large file that is
+        # no PDF, qpdf in the check below searches all of it for objects and
+        # could run into its time limit.
         if not _has_pdf_header(input_path):
             raise InvalidInputError(
                 "This file is not a PDF. Convert it to PDF first, then upload "
@@ -422,10 +464,19 @@ class PdfToPdfaConverter(BaseConverter):
                 code="invalid_pdf",
             )
 
+        # Encryption we can't open: refuse before stage 1 (``check_step``).
+        run_isolated(
+            "pdfa-check",
+            too_large=_TOO_LARGE_TO_CONVERT,
+            tmp_dir=output_path.parent,
+            input_path=input_path,
+        )
+
         # Stage 1: optional ghostscript re-render. The gs binary is
         # opportunistic — if it's not on PATH (Windows local-dev,
-        # slim container), or if it fails on a degenerate input, we
-        # skip it and run the pikepdf markup pass on the original.
+        # slim container), or if it fails on a degenerate input or at one of
+        # its limits, we skip it and run the pikepdf markup pass on the
+        # original.
         # The gs intermediate goes into a tempfile so the source PDF
         # is never overwritten before the markup pass reads it — next to the
         # output, in the request's temp dir, so it leaves with that dir.
@@ -440,51 +491,36 @@ class PdfToPdfaConverter(BaseConverter):
             tmp.close()
             gs_intermediate = Path(tmp.name)
             try:
-                gs.rerender_to_pdfa(input_path, gs_intermediate, icc_bytes=icc_bytes)
+                gs.rerender_to_pdfa(input_path, gs_intermediate, icc_bytes=_srgb_icc_bytes())
                 source_for_markup = gs_intermediate
                 rerender_mode = "rerender"
-                logger.info(
-                    "pdfa.convert: ghostscript re-render succeeded for %s",
-                    input_path.name,
-                )
+                logger.info("pdfa.convert: ghostscript re-render succeeded")
             except gs.GhostscriptError as exc:
                 # Don't fail the whole convert — fall through with the
-                # original input. The structured log makes it
-                # discoverable which conversions hit this path so the
-                # operator can investigate at leisure.
-                logger.warning(
-                    "pdfa.convert: ghostscript failed for %s (%s); using markup-only path",
-                    input_path.name,
-                    exc,
-                )
+                # original input. The log names the reason (the time limit,
+                # the signal that stopped gs, its exit status), so the
+                # operator can see which conversions hit this path and why.
+                # gs handles a failed allocation at the memory limit like any
+                # other error: it stops with an exit status (this path), or it
+                # gets past it, as on a page it fails to draw, and finishes
+                # without that content.
+                logger.warning("pdfa.convert: ghostscript failed (%s); using markup-only path", exc)
 
         try:
-            # Stage 2: pikepdf markup pass. Idempotent — runs whether
-            # the input is the original PDF (gs unavailable / failed)
-            # or gs's re-rendered intermediate. The OutputIntent guard
-            # avoids appending a second one when gs already wrote it
-            # via PDFA_def.ps.
-            with pikepdf.open(str(source_for_markup)) as pdf:
-                _strip_forbidden_surfaces(pdf)
-                _ensure_id_array(pdf)
-                if pdf.Root.get("/OutputIntents") is None:
-                    _attach_output_intent(pdf, icc_bytes)
-                _set_pdfa_xmp(pdf)
-                # ``object_stream_mode=disable`` keeps the byte layout
-                # of the output close to what an external auditor
-                # expects: PDF/A-2b allows object streams, but disabling
-                # them produces a more readable file for forensic review
-                # and makes the test assertions deterministic.
-                pdf.save(
-                    str(output_path),
-                    object_stream_mode=pikepdf.ObjectStreamMode.disable,
-                    linearize=False,
-                )
+            # Stage 2: pikepdf markup pass, on the original PDF (gs
+            # unavailable / failed) or on gs's re-rendered intermediate.
+            run_isolated(
+                "pdfa-markup",
+                too_large=_TOO_LARGE_TO_CONVERT,
+                tmp_dir=output_path.parent,
+                input_path=source_for_markup,
+                output_path=output_path,
+            )
         finally:
             if gs_intermediate is not None:
                 gs_intermediate.unlink(missing_ok=True)
 
-        logger.info("pdfa.convert: %s mode=%s", output_path.name, rerender_mode)
+        logger.info("pdfa.convert: mode=%s", rerender_mode)
         return output_path
 
 

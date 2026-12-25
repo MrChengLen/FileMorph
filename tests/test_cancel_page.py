@@ -29,6 +29,7 @@ without a privacy policy.
 from __future__ import annotations
 
 import re
+from itertools import takewhile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -38,6 +39,7 @@ from bs4 import BeautifulSoup
 from app.core.assets import static_url
 from app.core.config import settings
 from app.core.templates import templates
+from tests.support.sitemap import sitemap_bodies
 
 _ROOT = Path(__file__).resolve().parent.parent
 _CANCEL_JS = _ROOT / "app" / "static" / "js" / "cancel.js"
@@ -110,7 +112,7 @@ def test_cancel_page_shows_no_skip_link(client, stripe_on):
 
 def test_cancel_page_is_not_in_the_sitemap(client, stripe_on):
     """A legal entry point, not landing content — it must not be advertised to crawlers."""
-    assert "/cancel" not in client.get("/sitemap.xml").text
+    assert not [path for path, body in sitemap_bodies(client).items() if "/cancel" in body]
 
 
 # ── Form contract (what cancel.js reads and posts) ───────────────────────────
@@ -304,10 +306,19 @@ def test_cancel_page_chrome_is_logo_language_switcher_and_legal_group_only(
     # other language's /cancel.
     header = soup.find("nav")
     assert [a["href"] for a in header.find_all("a")] == [f"/{locale}/", "/de/cancel", "/en/cancel"]
-    # No hamburger and no mobile menu, so the switcher must be visible at every width.
-    menu_classes = header.find(id="nav-menu")["class"]
-    assert "flex" in menu_classes and not {"hidden", "lg:flex"} & set(menu_classes)
-    for gone in ("nav-toggle", "nav-mobile-menu", "nav-auth-desktop", "nav-auth-mobile"):
+    # No menu and no hamburger: the language choice is the bar's one control, visible at
+    # every width (nothing between it and the bar hides it).
+    toggle = header.find(id="lang-toggle")
+    between = takewhile(lambda tag: tag is not header, toggle.parents)
+    assert not [tag for tag in between if "hidden" in tag.get("class", [])]
+    for gone in (
+        "nav-menu",
+        "nav-toggle",
+        "nav-mobile-menu",
+        "nav-backdrop",
+        "nav-auth-desktop",
+        "nav-auth-mobile",
+    ):
         assert soup.find(id=gone) is None, f"#{gone} must not render on /cancel"
     # Footer: the © line and the Legal group (Privacy, Terms, Impressum, Contact, Cancel).
     footer = soup.find("footer")
@@ -339,7 +350,13 @@ def test_homepage_chrome_is_unchanged_with_pricing_on(client, stripe_on, pricing
     # Registering is reachable from login, pricing and the developer teaser,
     # not from the main navigation.
     assert "/en/register" not in header_links
-    for present in ("nav-toggle", "nav-mobile-menu", "nav-auth-desktop", "nav-auth-mobile"):
+    for present in (
+        "nav-toggle",
+        "nav-mobile-menu",
+        "nav-backdrop",
+        "nav-auth-desktop",
+        "nav-auth-mobile",
+    ):
         assert soup.find(id=present) is not None, f"#{present} missing on the homepage"
     assert "lg:flex" in header.find(id="nav-menu")["class"]
     footer = soup.find("footer")
@@ -373,7 +390,8 @@ def test_site_chrome_is_hidden_when_printing(client, stripe_on, accounts_on, pat
         # swallow the receipt's black heading.
         assert "print:bg-white" in body
     else:
-        assert menu is not None and "print:hidden" in menu["class"]
+        # The mobile menu opens inside the bar and prints hidden with it.
+        assert menu is not None and menu.find_parent("nav") is soup.find("nav")
         # Deliberately NOT white: on every other page the dark body is what keeps their light
         # text legible when graphics are on (white sheet = white text on white).
         assert "print:bg-white" not in body

@@ -36,6 +36,7 @@ from app.core import audit as audit_module
 from app.core import email as email_mod
 from app.db.base import Base, get_db
 from app.main import app
+from tests.support.signup import register_by_link
 
 # ── Static scan ──────────────────────────────────────────────────────
 
@@ -181,11 +182,11 @@ def test_no_audit_payload_keeps_email_derived_data(client, monkeypatch):
     # The contact form answers 503 without SMTP (nothing would be delivered).
     monkeypatch.setattr(email_mod.settings, "smtp_host", "smtp.example.test")
 
-    account = {"email": _HOLDER, "password": _PASSWORD}
-    res = client.post("/api/v1/auth/register", json=account)
+    mail = email_mod.send_email
+    res = register_by_link(client, mail, _HOLDER, _PASSWORD)
     assert res.status_code == 201, res.text
     token = res.json()["access_token"]
-    assert client.post("/api/v1/auth/register", json=account).status_code == 409
+    assert client.post("/api/v1/auth/register", json={"email": _HOLDER}).status_code == 202
     for email in (_HOLDER, _STRANGER):
         wrong = {"email": email, "password": "wrong-password"}
         assert client.post("/api/v1/auth/login", json=wrong).status_code == 401
@@ -193,21 +194,29 @@ def test_no_audit_payload_keeps_email_derived_data(client, monkeypatch):
         assert reset.status_code == 200
     message = {"name": "S", "email": _SENDER, "subject": "Hi", "message": "x" * 25, "website": ""}
     assert client.post("/api/v1/contact", json=message).status_code == 200
-    res = client.request(
-        "DELETE",
-        "/api/v1/auth/account",
-        json={"password": _PASSWORD, "confirm_email": _HOLDER, "confirm_word": "DELETE"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert res.status_code == 204, res.text
+    # Refused first: someone else's address, then a wrong password.
+    for confirm_email, password, answer in [
+        (_STRANGER, _PASSWORD, 400),
+        (_HOLDER, "wrong-password", 400),
+        (_HOLDER, _PASSWORD, 204),
+    ]:
+        res = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": password, "confirm_email": confirm_email, "confirm_word": "DELETE"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert res.status_code == answer, res.text
 
     rows = _audit_rows()
     assert {row["event_type"] for row in rows} >= {
+        "auth.register.requested",
         "auth.register.success",
         "auth.register.duplicate",
         "auth.login.failure",
         "auth.password_reset.requested",
         "contact.message.received",
+        "auth.account_deletion.failure",
         "auth.account_deletion.requested",
         "auth.account_deletion.completed",
     }

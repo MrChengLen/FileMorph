@@ -38,7 +38,7 @@ import yaml
 
 from app.api.routes.auth import get_optional_user
 from app.api.routes.convert import _MAX_TARGET_LEN, _download_name
-from app.converters import _ffmpeg, _isolated, _pdf_text
+from app.converters import _ffmpeg, _ghostscript, _isolated, _pdf_text
 from app.converters import document as document_converters
 from app.converters.pdf_pages import _MAX_SELECTION_CHARS
 from app.core.batch import BatchFileResult, build_batch_zip
@@ -206,6 +206,22 @@ def test_docs_quote_the_unpacked_word_file_limit(doc):
     assert {int(n) * _MB for n in found} == {document_converters._MAX_UNPACKED_BYTES}
 
 
+@pytest.mark.parametrize("doc", ["api-reference.md", "formats.md", "security-overview.md"])
+def test_docs_quote_the_word_directory_limit(doc):
+    found = re.findall(r"ZIP directory over (\d+) MB", _flat(doc))
+    assert found, f"{doc}: the directory-size sentence was not found"
+    assert {int(n) * _MB for n in found} == {document_converters._MAX_DIRECTORY_BYTES}
+
+
+@pytest.mark.parametrize(
+    "doc", ["api-reference.md", "architecture.md", "formats.md", "security-overview.md"]
+)
+def test_docs_quote_the_html_limit_for_a_pdf(doc):
+    found = re.findall(r"HTML over (\d+) MB", _flat(doc))
+    assert found, f"{doc}: the HTML-size sentence was not found"
+    assert {int(n) * _MB for n in found} == {document_converters._MAX_PDF_HTML_BYTES}
+
+
 @pytest.mark.parametrize(
     ("doc", "sentence"),
     [
@@ -273,6 +289,69 @@ def test_docs_quote_the_isolated_conversion_limits(doc, sentence):
         pdf_gib=pdf_memory // _isolated._GIB,
         convert_file_gib=convert_file // _isolated._GIB,
         pdf_file_gib=pdf_file // _isolated._GIB,
+    )
+    assert expected in " ".join(_text(doc).split())
+
+
+@pytest.mark.parametrize(
+    ("doc", "sentence"),
+    [
+        (
+            "architecture.md",
+            "Ghostscript starts the same way, capped at {gs_gib} GiB of address space, "
+            "{gs_file_gib} GiB per file written and slightly more CPU time than its time limit",
+        ),
+        (
+            "architecture.md",
+            "one checks that it opens, stopped after {check_s} s, and one writes the PDF/A "
+            "markers, stopped after {markup_s} s, both on Linux capped at {gib} GiB of address "
+            "space and {file_gib} GiB per file written — with Ghostscript's {gs_s} s at most "
+            "{total_s} s, under the 100 s",
+        ),
+        (
+            "security-overview.md",
+            "stopped after {check_s} and {markup_s} seconds, capped at {gib} GiB of address "
+            "space and {file_gib} GiB per file written, and a `400` with `file_too_complex`",
+        ),
+        (
+            "security-overview.md",
+            "capped at {gs_gib} GiB of address space, {gs_file_gib} GiB per file written and "
+            "slightly more CPU time than its {gs_s}-second time limit",
+        ),
+        (
+            "formats.md",
+            "(stopped after {check_s} and {markup_s} seconds). Ghostscript is stopped after "
+            "{gs_s} seconds",
+        ),
+        (
+            "self-hosting.md",
+            "at its {gs_s}-second time limit or, on Linux, at one of its limits on memory "
+            "({gs_gib} GiB of address space), CPU time and file size ({gs_file_gib} GiB per "
+            "file written)",
+        ),
+    ],
+)
+def test_docs_quote_the_pdfa_limits(doc, sentence):
+    """PDF/A parses the PDF in two children with one set of limits, and
+    Ghostscript runs between them: together under the 100 s a CDN waits."""
+    _, _, memory, check_s, file_bytes = _isolated._STEPS["pdfa-check"]
+    _, _, markup_memory, markup_s, markup_file_bytes = _isolated._STEPS["pdfa-markup"]
+    assert (memory, file_bytes) == (markup_memory, markup_file_bytes), "the docs quote one set"
+    gs_s = _ghostscript._TIME_LIMIT_SECONDS
+    total_s = check_s + gs_s + markup_s
+    # Each limit includes starting its process. The rest of the 100 s is the
+    # reserve for the work around them: storing the upload, waiting for a
+    # conversion slot, hashing the output and cleaning up.
+    assert total_s <= 90, "the docs promise an answer within the 100 s a CDN waits"
+    expected = sentence.format(
+        check_s=check_s,
+        markup_s=markup_s,
+        gs_s=gs_s,
+        total_s=total_s,
+        gib=memory // _isolated._GIB,
+        file_gib=file_bytes // _isolated._GIB,
+        gs_gib=_ghostscript._MEMORY_LIMIT_BYTES // _isolated._GIB,
+        gs_file_gib=_ghostscript._FILE_LIMIT_BYTES // _isolated._GIB,
     )
     assert expected in " ".join(_text(doc).split())
 
@@ -574,6 +653,7 @@ def test_docs_quote_the_batch_size_message(client, sample_jpg, accounts):
     [
         ("compress_failed", 500),
         ("convert_failed", 500),
+        ("docx_unreadable", 400),
         ("file_too_complex", 400),
         ("file_type_not_permitted", 400),
         ("image_unreadable", 400),

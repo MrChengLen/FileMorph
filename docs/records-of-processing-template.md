@@ -97,8 +97,8 @@ repository so that:
 
 | Field | |
 |---|---|
-| Purpose | Deliver authentication / account / billing emails: email verification, password reset, payment-failure (dunning) notices, account-deletion confirmation. FileMorph sends no payment receipts |
-| Data subjects | Registered users |
+| Purpose | Deliver authentication / account / billing emails: the sign-up link (or, for an address that has an account, a note to its owner), email verification, password reset, payment-failure (dunning) notices, account-deletion confirmation. FileMorph sends no payment receipts |
+| Data subjects | Registered users; the owners of addresses entered at sign-up, who need not have asked for the email themselves (until the account is created from the link, FileMorph keeps the address only in the signed link and, as a keyed hash, in the in-memory per-address mail budget for up to 24 hours) |
 | Personal data | Recipient email address; email body (e.g. the reset link) |
 | Recipients | Zoho Corporation GmbH (SMTP relay; contracting entity for Germany) |
 | Third-country transfers | Data stays in Zoho's EU data centres (Amsterdam, NL; Dublin, IE). In rare cases staff of Zoho's Indian group company may access it for technical support — covered by the EU Standard Contractual Clauses |

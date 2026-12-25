@@ -105,6 +105,26 @@ msgstr ""
 "Speichere die Datei neu (zum Beispiel in deiner Scan-App oder einem "
 "Bildprogramm) und versuche es erneut."
 
+#, python-format
+msgid ""
+"A registration with FileMorph was just started using your address "
+"%(email)s. To create your account, open this link and choose your "
+"password (valid for 24 hours):"
+msgstr ""
+"Mit deiner Adresse %(email)s wurde gerade eine Registrierung bei "
+"FileMorph gestartet. Um dein Konto zu erstellen, öffne diesen Link und "
+"wähle dein Passwort (24 Stunden gültig):"
+
+#, python-format
+msgid ""
+"A registration with FileMorph was just started using your address "
+"<strong>%(email)s</strong>. To create your account, choose your password "
+"with the button below. The link is valid for 24 hours."
+msgstr ""
+"Mit deiner Adresse <strong>%(email)s</strong> wurde gerade eine "
+"Registrierung bei FileMorph gestartet. Um dein Konto zu erstellen, wähle "
+"über den Button dein Passwort. Der Link gilt 24 Stunden."
+
 msgid ""
 "A target size works only for JPEG, WebP and AVIF. Compress this file by "
 "quality instead."
@@ -425,11 +445,22 @@ msgstr "jetzt kündigen"
 msgid "Cancellation received"
 msgstr "Kündigung eingegangen"
 
+msgid "Check your inbox. We're sending an email with the next step to:"
+msgstr ""
+"Schau in dein Postfach. Wir schicken eine E-Mail mit dem nächsten Schritt"
+" an:"
+
+msgid "Choose a new one"
+msgstr "Neues festlegen"
+
 msgid "Choose a password you haven't used before"
 msgstr "Wähle ein Passwort, das du vorher noch nicht verwendet hast"
 
 msgid "Choose audience"
 msgstr "Zielgruppe wählen"
+
+msgid "Choose language"
+msgstr "Sprache wählen"
 
 msgid "Choose the file to insert."
 msgstr "Wähle die Datei, die eingefügt werden soll."
@@ -582,6 +613,9 @@ msgctxt "price"
 msgid "Contact us"
 msgstr "Auf Anfrage"
 
+msgid "Continue"
+msgstr "Weiter"
+
 msgid "Contract"
 msgstr "Vertrag"
 
@@ -603,6 +637,9 @@ msgid ""
 msgstr ""
 "Konvertierungsverlauf — deine Konto-ID wurde entfernt; die Datensätze "
 "werden als anonyme Aggregatdaten gemäß Art. 4 Nr. 1 DSGVO aufbewahrt."
+
+msgid "Conversions"
+msgstr "Konvertierungen"
 
 msgid "Convert"
 msgstr "Konvertieren"
@@ -708,6 +745,15 @@ msgstr ""
 "Bildprogramm) und versuche es erneut."
 
 msgid ""
+"Could not read this Word document: it is damaged, protected with a "
+"password, or not a .docx file. Open it in Word, save it as a .docx "
+"without a password, and try again."
+msgstr ""
+"Dieses Word-Dokument lässt sich nicht lesen: Es ist beschädigt, mit einem"
+" Passwort geschützt oder keine .docx-Datei. Öffne es in Word, speichere "
+"es ohne Passwort als .docx und versuche es erneut."
+
+msgid ""
 "Could not read this file: it is not in one of the audio or video formats "
 "FileMorph supports. Save it as MP4 (video) or MP3 (audio) and try again."
 msgstr ""
@@ -788,6 +834,13 @@ msgstr "Design-Partner-Programm: 3 Plätze, 6 Monate gratis."
 
 msgid "Details"
 msgstr "Details"
+
+msgid ""
+"Didn't register? Then ignore this email: without the link, no account is "
+"created."
+msgstr ""
+"Du hast dich nicht registriert? Dann ignoriere diese E-Mail – ohne den "
+"Link entsteht kein Konto."
 
 msgid "Didn't send this cancellation? Contact us right away:"
 msgstr "Du hast diese Kündigung nicht abgeschickt? Melde dich sofort bei uns:"
@@ -1149,6 +1202,15 @@ msgstr ""
 " keine Vollständigkeit; Namen im Fließtext und PDF stehen auf der "
 "Roadmap."
 
+msgid "Finish creating your FileMorph account"
+msgstr "Schließ deine Registrierung bei FileMorph ab"
+
+msgid "Finish creating your account"
+msgstr "Schließ deine Registrierung ab"
+
+msgid "Finish registration"
+msgstr "Registrierung abschließen"
+
 msgid "Fix timeline:"
 msgstr "Behebungs-Zeitplan:"
 
@@ -1204,6 +1266,12 @@ msgstr "Passwort vergessen"
 
 msgid "Forgot password?"
 msgstr "Passwort vergessen?"
+
+msgid "Forgot your password?"
+msgstr "Passwort vergessen?"
+
+msgid "Forgot your password? Choose a new one here:"
+msgstr "Passwort vergessen? Hier legst du ein neues fest:"
 
 msgid "Formats"
 msgstr "Formate"
@@ -1342,12 +1410,11 @@ msgstr ""
 "dein Passwort bleibt unverändert."
 
 msgid ""
-"If you didn't sign up for FileMorph, you can safely ignore this email — "
-"no account will be activated until the link is clicked."
+"If you didn't create a FileMorph account, you can ignore this email: the "
+"address is only confirmed once the link is opened."
 msgstr ""
-"Falls du dich nicht bei FileMorph registriert hast, kannst du diese "
-"E-Mail ignorieren — es wird kein Konto aktiviert, solange der Link nicht "
-"angeklickt wird."
+"Falls du kein FileMorph-Konto erstellt hast, kannst du diese E-Mail "
+"ignorieren: Die Adresse wird erst bestätigt, wenn der Link geöffnet wird."
 
 msgid ""
 "If you have discovered a security issue in FileMorph or in this "
@@ -1464,8 +1531,8 @@ msgstr ""
 "Kleinunternehmer gemäß §19 UStG — keine Umsatzsteuer ausgewiesen. "
 "Zahlungsabwicklung über Stripe."
 
-msgid "Language"
-msgstr "Sprache"
+msgid "Last step: choose your password"
+msgstr "Letzter Schritt: Wähle dein Passwort"
 
 msgid "Last used"
 msgstr "Zuletzt verwendet"
@@ -1632,6 +1699,12 @@ msgstr ""
 msgid "Not covered yet"
 msgstr "Noch nicht abgedeckt"
 
+msgid "Not you? Then there is nothing to do."
+msgstr "Nicht von dir? Dann ist nichts zu tun."
+
+msgid "Not your address? Then do not use this link."
+msgstr "Nicht deine Adresse? Dann nutze diesen Link nicht."
+
 msgid ""
 "Nothing after a few minutes? Check your spam folder — or try again "
 "tomorrow if this address has already had several emails from us today."
@@ -1675,12 +1748,19 @@ msgstr "Docker-Deployment mit einem Befehl"
 msgid "Online cancellation is not available right now."
 msgstr "Die Online-Kündigung ist gerade nicht verfügbar."
 
+msgid "Only 1 outcome today — too few to compute a rate."
+msgstr "Heute erst 1 Ergebnis — zu wenige für eine Rate."
+
 msgid ""
 "Only the first page of this TIFF was converted. Convert it to PDF to keep"
 " every page."
 msgstr ""
 "Nur die erste Seite dieses TIFFs wurde umgewandelt. Wandle es in PDF um, "
 "um alle Seiten zu behalten."
+
+#, python-brace-format
+msgid "Only {count} outcomes today — too few to compute a rate."
+msgstr "Heute erst {count} Ergebnisse — zu wenige für eine Rate."
 
 msgid "Open Source · Self-Hosted"
 msgstr "Open Source · Self-Hosted"
@@ -1807,6 +1887,9 @@ msgstr "Seite nicht gefunden"
 
 msgid "Page number"
 msgstr "Seitenzahl"
+
+msgid "Page views"
+msgstr "Seitenaufrufe"
 
 msgid "Pages to keep"
 msgstr "Zu behaltende Seiten"
@@ -2037,6 +2120,9 @@ msgstr "Schwärzungs-Modus"
 msgid "Redirecting…"
 msgstr "Weiterleitung …"
 
+msgid "Refused sign-ins"
+msgstr "Abgewiesene Anmeldungen"
+
 msgid "Register free"
 msgstr "Kostenlos registrieren"
 
@@ -2045,6 +2131,9 @@ msgstr "Kostenlos registrieren für mehr →"
 
 msgid "Registration failed."
 msgstr "Registrierung fehlgeschlagen."
+
+msgid "Registrations"
+msgstr "Registrierungen"
 
 msgid "Related conversions"
 msgstr "Verwandte Konvertierungen"
@@ -2345,6 +2434,9 @@ msgstr "Abmelden"
 msgid "Sign in"
 msgstr "Anmelden"
 
+msgid "Sign in:"
+msgstr "Anmelden:"
+
 msgid "Signed image + SBOM"
 msgstr "Signiertes Image + SBOM"
 
@@ -2415,6 +2507,9 @@ msgstr "Entschuldigung, deine Nachricht konnte gerade nicht gesendet werden."
 
 msgid "Source code"
 msgstr "Quellcode"
+
+msgid "Sparkline chart"
+msgstr "Verlaufsdiagramm"
 
 msgid "Split PDF"
 msgstr "PDF aufteilen"
@@ -2489,12 +2584,6 @@ msgstr "Unterstützte Formate"
 
 msgid "Supported:"
 msgstr "Unterstützt:"
-
-msgid "Switch to English"
-msgstr "Zu Englisch wechseln"
-
-msgid "Switch to German"
-msgstr "Zu Deutsch wechseln"
 
 msgid "Tamper-evident SHA-256 audit log"
 msgstr "Manipulationserkennbares SHA-256-Audit-Log"
@@ -2770,6 +2859,22 @@ msgstr ""
 "Zielgröße oder hoste FileMorph selbst – dort legst du die Grenzen selbst "
 "fest. Noch kein Konto? Registriere dich kostenlos für eine höhere Grenze."
 
+#, python-format
+msgid ""
+"There already is a FileMorph account for %(email)s, so we did not create "
+"a new one."
+msgstr ""
+"Für %(email)s gibt es schon ein FileMorph-Konto – ein neues haben wir "
+"deshalb nicht angelegt."
+
+#, python-format
+msgid ""
+"There already is a FileMorph account for <strong>%(email)s</strong>, so "
+"we did not create a new one."
+msgstr ""
+"Für <strong>%(email)s</strong> gibt es schon ein FileMorph-Konto – ein "
+"neues haben wir deshalb nicht angelegt."
+
 msgid "There are no trackers, and no account is required."
 msgstr "Es gibt keine Tracker, und kein Konto ist erforderlich."
 
@@ -2922,6 +3027,16 @@ msgstr ""
 "Dieses Formular braucht JavaScript. Bitte aktiviere es und lade die Seite"
 " neu."
 
+msgid "This link creates an account for:"
+msgstr "Mit diesem Link entsteht ein Konto für:"
+
+msgid ""
+"This link is incomplete or has expired (it is valid for 24 hours). "
+"Request a new one on the page"
+msgstr ""
+"Dieser Link ist unvollständig oder abgelaufen (er gilt 24 Stunden). Einen"
+" neuen bekommst du auf der Seite"
+
 msgid ""
 "This link is invalid or has expired. Sign in and request a new "
 "verification email from your dashboard."
@@ -3065,6 +3180,13 @@ msgstr ""
 "hat."
 
 msgid ""
+"Too many attempts. Please try again in a minute — or, if this account has"
+" had several attempts, in an hour."
+msgstr ""
+"Zu viele Versuche. Bitte versuche es in einer Minute noch einmal — oder, "
+"falls es für dieses Konto schon mehrere Versuche gab, in einer Stunde."
+
+msgid ""
 "Too many attempts. Please try again in a minute — or, if this address has"
 " had several failed sign-ins, in 15 minutes or after resetting your "
 "password."
@@ -3162,6 +3284,9 @@ msgstr "Auf Business upgraden"
 msgid "Upgrade to Pro"
 msgstr "Auf Pro upgraden"
 
+msgid "Use a different address"
+msgstr "Andere Adresse verwenden"
+
 msgid "Use it via the API ↗"
 msgstr "Per API nutzen ↗"
 
@@ -3243,6 +3368,9 @@ msgid ""
 msgstr ""
 "Wir bearbeiten deine Kündigung und bestätigen dir das Vertragsende per "
 "E-Mail."
+
+msgid "We'll email you a link to choose your password."
+msgstr "Wir schicken dir per E-Mail einen Link, mit dem du dein Passwort wählst."
 
 msgid "Welcome back to FileMorph"
 msgstr "Willkommen zurück bei FileMorph"
@@ -3398,6 +3526,12 @@ msgstr ""
 "Source (AGPLv3). Du kannst Dateien ohne Konto konvertieren und sie "
 "kostenlos selbst hosten. Bezahlte gehostete Tarife bieten lediglich mehr "
 "Volumen, größere Dateien und API-Kontingent."
+
+msgid "You already have a FileMorph account"
+msgstr "Du hast schon ein FileMorph-Konto"
+
+msgid "You already have an account"
+msgstr "Du hast schon ein Konto"
 
 msgid ""
 "You already have the maximum number of active API keys. Revoke one you no"
@@ -3658,6 +3792,9 @@ msgstr "E-Mail"
 msgid "e.g. HEIC, Word, MP4 or “heic to jpg”"
 msgstr "z. B. HEIC, Word, MP4 oder „heic in jpg“"
 
+msgid "email"
+msgstr "E-Mail"
+
 msgid "escalation, post-mortem template ↗"
 msgstr "Eskalation, Post-Mortem-Vorlage ↗"
 
@@ -3695,8 +3832,16 @@ msgstr ""
 "Hinweis. Große Batches werden sequentiell innerhalb der Anfrage "
 "verarbeitet."
 
+#, python-brace-format
+msgid "last {days} d"
+msgstr "letzte {days} Tage"
+
 msgid "min 0.05 MB"
 msgstr "min. 0,05 MB"
+
+#, python-brace-format
+msgid "n={count} today"
+msgstr "n={count} heute"
 
 msgid "not applicable"
 msgstr "nicht zutreffend"
@@ -3826,6 +3971,10 @@ msgstr "{count} Fund(e)"
 #, python-brace-format
 msgid "{count} item(s) redacted"
 msgstr "{count} Stelle(n) geschwärzt"
+
+#, python-brace-format
+msgid "{count} started by email"
+msgstr "{count} per E-Mail begonnen"
 
 #, python-brace-format
 msgid "{factor} times the size of the original"

@@ -10,11 +10,13 @@ import shutil
 import signal
 import subprocess
 import zipfile
+import zlib
 from pathlib import Path
 from typing import IO
 
 from app.converters._ghostscript import _GS_BINARY_NAMES
 from app.converters.base import (
+    DOCUMENT_OUTPUT_CAP_TIP,
     BaseConverter,
     EncryptedPdfError,
     InvalidInputError,
@@ -57,18 +59,66 @@ def _in_child(
     The converter runs in a child process with memory and time limits
     (``BaseConverter.run``) and writes into a file next to ``output_path``,
     which is gone again afterwards: once the response starts, only the result
-    may be left in the request's temp folder. A file past ``max_output_bytes``
-    (the caller's output cap) is not read in: a small upload can make the
-    child write hundreds of megabytes.
+    may be left in the request's temp folder. The child writes at most
+    ``max_output_bytes`` (``_write_within``), else the call raises
+    :class:`OutputTooLargeError`: a small upload can make it produce hundreds
+    of megabytes. This process checks the size again before it reads the
+    file in.
     """
     part = output_path.with_name(f"{output_path.stem}.part")
     try:
-        converter.run(input_path, part)
+        converter.run(input_path, part, max_output_bytes=max_output_bytes)
         if max_output_bytes is not None and part.stat().st_size > max_output_bytes:
             raise OutputTooLargeError
         return part.read_bytes().decode("utf-8")
     finally:
         part.unlink(missing_ok=True)
+
+
+def _write_within(path: Path, text: str, max_output_bytes: int | None) -> None:
+    """Write ``text`` to ``path`` as UTF-8, or raise
+    :class:`OutputTooLargeError` without writing anything if it takes more
+    than ``max_output_bytes``."""
+    data = text.encode()
+    if max_output_bytes is not None and len(data) > max_output_bytes:
+        raise OutputTooLargeError
+    path.write_bytes(data)
+
+
+# WeasyPrint renders HTML into a PDF in the app process, without the limits of
+# a child, and needs memory and time in step with the HTML. The HTML it gets
+# (an uploaded HTML file, a mail made into HTML, what a Markdown or Word file
+# becomes) is capped far below the output caps: 10 MB is a few thousand pages
+# of text.
+_MAX_PDF_HTML_BYTES = 10 * 1024 * 1024
+_TOO_LONG_FOR_PDF = (
+    "This document is too long to turn into a PDF in one go. Split it into smaller "
+    "documents and convert them one by one."
+)
+
+
+def _refuse_past_pdf_html_cap(html_bytes: int) -> None:
+    """Refuse HTML of ``html_bytes`` for WeasyPrint past ``_MAX_PDF_HTML_BYTES``
+    (``file_too_complex``)."""
+    if html_bytes > _MAX_PDF_HTML_BYTES:
+        raise InvalidInputError(_TOO_LONG_FOR_PDF, code="file_too_complex")
+
+
+def _html_for_pdf(converter: BaseConverter, input_path: Path, output_path: Path) -> str:
+    """The HTML ``converter`` makes of ``input_path`` in a child process
+    (``_in_child``), for WeasyPrint: past ``_MAX_PDF_HTML_BYTES`` the file is
+    refused (``file_too_complex``)."""
+    try:
+        return _in_child(converter, input_path, output_path, max_output_bytes=_MAX_PDF_HTML_BYTES)
+    except OutputTooLargeError:
+        raise InvalidInputError(_TOO_LONG_FOR_PDF, code="file_too_complex") from None
+
+
+class _DocumentConverter(BaseConverter):
+    """A conversion registered in this module; past the output cap it gets
+    ``DOCUMENT_OUTPUT_CAP_TIP``."""
+
+    output_cap_tip = DOCUMENT_OUTPUT_CAP_TIP
 
 
 # ---------------------------------------------------------------------------
@@ -110,31 +160,102 @@ _COMPLEXITY_FEATURE_TO_LABEL = {
 # and Python's zipfile (mammoth, python-docx) returns no more of a part than
 # that for the two ways Word packs a part, stored and deflated. Some Python
 # versions unpack a part packed any other way (bzip2, LZMA) whole, whatever
-# size the directory states, so such a file is refused too.
+# size the directory states, so such a file is refused too, as is one with an
+# encrypted part (Word encrypts a whole file, which is then no ZIP).
 _MAX_UNPACKED_BYTES = 300 * 1024 * 1024
 _WORD_PACKING = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+_ENCRYPTED_PART = 0x1  # a part's flag bit for encryption
+# The directory lists every part, and zipfile reads all of it into memory,
+# with an object per part, in the app process: a megabyte of upload holds
+# tens of thousands of empty parts. Word's own directory takes a few
+# kilobytes, tens with many images, so a larger one than this is refused
+# before it is read. Its size comes from the record at the end of the file,
+# the one zipfile reads it by.
+_MAX_DIRECTORY_BYTES = 1024 * 1024
 _DOCX_TOO_LARGE = (
     "This Word document is too large to convert once unpacked, or packed in a way "
     "Word doesn't use. Split it into smaller documents, or save it as a PDF in "
     "Word, and try again."
 )
+_DOCX_UNREADABLE = (
+    "Could not read this Word document: it is damaged, protected with a password, or not "
+    "a .docx file. Open it in Word, save it as a .docx without a password, and try again."
+)
+# mammoth follows a document's content, and python-docx the links between
+# its parts, one level inside the other: content nested deep enough (from
+# about 50 tables one inside the other) or a chain of about a thousand linked
+# parts takes more levels than Python allows.
+_DOCX_TOO_DEEP = (
+    "This Word document is nested too deeply to convert here. Open it in Word and save "
+    "it in the format you need from there."
+)
+# What reading a damaged ZIP raises: a broken directory or header
+# (BadZipFile), a name that isn't in the encoding it claims
+# (UnicodeDecodeError), damaged or cut-off packed data (zlib.error, EOFError),
+# a ZIP version or feature zipfile doesn't read (NotImplementedError).
+_DAMAGED_ZIP = (zipfile.BadZipFile, UnicodeDecodeError, zlib.error, EOFError, NotImplementedError)
+
+
+def _directory_bytes(path: Path) -> int | None:
+    """The size of the ZIP directory of ``path`` as the record at its end
+    states it, read as ``zipfile.ZipFile`` reads it; None without one."""
+    try:
+        with path.open("rb") as f:
+            end = zipfile._EndRecData(f)
+    except (zipfile.BadZipFile, OSError):
+        return None
+    return None if end is None else end[zipfile._ECD_SIZE]
 
 
 def _unpacked_within_limit(path: Path) -> bool:
-    """Whether the parts of the ZIP at ``path`` are packed the way Word
-    packs them (``_WORD_PACKING``) and add up to at most
-    ``_MAX_UNPACKED_BYTES`` unpacked, read from its directory without
-    unpacking anything. A file that isn't a readable ZIP passes: whatever
-    reads it next reports that itself."""
+    """Whether the ZIP at ``path`` is packed the way Word packs it, read
+    from its directory without unpacking anything: a directory of at most
+    ``_MAX_DIRECTORY_BYTES``, parts packed as ``_WORD_PACKING`` and not
+    encrypted, together at most ``_MAX_UNPACKED_BYTES`` unpacked. A file
+    that isn't a readable ZIP passes: ``_is_docx`` refuses it next."""
+    directory = _directory_bytes(path)
+    if directory is not None and directory > _MAX_DIRECTORY_BYTES:
+        return False
     try:
         with zipfile.ZipFile(path) as zf:
             parts = zf.infolist()
-    except (zipfile.BadZipFile, OSError):
+    except (*_DAMAGED_ZIP, OSError):
         return True
     return (
-        all(part.compress_type in _WORD_PACKING for part in parts)
+        all(
+            part.compress_type in _WORD_PACKING and not part.flag_bits & _ENCRYPTED_PART
+            for part in parts
+        )
         and sum(part.file_size for part in parts) <= _MAX_UNPACKED_BYTES
     )
+
+
+# Word names a document's main part ``word/document.xml``; some files carry
+# it as ``word/document2.xml`` and so on, which mammoth and python-docx read
+# as well.
+_MAIN_PART = re.compile(r"word/document\d*\.xml")
+
+
+def _is_docx(path: Path) -> bool:
+    """Whether ``path`` looks like a Word document: a ZIP with a main part
+    (``_MAIN_PART``). A ZIP that can't even be listed (a damaged one, a member
+    name that isn't valid UTF-8) is none. Ask after ``_unpacked_within_limit``,
+    which keeps an oversized directory unread."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return any(_MAIN_PART.fullmatch(name) for name in archive.namelist())
+    except Exception:
+        return False
+
+
+def _check_word_file(path: Path) -> None:
+    """Refuse ``path`` unless it is a Word document within the limits, from
+    its ZIP directory alone: first one over them, then one that isn't a .docx
+    (LibreOffice reads many formats and would convert any of them)."""
+    if not _unpacked_within_limit(path):
+        raise InvalidInputError(_DOCX_TOO_LARGE, code="file_too_complex")
+    if not _is_docx(path):
+        raise InvalidInputError(_DOCX_UNREADABLE, code="docx_unreadable")
 
 
 # ``word/document.xml`` is scanned a chunk at a time: unpacked it can be far
@@ -171,7 +292,9 @@ def _detect_docx_complexity(input_path: Path) -> dict[str, bool]:
     XML parts. Probing the namelist + a scan of ``word/document.xml``
     (``_scan_document_xml``) is enough to decide whether the doc carries
     anything mammoth would silently lose. We deliberately don't parse the
-    XML — feature detection is a routing hint, not a validator.
+    XML — feature detection is a routing hint, not a validator. A file whose
+    ``word/document.xml`` can't be unpacked (damaged data or header) is
+    refused here, before either engine gets it.
     """
     flags = {key: False for key in _COMPLEXITY_FEATURE_TO_LABEL}
     try:
@@ -193,10 +316,13 @@ def _detect_docx_complexity(input_path: Path) -> dict[str, bool]:
                 return flags
             with xml:
                 sections, equations, multilevel = _scan_document_xml(xml)
-    except (zipfile.BadZipFile, OSError):
-        # Not a valid DOCX (or unreadable) — let the engine itself raise
-        # a clearer error downstream. No complexity flags = mammoth path.
+    except OSError:
+        # Unreadable here — let the engine itself raise a clearer error
+        # downstream. No complexity flags = mammoth path.
         return flags
+    # ValueError: a part said to start at an offset no file reaches.
+    except (*_DAMAGED_ZIP, ValueError):
+        raise InvalidInputError(_DOCX_UNREADABLE, code="docx_unreadable") from None
 
     # Multi-section layout — more than one ``<w:sectPr>`` means at least
     # one mid-document section break (landscape pages, two-column inserts,
@@ -423,33 +549,47 @@ class _DocxToHtmlBody(BaseConverter):
     memory and time limits (``BaseConverter.run``): a small upload can hold a
     document mammoth needs gigabytes and minutes for. The first line it
     writes is ``1`` if mammoth reported a warning, else ``0``; the HTML
-    follows."""
+    follows, at most ``max_output_bytes``. An image becomes an ``<img>``
+    without its data: WeasyPrint loads none (``_deny_url_fetcher``) and shows
+    the alt text either way, and inlined, images would make the HTML many
+    times the size of the text."""
 
     isolated = True
 
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
+        from xml.parsers.expat import ExpatError  # what mammoth's XML parser raises
+
         import mammoth  # local import — keeps startup fast for self-hosters who only convert images
 
-        with input_path.open("rb") as f:
-            result = mammoth.convert_to_html(f)
+        try:
+            with input_path.open("rb") as f:
+                result = mammoth.convert_to_html(
+                    f, convert_image=mammoth.images.img_element(lambda image: {})
+                )
+        # OSError: a part said to start before the file does. KeyError: a link
+        # to a part that isn't there. ValueError: the document has no body, or
+        # a part said to start at an offset no file reaches.
+        except (*_DAMAGED_ZIP, OSError, ExpatError, KeyError, ValueError):
+            raise InvalidInputError(_DOCX_UNREADABLE, code="docx_unreadable") from None
+        except RecursionError:
+            raise InvalidInputError(_DOCX_TOO_DEEP, code="file_too_complex") from None
         had_warnings = any(m.type == "warning" for m in result.messages)
-        output_path.write_bytes(f"{int(had_warnings)}\n{result.value}".encode())
+        _write_within(
+            output_path, f"{int(had_warnings)}\n{result.value}", kwargs.get("max_output_bytes")
+        )
         return output_path
 
 
-def _convert_via_mammoth(
-    input_path: Path, output_path: Path, *, max_output_bytes: int | None
-) -> bool:
+def _convert_via_mammoth(input_path: Path, output_path: Path) -> bool:
     """Pure-Python fallback: mammoth → HTML (in a child process) → WeasyPrint.
 
     Returns True iff mammoth raised conversion warnings (i.e. structural
     fidelity loss the caller should know about). HTML past
-    ``max_output_bytes`` raises :class:`OutputTooLargeError` before
-    WeasyPrint gets it.
+    ``_MAX_PDF_HTML_BYTES`` is refused before WeasyPrint gets it.
     """
     import weasyprint
 
-    html = _in_child(_DocxToHtmlBody(), input_path, output_path, max_output_bytes=max_output_bytes)
+    html = _html_for_pdf(_DocxToHtmlBody(), input_path, output_path)
     warned, _, html_body = html.partition("\n")
     full_html = (
         "<!DOCTYPE html><html><head>"
@@ -463,7 +603,7 @@ def _convert_via_mammoth(
 
 
 @register(("docx", "pdf"))
-class DocxToPdfConverter(BaseConverter):
+class DocxToPdfConverter(_DocumentConverter):
     """DOCX → PDF with engine selection by configuration + DOCX complexity.
 
     The caller (route handler) inspects ``self.warnings`` after
@@ -482,8 +622,7 @@ class DocxToPdfConverter(BaseConverter):
         # picking up a stale module-level reference.
         from app.core.config import settings
 
-        if not _unpacked_within_limit(input_path):
-            raise InvalidInputError(_DOCX_TOO_LARGE, code="file_too_complex")
+        _check_word_file(input_path)
         flags = _detect_docx_complexity(input_path)
         is_complex = _docx_is_complex(flags)
         soffice = _soffice_available()
@@ -515,9 +654,7 @@ class DocxToPdfConverter(BaseConverter):
                 )
                 self.warnings.append("engine=mammoth_fallback")
                 self.warnings.append("reason=soffice_runtime_error")
-                had = _convert_via_mammoth(
-                    input_path, output_path, max_output_bytes=kwargs.get("max_output_bytes")
-                )
+                had = _convert_via_mammoth(input_path, output_path)
                 self.engine_used = "mammoth"
                 if had:
                     # mammoth flagged structural simplifications. Surface the
@@ -528,9 +665,7 @@ class DocxToPdfConverter(BaseConverter):
             return output_path
 
         # engine == "mammoth"
-        had = _convert_via_mammoth(
-            input_path, output_path, max_output_bytes=kwargs.get("max_output_bytes")
-        )
+        had = _convert_via_mammoth(input_path, output_path)
         self.engine_used = "mammoth"
         if is_complex:
             for feat, present in flags.items():
@@ -545,21 +680,40 @@ class DocxToPdfConverter(BaseConverter):
 # DOCX → TXT
 # ---------------------------------------------------------------------------
 @register(("docx", "txt"))
-class DocxToTxtConverter(BaseConverter):
+class DocxToTxtConverter(_DocumentConverter):
     # In a child process with memory and time limits: python-docx holds the
-    # whole document, several times its unpacked size.
+    # whole document, several times its unpacked size. The text is written
+    # only up to ``max_output_bytes``.
     isolated = True
 
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         from docx import Document  # python-docx
+        from lxml.etree import XMLSyntaxError  # what python-docx's XML parser raises
 
-        if not _unpacked_within_limit(input_path):
-            raise InvalidInputError(_DOCX_TOO_LARGE, code="file_too_complex")
-        # Closed on every path: an upload that is still open can't be deleted on Windows.
-        with input_path.open("rb") as upload:
-            doc = Document(upload)
-        text = "\n".join(p.text for p in doc.paragraphs)
-        output_path.write_text(text, encoding="utf-8")
+        _check_word_file(input_path)
+        try:
+            # Closed on every path: an upload that is still open can't be deleted on Windows.
+            with input_path.open("rb") as upload:
+                paragraphs = Document(upload).paragraphs
+        # KeyError: a part the document needs is missing. ValueError: its main
+        # part is no Word document (python-docx refuses a .docm or .dotx), or a
+        # part said to start at an offset no file reaches. AttributeError: the
+        # document has no body. TypeError: a link between parts has no target.
+        # OSError: a part said to start before the file does.
+        except (
+            *_DAMAGED_ZIP,
+            OSError,
+            XMLSyntaxError,
+            KeyError,
+            ValueError,
+            AttributeError,
+            TypeError,
+        ):
+            raise InvalidInputError(_DOCX_UNREADABLE, code="docx_unreadable") from None
+        except RecursionError:
+            raise InvalidInputError(_DOCX_TOO_DEEP, code="file_too_complex") from None
+        text = "\n".join(p.text for p in paragraphs)
+        _write_within(output_path, text, kwargs.get("max_output_bytes"))
         return output_path
 
 
@@ -567,7 +721,7 @@ class DocxToTxtConverter(BaseConverter):
 # TXT → PDF
 # ---------------------------------------------------------------------------
 @register(("txt", "pdf"))
-class TxtToPdfConverter(BaseConverter):
+class TxtToPdfConverter(_DocumentConverter):
     # In a child process with memory and time limits: reportlab keeps every
     # page in memory until it saves, so a long text holds a lot of it.
     isolated = True
@@ -618,7 +772,7 @@ _TEXT_TOO_LARGE = (
 
 
 @register(("pdf", "txt"))
-class PdfToTxtConverter(BaseConverter):
+class PdfToTxtConverter(_DocumentConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         from app.converters._isolated import spawn
 
@@ -666,7 +820,8 @@ class PdfToTxtConverter(BaseConverter):
 class _MarkdownToHtmlBody(BaseConverter):
     """Markdown → the HTML of its body, in a child process with memory and
     time limits (``BaseConverter.run``): for some input python-markdown needs
-    time that grows with the square of the text, over ten seconds for 40 KB."""
+    time that grows with the square of the text, over ten seconds for 40 KB.
+    It writes the HTML only up to ``max_output_bytes``."""
 
     isolated = True
 
@@ -674,12 +829,12 @@ class _MarkdownToHtmlBody(BaseConverter):
         import markdown
 
         html = markdown.markdown(read_utf8_text(input_path), extensions=["tables", "fenced_code"])
-        output_path.write_bytes(html.encode())
+        _write_within(output_path, html, kwargs.get("max_output_bytes"))
         return output_path
 
 
 @register(("md", "html"))
-class MarkdownToHtmlConverter(BaseConverter):
+class MarkdownToHtmlConverter(_DocumentConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         html = _in_child(
             _MarkdownToHtmlBody(),
@@ -695,16 +850,11 @@ class MarkdownToHtmlConverter(BaseConverter):
 # Markdown → PDF  (via HTML → WeasyPrint)
 # ---------------------------------------------------------------------------
 @register(("md", "pdf"))
-class MarkdownToPdfConverter(BaseConverter):
+class MarkdownToPdfConverter(_DocumentConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
         import weasyprint
 
-        html = _in_child(
-            _MarkdownToHtmlBody(),
-            input_path,
-            output_path,
-            max_output_bytes=kwargs.get("max_output_bytes"),
-        )
+        html = _html_for_pdf(_MarkdownToHtmlBody(), input_path, output_path)
         full_html = (
             "<!DOCTYPE html><html><head>"
             "<style>body{font-family:sans-serif;margin:2cm;line-height:1.6}</style>"
@@ -741,8 +891,9 @@ def _html_source(raw: bytes) -> str | bytes:
 # same format under its short extension (the /convert/html-to-pdf picker
 # offers it), so it shares this class and its guard.
 @register(("html", "pdf"), ("htm", "pdf"))
-class HtmlToPdfConverter(BaseConverter):
+class HtmlToPdfConverter(_DocumentConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
+        _refuse_past_pdf_html_cap(input_path.stat().st_size)
         import weasyprint
 
         html = _html_source(input_path.read_bytes())
@@ -926,9 +1077,11 @@ def _eml_to_html(raw: bytes) -> str:
     (attachments and attached mails don't count; left un-escaped — it *is*
     HTML, and it's rendered with no JS execution + the SSRF guard downstream)
     and falls back to the first escaped ``text/plain`` part, or a placeholder
-    if empty. Parsed with the ``compat32`` policy, which decodes no header on
-    its own: every charset the mail names goes through ``_mail_codec``, and
-    boundaries are read without one (``_MailMessage``).
+    if empty. A text body whose escaped length in characters is past
+    ``_MAX_PDF_HTML_BYTES`` is refused before it is escaped
+    (``file_too_complex``). Parsed with the ``compat32`` policy, which decodes
+    no header on its own: every charset the mail names goes through
+    ``_mail_codec``, and boundaries are read without one (``_MailMessage``).
     """
     import html as html_lib
     from email import policy
@@ -958,11 +1111,18 @@ def _eml_to_html(raw: bytes) -> str:
         body_html = _mail_text(html_part)
     else:
         text = _mail_text(plain_part) if plain_part is not None else ""
-        body_html = (
-            "<pre>" + html_lib.escape(text) + "</pre>"
-            if text.strip()
-            else "<p>(no readable body)</p>"
-        )
+        if text.strip():
+            # Escaping makes the text up to six times as long ("&" becomes
+            # "&amp;", a quote "&quot;"), in this process. Its escaped length
+            # is counted first, in characters (each at least one byte), and a
+            # text whose count is past the cap is refused as it is.
+            longer_by = sum(
+                text.count(char) * (len(html_lib.escape(char)) - 1) for char in "&<>\"'"
+            )
+            _refuse_past_pdf_html_cap(len(text) + longer_by)
+            body_html = "<pre>" + html_lib.escape(text) + "</pre>"
+        else:
+            body_html = "<p>(no readable body)</p>"
 
     return (
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
@@ -977,11 +1137,12 @@ def _eml_to_html(raw: bytes) -> str:
 
 
 @register(("eml", "pdf"))
-class EmlToPdfConverter(BaseConverter):
+class EmlToPdfConverter(_DocumentConverter):
     def convert(self, input_path: Path, output_path: Path, **kwargs) -> Path:
+        full_html = _eml_to_html(input_path.read_bytes())
+        _refuse_past_pdf_html_cap(len(full_html.encode("utf-8")))
         import weasyprint
 
-        full_html = _eml_to_html(input_path.read_bytes())
         weasyprint.HTML(string=full_html, url_fetcher=_deny_url_fetcher()).write_pdf(
             str(output_path)
         )

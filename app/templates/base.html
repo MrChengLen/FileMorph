@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ locale|default('de') }}">
+<html lang="{{ locale|default('de') }}" class="scroll-pt-24 lg:scroll-pt-20">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -64,10 +64,11 @@
 
   {# minimal_chrome — passed only by the /cancel route (§ 312k BGB, BGH I ZR 200/25): that
      confirmation page must not carry the site's offer or navigation links. Header = logo +
-     language switcher, footer = © line + Legal group; menu, auth area, mobile menu, popular
+     language picker, footer = © line + Legal group; menu, auth area, mobile menu, popular
      conversions and the Tools/Product groups are left out. Undefined (falsy) on every other
-     page, so they all keep the full chrome. Nav, mobile menu, footer and cookie notice are
-     print:hidden everywhere so a printed page (the cancellation receipt) shows only <main>.
+     page, so they all keep the full chrome. The nav (the mobile menu opens inside it), the
+     footer and the cookie notice are print:hidden everywhere so a printed page (the
+     cancellation receipt) shows only <main>.
      The body is print:bg-white on minimal_chrome pages ONLY: with "Background graphics" on,
      the dark body would print dark and swallow the receipt's black heading. On every other
      page that dark body is what keeps their light text legible when graphics are on (with
@@ -78,101 +79,97 @@
   <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-brand-dark focus:px-4 focus:py-2 focus:text-white">{{ _('Skip to main content') }}</a>
   {% endif %}
   <!-- B-4: Shared navbar -->
-  {# Its inner row is the page frame (max-w-page and the 16 / 24 / 32 px
-     gutters), the same as every <main> (_components/page.html) and the footer,
-     so logo, content and footer start on one edge. #}
-  <nav class="border-b border-hairline print:hidden">
-    <div class="mx-auto flex w-full max-w-page items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-    <a href="{{ localized_url('/', current_prefix) }}" class="flex items-center gap-3">
-      <svg class="w-8 h-8 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-          d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-      </svg>
-      <span class="text-xl font-bold tracking-tight">FileMorph</span>
-    </a>
+  {# The bar stays at the top while the page scrolls: sticky, with a background of
+     its own so the page does not show through. z-40 puts it above the page and the
+     cookie bar (z-30), which its open menu may reach down to on a short screen, and
+     below the skip link (z-50). It is 77 px high below 1024 px
+     (a 44-px button, the gutters and the line) and 65 px from there; the scroll-pt-*
+     classes on <html> keep an anchor such as /#self-hosted from landing under it.
+     Its first child, the row, is the page frame (max-w-page and the 16 / 24 / 32 px
+     gutters), the same as every <main> (_components/page.html) and the footer, so
+     logo, content and footer start on one edge. The mobile menu is its second
+     child: it opens inside the bar. #}
+  <nav class="sticky top-0 z-40 border-b border-hairline bg-surface-page print:hidden">
+    <div class="mx-auto flex w-full max-w-page items-center justify-between px-4 py-4 sm:px-6 lg:px-8 lg:py-2.5">
+      <a href="{{ localized_url('/', current_prefix) }}" class="flex items-center gap-3">
+        <svg class="w-8 h-8 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+        </svg>
+        <span class="text-xl font-bold tracking-tight">FileMorph</span>
+      </a>
+      {# Everything on the right sits in one block, so the space between its items is
+         set in one place: 8 px on a phone (language choice, Menu button) and 24 px
+         from 1024 px (links, language choice, Sign In). #}
+      <div class="flex items-center gap-2 lg:gap-6">
+        {% if not minimal_chrome %}
+        {# From 1024 px the links sit in the bar: at 768 px they wrapped onto two
+           lines. Below that they are in the mobile menu. #}
+        <div id="nav-menu" class="hidden lg:flex items-center gap-6 text-sm">
+          <a href="{{ localized_url('/tools', current_prefix) }}" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('Tools') }}</a>
+          {# Ungated: points to the always-rendered #self-hosted section on the
+             homepage, so the OSS/self-host story is reachable on every
+             deployment (incl. self-host where /enterprise 404s). #}
+          <a href="{{ localized_url('/', current_prefix) }}#self-hosted" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('Self-host') }}</a>
+          {% if pricing_enabled %}<a href="{{ localized_url('/pricing', current_prefix) }}" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('Pricing') }}</a>{% endif %}
+          {% if pricing_enabled %}<a href="{{ localized_url('/enterprise', current_prefix) }}" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('For organizations') }}</a>{% endif %}
+          <a href="/docs" target="_blank" rel="noopener" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('API Docs') }}</a>
+          <a href="https://github.com/MrChengLen/FileMorph" target="_blank" rel="noopener"
+             class="text-ink-muted hover:text-ink-strong transition-colors">GitHub</a>
+        </div>
+        {% endif %}
+        {# The language choice is not part of #nav-menu, so it is in the bar at every
+           width, on the minimal_chrome pages too: there it is the only item next to
+           the logo (no links, no Menu button). #}
+        {% include "partials/language_picker.html" %}
+        {% if not minimal_chrome and accounts_enabled() %}
+        {# Sign In only: registering is reachable from the login page, the
+           pricing page and the developer teaser, not from the main navigation.
+           Without accounts neither auth container renders, so auth.js has
+           nothing to fill. #}
+        <div id="nav-auth-desktop" class="hidden lg:flex items-center gap-3 text-sm">
+          <a href="{{ localized_url('/login', current_prefix) }}" class="text-sm text-ink-soft hover:text-ink-strong transition-colors">{{ _('Sign In') }}</a>
+        </div>
+        {% endif %}
+        {% if not minimal_chrome %}
+        {# Below 1024 px the menu sits behind this button: it says "Menu" in words
+           (an icon alone is easy to miss) and is 44 px high for a thumb. nav.js
+           keeps aria-expanded in step, closes the menu on Escape, when one of its
+           links is followed, when the keyboard focus leaves the bar and on a tap
+           or a file dragged in beside it (#nav-backdrop). #}
+        <button type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-mobile-menu"
+          class="lg:hidden inline-flex items-center gap-2 min-h-11 px-3 rounded-control border border-hairline-strong text-sm text-ink-soft hover:text-ink-strong hover:border-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+          {{ _('Menu') }}
+        </button>
+        {% endif %}
+      </div>
+    </div>
     {% if not minimal_chrome %}
-    {# Below 1024 px the menu sits behind this button: it says "Menu" in words
-       (an icon alone is easy to miss) and is 44 px high for a thumb. nav.js
-       keeps aria-expanded in step and closes the menu on Escape. #}
-    <button type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-mobile-menu"
-      class="lg:hidden inline-flex items-center gap-2 min-h-11 px-3 rounded-control border border-hairline-strong text-sm text-ink-soft hover:text-ink-strong hover:border-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-      </svg>
-      {{ _('Menu') }}
-    </button>
+    {# Below 1024 px: one link per 44-px row, on the same 16 / 24 px gutter as the
+       page. It opens inside the bar and takes its background and print:hidden from
+       it. It is no taller than the screen below the bar (5rem is the bar's 77 px
+       rounded up; dvh follows a phone's moving address bar, vh is the fallback for
+       browsers without it) and scrolls on its own beyond that, e.g. on a phone held
+       sideways. #}
+    <div id="nav-mobile-menu" class="hidden lg:hidden max-h-[calc(100vh-5rem)] supports-[height:100dvh]:max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-hairline px-4 py-2 sm:px-6 text-sm">
+      <a href="{{ localized_url('/tools', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Tools') }}</a>
+      <a href="{{ localized_url('/', current_prefix) }}#self-hosted" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Self-host') }}</a>
+      {% if pricing_enabled %}<a href="{{ localized_url('/pricing', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Pricing') }}</a>{% endif %}
+      {% if pricing_enabled %}<a href="{{ localized_url('/enterprise', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('For organizations') }}</a>{% endif %}
+      <a href="/docs" target="_blank" rel="noopener" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('API Docs') }}</a>
+      <a href="https://github.com/MrChengLen/FileMorph" target="_blank" rel="noopener"
+         class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">GitHub ↗</a>
+      {% if accounts_enabled() %}
+      <div id="nav-auth-mobile">
+        <a href="{{ localized_url('/login', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Sign In') }}</a>
+      </div>
+      {% endif %}
+    </div>
     {% endif %}
-    {# Minimal chrome: no menu links and no hamburger, so the language switcher is the only
-       item and stays visible at every width. Otherwise the full bar starts at 1024 px: at
-       768 px its items wrapped onto two lines. #}
-    <div id="nav-menu" class="{% if minimal_chrome %}flex{% else %}hidden lg:flex{% endif %} items-center gap-6 text-sm">
-      {% if not minimal_chrome %}
-      <a href="{{ localized_url('/tools', current_prefix) }}" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('Tools') }}</a>
-      {# Ungated: points to the always-rendered #self-hosted section on the
-         homepage, so the OSS/self-host story is reachable on every
-         deployment (incl. self-host where /enterprise 404s). #}
-      <a href="{{ localized_url('/', current_prefix) }}#self-hosted" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('Self-host') }}</a>
-      {% if pricing_enabled %}<a href="{{ localized_url('/pricing', current_prefix) }}" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('Pricing') }}</a>{% endif %}
-      {% if pricing_enabled %}<a href="{{ localized_url('/enterprise', current_prefix) }}" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('For organizations') }}</a>{% endif %}
-      <a href="/docs" target="_blank" class="text-ink-muted hover:text-ink-strong transition-colors">{{ _('API Docs') }}</a>
-      <a href="https://github.com/MrChengLen/FileMorph" target="_blank"
-         class="text-ink-muted hover:text-ink-strong transition-colors">GitHub</a>
-      {% endif %}
-      <div role="group" aria-label="{{ _('Language') }}" class="flex items-center gap-2{% if not minimal_chrome %} border-l border-hairline pl-4{% endif %}">
-        <a href="{{ localized_url(base_path, 'de') }}"
-           hreflang="de"
-           aria-label="{{ _('Switch to German') }}"
-           {% if locale == 'de' %}aria-current="true"{% endif %}
-           class="text-xs uppercase tracking-wider {% if locale == 'de' %}text-ink-strong font-semibold{% else %}text-ink-faint hover:text-ink-soft{% endif %} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-control">DE</a>
-        <span class="text-hairline-strong" aria-hidden="true">|</span>
-        <a href="{{ localized_url(base_path, 'en') }}"
-           hreflang="en"
-           aria-label="{{ _('Switch to English') }}"
-           {% if locale == 'en' %}aria-current="true"{% endif %}
-           class="text-xs uppercase tracking-wider {% if locale == 'en' %}text-ink-strong font-semibold{% else %}text-ink-faint hover:text-ink-soft{% endif %} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-control">EN</a>
-      </div>
-      {% if not minimal_chrome and accounts_enabled() %}
-      {# Sign In only: registering is reachable from the login page, the
-         pricing page and the developer teaser, not from the main navigation.
-         Without accounts neither auth container renders, so auth.js has
-         nothing to fill. #}
-      <div id="nav-auth-desktop" class="flex items-center gap-3">
-        <a href="{{ localized_url('/login', current_prefix) }}" class="text-sm text-ink-soft hover:text-ink-strong transition-colors">{{ _('Sign In') }}</a>
-      </div>
-      {% endif %}
-    </div>
-    </div>
   </nav>
-  {% if not minimal_chrome %}
-  {# Below 1024 px: one link per 44-px row, on the same 16 / 24 px gutter as the page. #}
-  <div id="nav-mobile-menu" class="hidden lg:hidden border-t border-hairline bg-surface-page px-4 py-2 sm:px-6 text-sm print:hidden">
-    <a href="{{ localized_url('/tools', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Tools') }}</a>
-    <a href="{{ localized_url('/', current_prefix) }}#self-hosted" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Self-host') }}</a>
-    {% if pricing_enabled %}<a href="{{ localized_url('/pricing', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Pricing') }}</a>{% endif %}
-    {% if pricing_enabled %}<a href="{{ localized_url('/enterprise', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('For organizations') }}</a>{% endif %}
-    <a href="/docs" target="_blank" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('API Docs') }}</a>
-    <a href="https://github.com/MrChengLen/FileMorph" target="_blank"
-       class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">GitHub ↗</a>
-    <div role="group" aria-label="{{ _('Language') }}" class="mt-2 flex items-center gap-3 border-t border-hairline pt-2">
-      <a href="{{ localized_url(base_path, 'de') }}"
-         hreflang="de"
-         aria-label="{{ _('Switch to German') }}"
-         {% if locale == 'de' %}aria-current="true"{% endif %}
-         class="inline-flex min-h-11 items-center px-1 text-xs uppercase tracking-wider {% if locale == 'de' %}text-ink-strong font-semibold{% else %}text-ink-faint{% endif %}">DE</a>
-      <span class="text-hairline-strong" aria-hidden="true">|</span>
-      <a href="{{ localized_url(base_path, 'en') }}"
-         hreflang="en"
-         aria-label="{{ _('Switch to English') }}"
-         {% if locale == 'en' %}aria-current="true"{% endif %}
-         class="inline-flex min-h-11 items-center px-1 text-xs uppercase tracking-wider {% if locale == 'en' %}text-ink-strong font-semibold{% else %}text-ink-faint{% endif %}">EN</a>
-    </div>
-    {% if accounts_enabled() %}
-    <div id="nav-auth-mobile">
-      <a href="{{ localized_url('/login', current_prefix) }}" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">{{ _('Sign In') }}</a>
-    </div>
-    {% endif %}
-  </div>
-  {% endif %}
 
   {# Skip-link target, right before each page's own <main>. #}
   <div id="main-content" tabindex="-1" class="outline-none"></div>
@@ -182,6 +179,16 @@
   <div id="fm-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   {% block content %}{% endblock %}
   {% include "partials/cookie_notice.html" %}
+  {% if not minimal_chrome %}
+  {# A tap beside the open phone menu lands on this layer, and nav.js closes the
+     menu; the tap does nothing else. Passed on to the page, it would land after
+     the closing menu had moved the page up, on whatever then lay under the
+     finger. It shows with the menu, so never from 1024 px. Under the bar (z-40)
+     and its menu; over the page and the cookie bar, which has the same z-30 but
+     comes earlier in the page. top-0, right-0, bottom-0 and w-full span the
+     screen in classes the stylesheet already has. #}
+  <div id="nav-backdrop" class="hidden lg:hidden fixed top-0 right-0 bottom-0 w-full z-30" aria-hidden="true"></div>
+  {% endif %}
   {# The footer sits at the bottom of every page: the body is a flex column and
      mt-auto takes up the free space on a short page. Its inner block is the
      same page frame as the header and every <main>. Links are 44-px rows on a
@@ -229,8 +236,8 @@
               <a href="{{ localized_url('/', current_prefix) }}#self-hosted" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Self-host') }}</a>
               {% if pricing_enabled %}<a href="{{ localized_url('/pricing', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Pricing') }}</a>{% endif %}
               {% if pricing_enabled %}<a href="{{ localized_url('/enterprise', current_prefix) }}" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('For organizations') }}</a>{% endif %}
-              <a href="/docs" target="_blank" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('API Docs') }}</a>
-              <a href="https://github.com/MrChengLen/FileMorph" target="_blank" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">GitHub ↗</a>
+              <a href="/docs" target="_blank" rel="noopener" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('API Docs') }}</a>
+              <a href="https://github.com/MrChengLen/FileMorph" target="_blank" rel="noopener" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">GitHub ↗</a>
               {% if status_page_url %}<a href="{{ status_page_url }}" target="_blank" rel="noopener noreferrer" class="block py-3 sm:py-0.5 text-ink-faint hover:text-ink-soft transition-colors">{{ _('Status page') }} ↗</a>{% endif %}
             </nav>
           </div>

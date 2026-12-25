@@ -173,7 +173,9 @@ regression guard in
   failure mode — the shipped default, where all traffic shares a
   single bucket per endpoint. The account endpoints (API keys,
   billing, email language, a new verification email) count per
-  signed-in account, so they stay per user either way. Rejected
+  signed-in account, so they stay per user either way; deleting an
+  account counts per account on top of its limit per IP, at five
+  requests an hour. Rejected
   `X-API-Key` attempts have their own budget: past 30 per minute
   per IP they get `429` instead of `401`, while a valid key is
   never refused. Emails with an account link (registration, a new
@@ -181,9 +183,18 @@ regression guard in
   address a day across the three routes, whatever the IP or
   account; the count is kept under a keyed hash of the address.
   Failed sign-ins are capped the same way, at 10 per address in
-  15 minutes, and sign-in, registration, a password reset request
-  and the contact and cancellation forms also count an IPv6 client
-  per /48 network.
+  15 minutes, and sign-in, registration, finishing a registration
+  from its link, a password reset request and the contact and
+  cancellation forms also count an IPv6 client per /48 network.
+  Every request a route's limit or the
+  failed-sign-in budget refuses adds one to a daily counter named
+  after the route and the limit (`refused.login.address`,
+  `refused.login.ip`, `refused.login.ipv6-48`, …) — never an
+  address, an IP or a key — and the cockpit shows the refused
+  sign-ins per day; a rejected API key and an email over its budget
+  are not counted. The first refusal of an address in 15 minutes is
+  also written to the audit log as `auth.login.refused`, linked to
+  the account the address belongs to, if there is one.
   The per-endpoint limits are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
 
@@ -302,7 +313,11 @@ makes itself, taking only their number from the child, and only plain files,
 together at most the caller's output cap. A page selection or
 PDF the user can fix comes back from extract and split as data with the
 route's error code. WeasyPrint still renders HTML to PDF in the app process
-(Markdown → PDF, DOCX → PDF through mammoth, HTML → PDF, EML → PDF).
+(Markdown → PDF, DOCX → PDF through mammoth, HTML → PDF, EML → PDF). The
+HTML it gets, whether uploaded, made from a mail or written by the Markdown
+and mammoth steps, has a cap of its own, far below the output caps: HTML
+over 10 MB (a few thousand pages of text) gets a `400` (`file_too_complex`)
+before WeasyPrint sees it.
 Inserting pages into a PDF (`/pdf/insert`) reads, checks and combines the
 two files in such a child too: stopped after 30 seconds, capped at 1 GiB of
 address space and 1 GiB per file written, and a `400` with `pdf_too_complex`
@@ -310,6 +325,11 @@ past them (a Word file's LibreOffice run, at most 60 seconds, comes first).
 No PDF is read in the app process. The child writes the result only up to
 the caller's output cap, and an input it refuses comes back as data naming
 the form field, so each error still says which input it is about.
+PDF → PDF/A parses the PDF in two such children, one before Ghostscript that
+checks it opens and one after it that writes the PDF/A markers: stopped after
+10 and 20 seconds, capped at 3 GiB of address space and 1 GiB per file
+written, and a `400` with `file_too_complex` past them; `tests/test_pdfa.py`
+pins what PDF/A does at these limits and at Ghostscript's.
 `tests/test_isolated_conversions.py` pins the limits, the environment and how
 the child's errors come back.
 
@@ -372,9 +392,22 @@ LibreOffice's worker process (`soffice.bin`) is killed along with the launcher
 The PDF/A re-render runs only on an upload whose first non-blank bytes are the
 `%PDF-` header (`_has_pdf_header` in `app/converters/pdfa.py`); any other upload
 is refused with a caller-safe `400` before that stage, so only files that
-present as PDFs reach Ghostscript.
+present as PDFs reach Ghostscript. On Linux Ghostscript starts through
+`app/converters/_limited_exec.py`, as ffmpeg does (see "Audio and video
+conversions: ffmpeg's limits"), capped at 2 GiB of address space, 1 GiB per
+file written and slightly more CPU time than its 60-second time limit. It
+reads no stdin, and what it writes, which grows with the PDF and can quote
+it, never enters the app's memory: only a debugging instance (`APP_DEBUG`)
+reads its error messages. When it stops at a limit, as on any other
+Ghostscript failure, the conversion takes the markup-only path, and the log
+says how Ghostscript ended (its exit status, the signal that stopped it or
+the time limit), not which file it was. At the memory limit an allocation
+fails, which Ghostscript handles like any other error: it stops with an exit
+status, or it gets past it, as on a page it fails to draw, and the PDF/A may
+then lack that content.
 
 `tests/test_office_gs_isolation.py` pins the subprocess environment,
+Ghostscript's limits and what it reads and keeps,
 `tests/test_office_timeout.py` the stop at the time limit, and
 `.github/workflows/docker-pr.yml` exercises a DOCX→PDF conversion and a time
 limit on the office image.
@@ -420,8 +453,23 @@ refused before anything unpacks it: a `400` with `file_too_complex`, on
 `/pdf/insert` with `word_not_converted`. Python's `zipfile`, through which
 mammoth and python-docx read the file, never returns more of a stored or
 deflated part than the directory states; a file with a part packed any
-other way (bzip2, LZMA; Word never writes one) is refused the same way.
-The DOCX → PDF router reads `word/document.xml` a megabyte at a time.
+other way (bzip2, LZMA; Word never writes one) is refused the same way,
+as is one with an encrypted part or a ZIP directory over 1 MB: `zipfile`
+reads the whole directory into the app process, an object per part, and a
+megabyte holds tens of thousands of empty parts, while Word's own directory
+takes a few kilobytes. Its size comes from the record at the end of the
+file, before the directory is read. A file that isn't a ZIP, or whose
+ZIP directory lists no Word main part (`word/document.xml`,
+`word/document2.xml` and so on), such as a renamed RTF or DOC, gets a `400`
+with `docx_unreadable` (on `/pdf/insert`: `word_not_converted`) before
+either engine runs: LibreOffice picks its importer from the content, not
+the name. The check goes by that list alone, not by what the parts hold. A
+file whose ZIP directory or `word/document.xml` is damaged gets the same
+`400`, as does damage that mammoth or python-docx meet later. Content
+nested deeper than mammoth can follow (from about 50 tables one inside
+the other) and parts linked in a chain longer than python-docx can follow
+(about a thousand) get a `400` with `file_too_complex`. The DOCX → PDF
+router reads `word/document.xml` a megabyte at a time.
 
 ### Image formats
 
@@ -766,8 +814,10 @@ mechanically.
   address.
 - **Self-service account deletion** lives at `DELETE
   /api/v1/auth/account` (Art. 17 GDPR), fully self-service on both
-  paths: three-field re-confirmation (`password`, `confirm_email`,
-  `confirm_word="DELETE"`), a last-active-admin guard returning 409,
+  paths: a last-active-admin guard returning 409, three-field
+  re-confirmation (`password`, `confirm_email`,
+  `confirm_word="DELETE"`) with every refusal for the password or the
+  address in the audit log (`auth.account_deletion.failure`),
   and a confirmation email after commit (204 on success). Free /
   never-paid accounts get a full hard-delete: `api_keys` rows are
   removed, and `file_jobs` and `usage_records` actor IDs are nulled
@@ -831,9 +881,10 @@ to be effective. The following list is grouped by importance.
    `app/core/rate_limit.py`), the block one connection usually
    gets, so switching addresses inside it keeps the same budget;
    a connection with a larger block (/56, /48) still gets one
-   budget per /64 in it, except on sign-in, registration, a
-   password reset request and the contact and cancellation forms,
-   which also count per /48 (and sign-in per email address). IPv4
+   budget per /64 in it, except on sign-in, registration,
+   finishing a registration from its link, a password reset
+   request and the contact and cancellation forms, which also
+   count per /48 (and sign-in per email address). IPv4
    visitors who reach the app through an inbound IPv4-to-IPv6
    translator (SIIT-DC, NAT46) arrive from one /64 and share one
    budget, unless a proxy in front passes on their own address.
@@ -897,7 +948,8 @@ to be effective. The following list is grouped by importance.
    `/auth/login` per IP, per IPv6 /48 and per email address, each
    instance in its own memory; fail2ban, Caddy's rate-limit module,
    or nginx's `limit_req` against `/auth/login` add a layer in front
-   of it that also spans several instances.
+   of it that also spans several instances. How often the app refuses
+   a sign-in is counted per day and shown in the cockpit.
 9. **Encrypt Postgres backups at rest** (Cloud Edition).
    Backups contain bcrypt-hashed passwords and API-key hashes;
    neither is reversible, but both are sensitive in aggregate.
@@ -931,6 +983,18 @@ an external Redis backend, which is not currently installed.
 Single-instance deployments are not affected, though a restart
 starts every count afresh.
 
+### Failed sign-ins can hold up the owner's sign-in
+
+Failed sign-ins count per email address
+(`app/core/login_budget.py`), so whoever keeps guessing at an
+address holds up its owner's new sign-ins while they go on and for
+up to 15 minutes after. API keys and sessions already signed in
+keep working. A password reset ends the wait unless the guessing
+goes on, and it also ends every existing sign-in. The trade-off is
+intentional: telling the owner's browser apart from a guesser's
+would take a sign-in marker that stays in the browser after
+sign-out, and FileMorph keeps none.
+
 ### Stripe webhook coverage
 
 The webhook handler dispatches on `customer.subscription.created`,
@@ -943,13 +1007,21 @@ renewal doesn't need a separate handler to take effect.
 
 ### Email verification
 
-Registration dispatches a fire-and-forget verification email to
-the address the caller registered with. The link carries a JWT
-bound to the email at issuance (`eat` claim, 7-day TTL) — a later
-email change silently invalidates the link without a per-token DB
-row. `POST /auth/verify-email` and `POST /auth/resend-verification`
-land the result. Because registering mails whatever address is typed
-in, registration, `resend-verification` and `forgot-password` together
+Where the server sends mail (SMTP set up), registering creates no
+account: `POST /auth/register` answers every address with the same
+`202` and mails a new address a sign-up link, the owner of a taken
+one a note that the account exists, so the answer does not tell
+whether an address has an account. The link carries a JWT with the
+address (`eml` claim, 24-hour TTL); `POST /auth/complete-registration`
+with it and a password creates the account, its address confirmed.
+Without SMTP no link could arrive: the account is created at once, its
+address unconfirmed, and `POST /auth/register` answers `409` for a
+taken address. An unconfirmed address is confirmed with a
+verification link, a JWT bound to the email at issuance (`eat` claim,
+7-day TTL) — a later email change silently invalidates the link
+without a per-token DB row. `POST /auth/verify-email` and
+`POST /auth/resend-verification` land the result. Because registering
+mails whatever address is typed in, registration, `resend-verification` and `forgot-password` together
 send at most 10 emails to one address in 24 hours
 (`app/core/mail_budget.py`); a new IP address, or deleting the account
 and registering again, starts no new count. Verification is **not**
@@ -994,7 +1066,9 @@ Grafana stack that scrapes it (scrape config, dashboards-as-code,
 alert rules for uptime / error-rate / p95 latency) lives in the
 private `filemorph-ops` repo and is tracked as a follow-up. Until
 it is deployed there is no alerting on rate-limit hits, error
-rates, or latency percentiles. Treat the dashboard/alert layer as
+rates, or latency percentiles: the requests a route's limit refuses
+are counted per day and the refused sign-ins shown in the cockpit, but
+nothing raises an alert on them. Treat the dashboard/alert layer as
 a prerequisite for running the metrics endpoint unattended in
 production — wire your own scrape + alerting stack against the
 metric families in [`self-hosting.md`](./self-hosting.md#monitoring--metrics)
@@ -1098,11 +1172,16 @@ lockfile, not `requirements.txt`, is what the image installs.
 
 ### Accepted advisories
 
-No Python advisory is currently allow-listed in CI. A finding that is
-genuinely unfixable upstream and not reachable here would be
-allow-listed with `--ignore-vuln` in `.github/workflows/ci.yml`, with
-its reasoning next to the `pip-audit` step and a row here naming the
-reason and a re-evaluation trigger.
+One Python advisory is currently allow-listed in CI. A finding that is
+genuinely unfixable upstream and not reachable here is allow-listed
+with `--ignore-vuln` in `.github/workflows/ci.yml` and its weekly copy
+`.github/workflows/deps-latest.yml`, with its reasoning next to the
+`pip-audit` step and a row here naming the reason and when to
+re-evaluate it:
+
+| Advisory | Affected component | Reason | Re-evaluate |
+|---|---|---|---|
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | Pillow 13.0.0 (`requirements.lock`) | Moderate (CVSS 4.0 5.7); `ImageMath` checks its integer division and modulo for a zero divisor but not for `INT32_MIN` divided by `-1`, which raises a hardware exception and ends the process. No Pillow release fixes it yet. Not reachable here: FileMorph never calls `ImageMath`, Pillow 13.0.0 calls it nowhere itself, and neither does any other locked package that imports Pillow; `tests/test_supply_chain_hygiene.py` fails if FileMorph starts calling `ImageMath` or the lockfile moves off Pillow 13.0.0 while the ignore stands. Added 2026-12-22 | 2027-01-21 and at each release (Medium in [`docs/patch-policy.md`](./patch-policy.md)); dropped with the first Pillow release that fixes it |
 
 The vendored browser code is checked against OSV by
 `scripts/check_vendor_advisories.py`. Its `ACCEPTED` list holds these
@@ -1145,6 +1224,7 @@ For readers who want to jump directly to the code:
 | Rate limiter | `app/core/rate_limit.py` |
 | Account emails per address | `app/core/mail_budget.py` |
 | Failed sign-ins per address | `app/core/login_budget.py` |
+| Counting refused requests | `app/core/rate_limit.py` (`rate_limit_exceeded`, `count_refusal`) |
 | Magic-byte deny-list | `app/core/processing.py` (`BLOCKED_MAGIC`); enforced in `app/api/routes/convert.py`, `compress.py`, `pdf_pages.py` + `ai.py` |
 | Image-format allow-list | `app/core/image_hardening.py` (`IMAGE_INPUT_FORMATS`, `open_image`) |
 | Audio/video demuxer and decoder allow-lists, frame size limit | `app/converters/_ffmpeg.py` (`INPUT_DEMUXERS`, `INPUT_DECODERS`, `MAX_PIXELS`, `media_input`) |
@@ -1164,7 +1244,7 @@ For readers who want to jump directly to the code:
 
 ---
 
-*Last revised 2026-12-05. The findings synthesised here are
+*Last revised 2026-12-22. The findings synthesised here are
 sourced from the static code review dated 2026-04-19 and the
 current state of the repository. The 2026-09-28 revision corrects
 drift against the code: the account-deletion section now reflects
@@ -1190,4 +1270,6 @@ gate ask OSV as well and cover the lockfiles of CI's own tools; the
 revision accepts GHSA-qm7q-q8h9-jg8q, which no Swagger UI release fixes
 yet, against that DOMPurify 3.4.17 until 2026-12-31; the 2026-12-05
 revision moves that date to 2027-02-26 and accepts GHSA-hrxw-jjj6-2g2j
-(High), which no Swagger UI release fixes either, until the same date.*
+(High), which no Swagger UI release fixes either, until the same date;
+the 2026-12-22 revision allow-lists CVE-2026-137940 (`pillow`), which no
+Pillow release fixes yet.*

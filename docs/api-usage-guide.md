@@ -61,7 +61,7 @@ callers are also accepted — you get the `anonymous` tier.
 ### Auth flow
 
 ```
-┌──────────┐  POST /auth/register or /auth/login   ┌────────────┐
+┌──────────┐  POST /auth/login (or sign-up link)   ┌────────────┐
 │  Client  │ ────────────────────────────────────► │  FileMorph │
 │          │ ◄──── { access_token, refresh_token } │            │
 └──────────┘                                       └────────────┘
@@ -85,15 +85,25 @@ callers are also accepted — you get the `anonymous` tier.
 ### Register and log in
 
 ```bash
-# Register — returns tokens immediately, no email confirmation gate
+# Register: you get an email with a link to choose your password. The answer
+# is the same whether or not the address has an account.
 curl -X POST https://api.filemorph.io/api/v1/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"a-strong-password"}'
+  -d '{"email":"you@example.com"}'
+
+# Response (202 Accepted)
+# { "message": "Check your inbox for an email with the next step." }
+
+# Open the link and choose a password: you are signed in. Or finish here with
+# the token from the link (the part after "#token="), valid for 24 hours:
+curl -X POST https://api.filemorph.io/api/v1/auth/complete-registration \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<token-from-the-link>","password":"a-strong-password"}'
 
 # Response (201 Created)
 # { "access_token": "eyJ…", "refresh_token": "eyJ…", "token_type": "bearer" }
 
-# Or log in if you already have an account
+# Log in once you have an account
 curl -X POST https://api.filemorph.io/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"you@example.com","password":"a-strong-password"}'
@@ -525,7 +535,10 @@ Common per-file `error_message` values:
   [What happens at each cap](#what-happens-at-each-cap)):
   `"Output too large (N MB > M MB cap). Try WebP/AVIF.
   Register free for a higher cap."` On `/compress/batch` the hint starts
-  with `"Lower the quality."` instead of "Try WebP/AVIF.".
+  with `"Lower the quality."` instead of "Try WebP/AVIF.". A document
+  conversion (from DOCX, TXT, PDF, Markdown, HTML or EML) names
+  `"Split the document into smaller files and convert them one by one."`
+  instead.
 - `"Output too large (over the M MB cap). Split the table. Self-host
   FileMorph for a higher cap."` (without an account: `"Output too large
   (over the M MB cap). Split the table. Register free for a higher
@@ -657,7 +670,9 @@ database), every message below names self-hosting instead of
   up to 10 files per request."`).
 - **Output cap exceeded** → `413` with `"Output too large (N MB > M MB
   cap)."` plus a hint — on `/convert`, try a more efficient target
-  (WebP/AVIF for images, FLAC for audio); on `/compress`,
+  (WebP/AVIF for images, FLAC for audio), or for a document (from DOCX,
+  TXT, PDF, Markdown, HTML or EML) "Split the document into smaller files
+  and convert them one by one"; on `/compress`,
   `"Lower the quality. Self-host FileMorph for a higher cap."` (without
   an account: `"Lower the quality. Register free for a higher cap."`).
   Note this is checked
@@ -668,7 +683,8 @@ database), every message below names self-hosting instead of
   413 reads `"Output too large (over the M MB cap)."` with the hint
   "Split the table into smaller files and convert them one by one".
   `/pdf/split` stops the same way, with the hint "Extract a smaller page
-  range".
+  range", and so do Markdown → HTML and DOCX → TXT, with the hint "Split
+  the document into smaller files and convert them one by one".
 - **Concurrent requests exceeded** → `429 Too Many Requests` with a
   `Retry-After` header (seconds).
 - **Monthly API calls used up** → `429` with a `Retry-After` header
@@ -719,7 +735,7 @@ array describing each invalid field. Two responses look different:
 | `400` | Bad request, e.g. filename without extension, blocked file type, a text file that isn't UTF-8, batch over tier | No — fix the request |
 | `401` | An `X-API-Key` that isn't valid, or a missing or expired JWT on an account endpoint (`/auth/me`, `/keys`, `/billing/*`). File endpoints never answer `401` for a missing or expired JWT — they run anonymously | No — check the key or refresh the JWT |
 | `403` | Authenticated but not allowed (admin-only routes) | No |
-| `409` | Conflict — email already registered, or the account already has 25 active API keys (revoke one first) | No |
+| `409` | Conflict — the address has an account already (a sign-up link used a second time; registering on a server that sends no mail), or the account already has 25 active API keys (revoke one first) | No |
 | `413` | Request, file or output exceeds a cap | No — reduce size, register free or self-host |
 | `415` | `target_size_kb` on a format other than JPEG, WebP or AVIF (PNG, TIFF, video), or a form body declared in a charset other than UTF-8 | No — leave out `target_size_kb` (video then compresses by `quality`, PNG and TIFF losslessly), or send the form as UTF-8 |
 | `422` | Missing or invalid field, `target_formats` count ≠ `files` count, unsupported format pair, or batch where every file failed | No — fix the request (for a batch, check each file's `error_message`) |
@@ -761,12 +777,17 @@ only resets at 00:00 UTC on the 1st of next month, so its
 a wait exceeds `max_wait`. Other `5xx` back off exponentially. The
 `429` for too many rejected API keys also sends `Retry-After`, but
 waiting only turns it back into a `401` — check the key instead. The
-`429` of the per-address email budget (registering, a new verification
-email) has no `Retry-After` and lasts up to a day, not a minute (see
+`429` of the per-address email budget (a new verification email, or
+registering on a server that sends no mail) has no `Retry-After` and
+lasts up to a day, not a minute (see
 [Account emails per address](./api-reference.md#account-emails-per-address)).
 Neither has the sign-in's `429` after 10 failed attempts with an address;
-it lasts up to 15 minutes, and retrying sooner gets the same answer (see
+it lasts up to 15 minutes — longer while someone else keeps trying the
+address — and retrying sooner gets the same answer (see
 [Failed sign-ins per address](./api-reference.md#failed-sign-ins-per-address)).
+Nor has the `429` after five requests in an hour to delete an account;
+it lasts up to an hour (see
+[Rate Limiting](./api-reference.md#rate-limiting)).
 
 ### Magic-byte filter
 

@@ -1,0 +1,13 @@
+{{ _('Finish creating your FileMorph account') }}
+===========================================
+
+{% trans trimmed email=user_email %}
+A registration with FileMorph was just started using your address {{ email }}. To create your account, open this link and choose your password (valid for 24 hours):
+{% endtrans %}
+
+    {{ link_url }}
+
+{{ _("Didn't register? Then ignore this email: without the link, no account is created.") }}
+
+—
+FileMorph · {{ app_base_url }}

@@ -3,7 +3,8 @@
 
 Shared by the SQLite tests (tests/test_auth_lookup.py) and the PostgreSQL
 ones (tests/test_audit_postgres.py), so both databases are held to the same
-fold as ``fold_email``.
+fold as ``fold_email``, and by tests/test_login_budget.py, so the sign-in
+budget's key folds alike.
 """
 
 FOLDED_ADDRESSES = [

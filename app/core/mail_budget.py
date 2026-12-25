@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A daily budget of account emails per recipient address.
 
-Registering mails a verification link to whatever address the visitor
-types, and forgot-password mails a reset link to any registered one. The
-route limits count per IP or per account, so neither bounds one address: a
-new IP, a deleted and re-registered account, or another spelling of the
-address ("anna+1@…") each starts a fresh count. Registering, a new
-verification email and forgot-password therefore also share one budget per
-recipient: 10 emails in the 24 hours from the first. The confirmation of an
-account deletion is not counted: it tells the owner what they just did, so
-it is never held back. Deleting needs the account's password and is limited
-per IP; accounts registered for spellings of one address can still each add
-one uncounted confirmation (docs/threat-model.md).
+Registering mails a sign-up link, or a note to the owner of a taken address,
+to whatever address the visitor types, and forgot-password mails a reset link
+to any registered one. The route limits count per IP or per account, so
+neither bounds one address: a new IP, a deleted and re-registered account, or
+another spelling of the address ("anna+1@…") each starts a fresh count.
+Registering, a new verification email and forgot-password therefore also
+share one budget per recipient: 10 emails in the 24 hours from the first. The
+confirmation of an account deletion is not counted: it tells the owner what
+they just did, so it is never held back. Deleting needs the account's
+password and is limited per IP; accounts registered for spellings of one
+address can still each add one uncounted confirmation (docs/threat-model.md).
 
 The key is an HMAC of the normalised address, never the address itself, so
 the limiter's storage holds no address; the log line here names the domain
@@ -61,8 +61,9 @@ def mail_recipient_key(address: str) -> str:
 def spend_mail_budget(address: str) -> bool:
     """Count one account email to ``address``; ``False`` once its day is spent.
 
-    A route that must not tell the caller (forgot-password) skips the email
-    on ``False``; the others use ``require_mail_budget``."""
+    A route that must not tell the caller (forgot-password, register by
+    email) skips the email on ``False``; the others use
+    ``require_mail_budget``."""
     if not limiter.enabled:
         return True
     if limiter.limiter.hit(_MAIL_BUDGET, mail_recipient_key(address), _MAIL_BUDGET_SCOPE):

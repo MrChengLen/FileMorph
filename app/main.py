@@ -17,7 +17,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.datastructures import QueryParams
 from starlette.middleware.gzip import GZipMiddleware
@@ -58,7 +57,7 @@ from app.core.jsonld import build_site_jsonld
 from app.core.logging_config import configure_logging
 from app.core.metrics import increment as metric_increment
 from app.core.observability import setup_metrics
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, rate_limit_exceeded
 from app.core.request_limits import RequestLimitsMiddleware
 from app.core.templates import templates
 from app.converters.registry import _ensure_loaded
@@ -320,7 +319,8 @@ app = FastAPI(
 # ── Middleware ────────────────────────────────────────────────────────────────
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# slowapi's 429, counted per route and budget first (app/core/rate_limit.py).
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded)
 # A refusal with the numbers its text names next to ``detail`` (app/core/errors.py).
 app.add_exception_handler(CodedHTTPException, coded_http_exception_handler)
 
@@ -499,7 +499,7 @@ _PAGE_VIEW_IGNORED_PREFIXES: tuple[str, ...] = (
     "/docs",
     "/openapi",
     "/robots.txt",
-    "/sitemap.xml",
+    "/sitemap",  # the index /sitemap.xml and the /sitemap-*.xml it lists
     "/favicon",
     "/apple-touch-icon",
 )
@@ -653,7 +653,7 @@ app.mount(
 
 # ── API Routers ───────────────────────────────────────────────────────────────
 
-app.include_router(seo.router)  # /robots.txt and /sitemap.xml at root
+app.include_router(seo.router)  # /robots.txt, the sitemaps, /llms.txt, icons at the root
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(formats.router, prefix="/api/v1")
 app.include_router(convert.router, prefix="/api/v1")

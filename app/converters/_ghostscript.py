@@ -46,10 +46,13 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
+from app.converters._limited_exec import PARENT_PID_ENV
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -79,6 +82,20 @@ def _resolve_binary() -> str | None:
 # Resolved at import time so callers can short-circuit without paying
 # the shutil.which cost on every conversion. None means gs not on PATH.
 _GS_BINARY: str | None = _resolve_binary()
+
+# What one run may take: this much time, and on Linux, where gs starts
+# through _limited_exec.py, this much address space and this much per file
+# it writes, and 5 s more CPU time than its time limit (it runs on one CPU,
+# so the time limit ends a run first). A PDF the size of the largest upload
+# (500 MB, 10,000 pages) took at most 56 s and 461 MiB and wrote at most its
+# own size. When gs stops at a limit, pdfa.py falls back to the markup-only
+# path as on any other failure; at the memory limit gs may instead get past
+# the failed allocation (see ``_ending``).
+_GIB = 1024 * 1024 * 1024
+_TIME_LIMIT_SECONDS = 60
+_MEMORY_LIMIT_BYTES = 2 * _GIB
+_FILE_LIMIT_BYTES = _GIB
+_LIMITED_EXEC = Path(__file__).with_name("_limited_exec.py")
 
 
 class GhostscriptError(RuntimeError):
@@ -119,7 +136,7 @@ def rerender_to_pdfa(
     output_path: Path,
     *,
     icc_bytes: bytes,
-    timeout: int = 60,
+    timeout: int = _TIME_LIMIT_SECONDS,
 ) -> Path:
     """Run ghostscript with the PDF/A-2 device, embedding fonts.
 
@@ -127,14 +144,14 @@ def rerender_to_pdfa(
     temporary directory, then invokes gs with ``-dPDFA=2``. The
     PostScript prefix wires the ICC stream into ``/OutputIntents``,
     so the resulting PDF passes the §6.2.2 OutputIntent requirement
-    in a single pass. gs gets the app's environment without its secrets,
-    and keeps its own temporary files in that directory too, so none are
-    left in the system temp dir when it is stopped halfway.
+    in a single pass. gs gets the app's environment without its secrets
+    and no stdin, and keeps its own temporary files in that directory too,
+    so none are left in the system temp dir when it is stopped halfway.
 
     Raises :class:`GhostscriptError` on any failure mode (binary not
-    on PATH, non-zero exit, timeout). The orchestrator in pdfa.py
-    catches that exception and falls back to the markup-only path —
-    the gs path is opportunistic, never load-bearing."""
+    on PATH, non-zero exit, timeout, a stop at a limit above). The
+    orchestrator in pdfa.py catches that exception and falls back to the
+    markup-only path — the gs path is opportunistic, never load-bearing."""
     from app.converters.document import _is_secret_env_name  # document imports this module
 
     if _GS_BINARY is None:
@@ -148,7 +165,8 @@ def rerender_to_pdfa(
         pdfa_def.write_text(
             _PDFA_DEF_TEMPLATE.format(
                 icc_path=str(icc_path).replace("\\", "/"),
-            )
+            ),
+            encoding="utf-8",
         )
 
         # ``-dPDFACompatibilityPolicy=1``: gs drops a feature PDF/A-2
@@ -177,12 +195,25 @@ def rerender_to_pdfa(
             str(input_path),
         ]
 
+        if sys.platform == "linux":
+            limits = (_MEMORY_LIMIT_BYTES, timeout + 5, _FILE_LIMIT_BYTES)
+            # -I -S: no PYTHON* environment variable, user or site directory reaches it.
+            cmd = [sys.executable, "-I", "-S", str(_LIMITED_EXEC), *map(str, limits), *cmd]
+
         env = {k: v for k, v in os.environ.items() if not _is_secret_env_name(k)}
         env.update(TMPDIR=tmpdir, TEMP=tmpdir, TMP=tmpdir)
+        env[PARENT_PID_ENV] = str(os.getpid())  # the process gs ends with
+        # Its notes (a line per page and per font it loads) and its error
+        # messages grow with the PDF and can quote it, so neither enters the
+        # app's memory; only a debugging instance (APP_DEBUG) reads the error
+        # messages, to put them into the error.
+        debug = settings.app_debug
         try:
             result = subprocess.run(
                 cmd,
-                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE if debug else subprocess.DEVNULL,
                 timeout=timeout,
                 check=False,
                 env=env,
@@ -191,10 +222,25 @@ def rerender_to_pdfa(
             raise GhostscriptError(f"ghostscript timed out after {timeout}s") from exc
 
         if result.returncode != 0:
-            # Ghostscript's messages can quote the document; only a
-            # debugging instance (APP_DEBUG) puts them into the error.
-            tail = result.stderr.decode("utf-8", errors="replace")[-500:].strip()
-            detail = f": {tail or '<no stderr>'}" if settings.app_debug else ""
-            raise GhostscriptError(f"ghostscript exit {result.returncode}{detail}")
+            detail = ""
+            if debug:
+                tail = result.stderr.decode("utf-8", errors="replace")[-500:].strip()
+                detail = f": {tail or '<no stderr>'}"
+            raise GhostscriptError(f"ghostscript {_ending(result.returncode)}{detail}")
 
     return output_path
+
+
+def _ending(returncode: int) -> str:
+    """How gs ended, for the log: ``exit 1``, or the signal that stopped it —
+    SIGXFSZ at the file size limit, SIGKILL at the CPU time limit or from the
+    kernel when the host ran short of memory. The memory limit has no ending
+    of its own: gs handles a failed allocation like any other error, so it
+    ends with an exit status, or gets past it (on a page, "Page drawing error
+    occurred") and finishes without that content."""
+    if returncode >= 0:
+        return f"exit {returncode}"
+    try:
+        return f"stopped by {signal.Signals(-returncode).name}"
+    except ValueError:
+        return f"stopped by signal {-returncode}"

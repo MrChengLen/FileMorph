@@ -377,11 +377,14 @@ Two paths:
 - **Email + password** (Cloud Edition) — bcrypt hash, short-lived JWT
   (15-min access / 30-day refresh).
 
-Email verification is sent fire-and-forget at registration (JWT bound
-to the email-at-issuance via the `eat` claim, 7-day TTL). Operators
-who want a hard log-in gate add the check in `get_current_user`; the
-verified-state flag is recorded on `users.email_verified_at` either
-way.
+Where the server sends mail, registering mails a sign-up link (JWT with
+the address in the `eml` claim, 24-hour TTL), and the account is created
+from it with its address confirmed. Without SMTP the account starts
+unconfirmed; once mail is set up, `/resend-verification` sends a
+verification link (JWT bound to the email-at-issuance via the `eat`
+claim, 7-day TTL). Operators who want a hard log-in gate add the check
+in `get_current_user`; the verified-state flag is recorded on
+`users.email_verified_at` either way.
 
 Password reset uses a JWT + password-hash-version (`phv`) claim,
 30-minute TTL, single-use (current `phv` invalidates after reset).
@@ -513,7 +516,8 @@ Regression guards in `tests/test_security_headers.py` and
 - **Per-endpoint slowapi limits** — `app/core/rate_limit.py`. API
   endpoints have explicit limits, from 1 to 120 requests per minute
   (the contact form: 5 per hour; a new verification email: also 5 per
-  day), counted per client IP; the account endpoints (API keys,
+  day; deleting an account: also 5 per hour per account), counted per
+  client IP; the account endpoints (API keys,
   billing, email language, a new verification email) count per
   signed-in account instead. Every limit, and the four endpoints
   exempt on purpose, are listed in
@@ -523,9 +527,10 @@ Regression guards in `tests/test_security_headers.py` and
   counted under a keyed hash of the address
   (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
   address in 15 minutes, counted the same way
-  (`app/core/login_budget.py`); sign-in, registration, a password
-  reset request and the contact and cancellation forms also count an
-  IPv6 client per /48 network.
+  (`app/core/login_budget.py`); sign-in, registration, finishing a
+  registration from its link, a password reset request and the
+  contact and cancellation forms also count an IPv6 client per /48
+  network.
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.
 - **Failed API keys** — rejected `X-API-Key` attempts have their own
@@ -665,8 +670,9 @@ account. Entries written before this change (on filemorph.io: up to and includin
 this change) may still hold a SHA-256 hash of an email address (failed logins,
 duplicate registrations, password-reset requests, contact-form messages,
 online cancellations) or, for account deletions, its domain. Recorded: registration, login (success and failure), email
-verification, password reset, account deletion, subscription and payment
-events (including the withdrawal waiver at checkout and dunning emails),
+verification, password reset, account deletion (a refused confirmation
+too), subscription and payment events (including the withdrawal waiver at
+checkout and dunning emails),
 online cancellations, admin changes in the cockpit (old and new tier,
 role or active status), single-file conversions and compressions
 (success and failure), contact-form messages, and PII redactions where

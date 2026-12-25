@@ -23,6 +23,7 @@ from PIL import Image, ImageFile
 from app.compressors import image as compressors_image
 from app.converters import document
 from app.converters import image as converters_image
+from app.converters.base import InvalidInputError
 from app.core.image_hardening import open_image
 
 _RUNS = {
@@ -117,6 +118,7 @@ def test_a_failed_docx_to_txt_closes_the_upload(monkeypatch, tmp_path):
     src = tmp_path / "in.docx"
     with zipfile.ZipFile(src, "w") as zf:
         zf.writestr("[Content_Types].xml", "<Types")  # not well-formed
+        zf.writestr("word/document.xml", "<w:document/>")  # passes the check for a .docx
     seen = []
     real = docx.Document
 
@@ -126,7 +128,7 @@ def test_a_failed_docx_to_txt_closes_the_upload(monkeypatch, tmp_path):
 
     monkeypatch.setattr(docx, "Document", spy)
 
-    with pytest.raises(Exception):  # whatever python-docx raises for it
+    with pytest.raises(InvalidInputError):
         document.DocxToTxtConverter().convert(src, tmp_path / "out.txt")
 
     assert seen and all(getattr(arg, "closed", False) for arg in seen)

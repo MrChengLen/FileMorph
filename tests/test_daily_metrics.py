@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -200,11 +200,16 @@ def test_increment_accepts_documented_key_shapes():
     keys = (
         "page_views",
         "registrations",
+        "registrations_started",
         "convert.jpg-to-pdf",
         "convert.heic-to-jpg",
         "compress.jpg",
         "failures.convert",
         "failures.compress",
+        "refused.login.address",
+        "refused.login.ip",
+        "refused.login.ipv6-48",
+        "refused.set_preferred_language.account",
     )
 
     async def _run():
@@ -288,6 +293,10 @@ def test_usage_summary_zeroed_when_metrics_disabled(client, monkeypatch):
     assert body["page_views_series"] == []
     assert body["top_format_pairs"] == []
     assert body["failure_rate_today"] is None
+    assert body["refused_sign_ins_series"] == []
+    assert body["refused_sign_ins_by_budget"] == {"address": 0, "ip": 0, "ipv6-48": 0}
+    assert body["totals"]["refused_sign_ins"] == 0
+    assert body["totals"]["registrations_started"] == 0
 
 
 def test_usage_summary_aggregates_recent_counters(client):
@@ -300,6 +309,12 @@ def test_usage_summary_aggregates_recent_counters(client):
         async with TestSession() as s:
             s.add(DailyMetric(date=today, metric_key="page_views", count=42))
             s.add(DailyMetric(date=today, metric_key="registrations", count=3))
+            s.add(DailyMetric(date=today, metric_key="registrations_started", count=5))
+            s.add(
+                DailyMetric(
+                    date=today - timedelta(days=1), metric_key="registrations_started", count=2
+                )
+            )
             s.add(DailyMetric(date=today, metric_key="convert.jpg-to-pdf", count=10))
             s.add(DailyMetric(date=today, metric_key="convert.heic-to-jpg", count=4))
             s.add(DailyMetric(date=today, metric_key="compress.jpg", count=7))
@@ -314,6 +329,7 @@ def test_usage_summary_aggregates_recent_counters(client):
     # Conversions sum convert.* and compress.* per the endpoint contract.
     assert body["totals"]["page_views"] == 42
     assert body["totals"]["registrations"] == 3
+    assert body["totals"]["registrations_started"] == 5 + 2
     assert body["totals"]["conversions"] == 10 + 4 + 7
     # 7 days of zero-filled series, with today's row populated.
     assert len(body["page_views_series"]) == 7
@@ -325,6 +341,34 @@ def test_usage_summary_aggregates_recent_counters(client):
     assert "jpg-to-pdf" in pair_keys
     assert "heic-to-jpg" in pair_keys
     assert all(not p.startswith("compress.") for p in pair_keys)
+
+
+def test_usage_summary_counts_refused_sign_ins_per_day_and_budget(client):
+    """The sign-in route's refusals, per day and per budget; another route's
+    refusals are not sign-ins."""
+    admin = asyncio.run(_insert_admin())
+    _act_as(admin)
+
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+
+    async def _seed():
+        async with TestSession() as s:
+            s.add(DailyMetric(date=today, metric_key="refused.login.address", count=3))
+            s.add(DailyMetric(date=today, metric_key="refused.login.ipv6-48", count=1))
+            s.add(DailyMetric(date=yesterday, metric_key="refused.login.ip", count=2))
+            s.add(DailyMetric(date=today, metric_key="refused.create_key.account", count=5))
+            await s.commit()
+
+    asyncio.run(_seed())
+
+    body = client.get("/api/v1/cockpit/usage-summary?days=7").json()
+    assert body["totals"]["refused_sign_ins"] == 3 + 1 + 2
+    assert body["refused_sign_ins_by_budget"] == {"address": 3, "ip": 2, "ipv6-48": 1}
+    series = {p["date"]: p["count"] for p in body["refused_sign_ins_series"]}
+    assert len(series) == 7
+    assert series[today.isoformat()] == 4
+    assert series[yesterday.isoformat()] == 2
 
 
 def test_usage_summary_zero_filled_for_empty_window(client):
@@ -428,8 +472,6 @@ def test_failure_rate_today_yesterday_does_not_count(client):
     _act_as(admin)
 
     today = datetime.now(timezone.utc).date()
-    from datetime import timedelta
-
     yesterday = today - timedelta(days=1)
 
     async def _seed():

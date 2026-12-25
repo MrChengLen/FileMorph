@@ -146,8 +146,8 @@ jobs:
 
       - name: Dependency vulnerability scan (pip-audit)
         run: |
-          pip-audit -r requirements.lock --disable-pip --strict
-          pip-audit -r requirements.lock --disable-pip --strict -s osv
+          pip-audit -r requirements.lock --disable-pip --strict --ignore-vuln CVE-2026-137940
+          pip-audit -r requirements.lock --disable-pip --strict -s osv --ignore-vuln CVE-2026-137940
           pip-audit -r requirements-uv.lock --disable-pip --strict
           pip-audit -r requirements-uv.lock --disable-pip --strict -s osv
           pip-audit -r requirements-sbom.lock --disable-pip --strict

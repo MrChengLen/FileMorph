@@ -51,6 +51,7 @@ from app.core.audit import record_event
 from app.db.base import Base, get_db
 from app.db.models import AuditEvent, User
 from app.main import app
+from tests.support.signup import register_by_link
 
 # RFC 5737 documentation address (TEST-NET-3) — never a real client.
 DOC_IP = "203.0.113.7"
@@ -362,15 +363,30 @@ def test_anonymous_convert_and_compress_store_no_ip(ip_client, auth_headers):
     )
 
 
-def test_account_lifecycle_stores_no_ip(ip_client, mail):
-    """Registration through deletion — every auth event of one account."""
+def test_account_lifecycle_stores_no_ip(ip_client, mail, monkeypatch):
+    """Registration through deletion — every auth event of one account, and
+    the confirmation of an address registered before mail was set up."""
     creds = {"email": "no-ip@example.com", "password": "abcdefghi"}
 
-    res = ip_client.post("/api/v1/auth/register", json=creds)
+    res = register_by_link(ip_client, mail, creds["email"], creds["password"])
     assert res.status_code == 201, res.text
+    res = ip_client.post("/api/v1/auth/register", json={"email": creds["email"]})
+    assert res.status_code == 202, res.text
+
+    # Registered without mail: the address is confirmed later, by request.
+    monkeypatch.setattr(email_mod.settings, "smtp_host", "")
+    early = {"email": "no-ip-early@example.com", "password": "abcdefghi"}
+    res = ip_client.post("/api/v1/auth/register", json=early)
+    assert res.status_code == 201, res.text
+    monkeypatch.setattr(email_mod.settings, "smtp_host", "smtp.example.test")
+    res = ip_client.post(
+        "/api/v1/auth/resend-verification",
+        headers={"Authorization": f"Bearer {res.json()['access_token']}"},
+    )
+    assert res.status_code == 200, res.text
     res = ip_client.post("/api/v1/auth/verify-email", json={"token": _token_from(mail)})
     assert res.status_code == 200, res.text
-    assert ip_client.post("/api/v1/auth/register", json=creds).status_code == 409
+
     wrong = {**creds, "password": "wrong-password"}
     assert ip_client.post("/api/v1/auth/login", json=wrong).status_code == 401
 
@@ -387,20 +403,23 @@ def test_account_lifecycle_stores_no_ip(ip_client, mail):
         "/api/v1/auth/login", json={"email": creds["email"], "password": new_password}
     )
     assert res.status_code == 200, res.text
-    res = ip_client.request(
-        "DELETE",
-        "/api/v1/auth/account",
-        headers={"Authorization": f"Bearer {res.json()['access_token']}"},
-        json={
-            "password": new_password,
-            "confirm_email": creds["email"],
-            "confirm_word": "DELETE",
-        },
-    )
-    assert res.status_code == 204, res.text
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
+    for password, answer in [("wrong-password", 400), (new_password, 204)]:
+        res = ip_client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            headers=headers,
+            json={
+                "password": password,
+                "confirm_email": creds["email"],
+                "confirm_word": "DELETE",
+            },
+        )
+        assert res.status_code == answer, res.text
 
     _assert_no_address_stored(
         {
+            "auth.register.requested",
             "auth.register.success",
             "auth.email_verification.requested",
             "auth.email_verification.completed",
@@ -409,6 +428,7 @@ def test_account_lifecycle_stores_no_ip(ip_client, mail):
             "auth.password_reset.requested",
             "auth.password_reset.completed",
             "auth.login.success",
+            "auth.account_deletion.failure",
             "auth.account_deletion.requested",
             "auth.account_deletion.completed",
         }

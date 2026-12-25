@@ -36,7 +36,21 @@ Requests with these keys run on the anonymous tier unless `API_KEYS_FILE_TIER` n
 When `DATABASE_URL` is configured, the Cloud overlay enables registration / login / refresh:
 
 ```bash
-# Register (returns access + refresh tokens)
+# Register where the server sends mail (SMTP set up): the address only. The
+# answer is 202 whether or not the address has an account. A new address gets
+# an email with a link to choose the password, the owner of a taken one a note.
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"alice@example.com"}'
+
+# Finish from the emailed link (valid 24 h): the token is the part after
+# "#token=". Returns access + refresh tokens.
+curl -X POST http://localhost:8000/api/v1/auth/complete-registration \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<token-from-the-link>","password":"correct-horse-battery-staple"}'
+
+# Register where the server sends no mail: the account is created at once
+# (returns access + refresh tokens)
 curl -X POST http://localhost:8000/api/v1/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email":"alice@example.com","password":"correct-horse-battery-staple"}'
@@ -58,7 +72,7 @@ curl -X POST http://localhost:8000/api/v1/auth/refresh \
 
 Logged-in users can also generate API keys bound to their account at `POST /api/v1/keys`; those keys count against the user's tier quota rather than the anonymous tier.
 
-All tokens (access, refresh, password-reset, email-verify) carry the RFC 7519 `iss` and `aud` claims — `iss=JWT_ISSUER` (default `filemorph`), `aud=JWT_AUDIENCE` (default `filemorph-api`) — and every decode path validates them. A token minted by a different FileMorph deployment, or by anything that shares a leaked `JWT_SECRET` but uses a different audience, is rejected before any business logic runs. Multi-instance operators behind one identity provider should set a distinct `JWT_AUDIENCE` per instance. Changing either value invalidates every in-flight token on the next request.
+All tokens (access, refresh, password-reset, email-verify, sign-up) carry the RFC 7519 `iss` and `aud` claims — `iss=JWT_ISSUER` (default `filemorph`), `aud=JWT_AUDIENCE` (default `filemorph-api`) — and every decode path validates them. A token minted by a different FileMorph deployment, or by anything that shares a leaked `JWT_SECRET` but uses a different audience, is rejected before any business logic runs. Multi-instance operators behind one identity provider should set a distinct `JWT_AUDIENCE` per instance. Changing either value invalidates every in-flight token on the next request.
 
 ---
 
@@ -72,7 +86,8 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 
 | Method + Path | Auth | Purpose |
 |---|---|---|
-| `POST /api/v1/auth/register` | none | Create account; returns access + refresh tokens. Sends a verification email (fire-and-forget) in the request locale, and stores that locale as `preferred_lang`. `429`, and no account, when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). |
+| `POST /api/v1/auth/register` | none | Register an address. **Where the server sends mail (SMTP set up):** body `{"email"}`, and every address gets the same `202` with `{"message": "Check your inbox for an email with the next step."}`, so the answer doesn't tell whether it has an account. A new address gets an email, in the request locale, with a link to `/complete-registration` (valid 24 h); the owner of an address with an account gets a note saying so, with links to sign in and to choose a new password (a deactivated account gets nothing). No account exists until the link is used; a `password` sent along is not used (it must still be 8 to 128 characters). **Without mail:** body `{"email", "password"}`; the account is created at once and the answer is `201` with access + refresh tokens, `409` for an address that has an account, `429` and no account when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). Either way the request locale becomes the account's `preferred_lang`. |
+| `POST /api/v1/auth/complete-registration` | signup-token in body | Finish a registration from its emailed link. Body `{"token", "password"}`, the password 8 to 128 characters. Creates the account with its address confirmed and returns `201` with access + refresh tokens. `400` for a link that is invalid or older than 24 hours, `409` once the address has an account (for example, the link was used already). |
 | `POST /api/v1/auth/login` | none | Exchange email + password for access (15 min) + refresh (30 d) tokens. `429` after 10 failed sign-ins with the address in 15 minutes (see [Failed sign-ins per address](#failed-sign-ins-per-address)). |
 | `POST /api/v1/auth/refresh` | none (refresh-token in body) | Issue a new access token. The refresh token in the response is the one you sent, so a sign-in ends 30 d after login. |
 | `GET /api/v1/auth/me` | Bearer | Return the currently authenticated user (`id`, `email`, `tier`, `role`, `created_at`, `subscription_status`, `preferred_lang`, `email_verified`). |
@@ -81,13 +96,14 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `POST /api/v1/auth/reset-password` | reset-token in body | Set a new password. Every access and refresh token issued before the reset stops working, so all existing sign-ins end. |
 | `POST /api/v1/auth/verify-email` | verify-token | Mark the user's email as verified. |
 | `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day, or once the address has had its account emails for the day (see Rate Limiting). |
-| `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
+| `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. `400` when the password or the email does not match, without saying which; the audit log records it as `auth.account_deletion.failure` with the account's id and nothing that was entered. The only active admin gets `409`, whether or not the password and the email match. `429` past 1 request a minute per IP or 5 an hour per account (see [Rate Limiting](#rate-limiting)). Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
 An email address is one account whatever the case of its letters A–Z:
-`Anna@example.com` and `anna@example.com` cannot be two accounts, and
-signing in and a password reset find the account in either. Other letters
-count as typed (`Ä` is not `ä`). Emails go to the address as it was
-registered.
+`Anna@example.com` and `anna@example.com` cannot be two accounts,
+signing in and a password reset find the account in either, and
+deleting the account takes either as its confirmation. Other letters
+before the @ count as typed, after Unicode normalization (`Ä` is not
+`ä`). Emails go to the address as it was registered.
 
 **API keys (`/api/v1/keys`)**
 
@@ -471,8 +487,9 @@ the two files or the position carries `X-FileMorph-Error-Field: file`,
   non-PDF `file` is a `422`. A malformed field (e.g. a negative `after_page`)
   is FastAPI's validation `422`, without `X-FileMorph-Error-Field`.
 - A Word file on a server without LibreOffice (or one set to the `mammoth`
-  engine), a file named `.docx` that isn't one, one over 300 MB unpacked or
-  packed in a way Word doesn't use, or one LibreOffice can't convert, is a
+  engine), a file named `.docx` that isn't one, one over 300 MB unpacked,
+  with a ZIP directory over 1 MB or packed in a way Word doesn't use, or one
+  LibreOffice can't convert, is a
   `400` with `word_not_converted`: save it as a PDF in Word and insert the
   PDF. An image that can't be decoded is a `400` with
   `image_unreadable`, a damaged page of a multi-page TIFF one with
@@ -677,14 +694,15 @@ can branch on (the `detail` text may change):
 | Code | Status | Meaning |
 |---|---|---|
 | `input_too_large` | `413` | A file is larger than your tier allows per file. The JSON body adds `max_size_mb`, that limit in MB |
-| `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it; Markdown → HTML, Markdown → PDF and DOCX → PDF through mammoth stop once their HTML passes it |
+| `output_cap_exceeded` | `413` | The result is larger than your tier's output cap. XLSX → CSV, JSON → CSV, CSV → JSON, `/pdf/split` and `/pdf/insert` stop writing as soon as they pass it; Markdown → HTML and DOCX → TXT stop once their output passes it |
 | `request_too_large` | `413` | The request is larger than this server takes: `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint, 1 MB on any other — refused before any work. The JSON body adds `max_size_mb`, that limit in MB |
 | `target_size_exceeds_cap` | `413` | `target_size_kb` (`/compress`, `/compress/batch`) or `target_kb` (`/pdf/compress`) is above your tier's output cap — rejected before any work |
 | `batch_too_large` | `400` | `/convert/batch`, `/compress/batch`: more files than your tier allows per request — rejected before any work |
 | `compress_failed` | `500` | `/compress`: the compression failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `convert_failed` | `500` | `/convert`: the conversion failed for a reason the server names only in its log; the file may be damaged or not what its extension says |
 | `decompression_bomb` | `400` | The image's dimensions exceed the decoder's safety limit (`/convert`, `/compress`, an image for `/pdf/insert`) |
-| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV), DOCX → TXT, TXT → PDF, Markdown, DOCX → PDF through mammoth, or a PDF → PDF; a Word file over 300 MB unpacked or packed in a way Word doesn't use (DOCX → PDF, DOCX → TXT); a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files |
+| `docx_unreadable` | `400` | `/convert` DOCX → PDF, DOCX → TXT: the file isn't a Word document in `.docx` format (a renamed RTF or DOC, a Word file protected with a password) or is damaged. Open it in Word, save it as a `.docx` without a password and try again |
+| `file_too_complex` | `400` | `/convert`: the file is too large or complex to convert within the memory, time and file size limits — a table (XLSX → CSV, CSV → XLSX, CSV → JSON, JSON → CSV), DOCX → TXT, TXT → PDF, Markdown, DOCX → PDF through mammoth, a PDF → PDF, or a PDF → PDF/A; a Word file over 300 MB unpacked, packed in a way Word doesn't use, or with a ZIP directory over 1 MB, i.e. tens of thousands of parts (DOCX → PDF, DOCX → TXT); HTML over 10 MB for the PDF, a few thousand pages of text: an HTML file, a mail's HTML or what Markdown or a DOCX makes (HTML → PDF, EML → PDF, Markdown → PDF, DOCX → PDF through mammoth); a PDF whose text can't be extracted within 30 seconds (PDF → TXT); a PDF with an extreme number of annotations, form fields and bookmarks (PDF/A). Split it into smaller files. A Word document nested deeper than the converter can follow — from about 50 tables one inside the other (DOCX → PDF through mammoth) or a chain of about a thousand linked parts (DOCX → TXT) — gets the same code: save it in Word in the format you need instead |
 | `file_type_not_permitted` | `400` | The file starts like a program or script (PE, ELF, shell, PHP), whatever its extension — refused on every upload route before any decoder runs. In a batch only that file fails, as a per-file error without the header |
 | `image_unreadable` | `400` | An image that isn't in a supported format or is too damaged to be recognised (`/convert`, `/compress`, `/pdf/insert`) |
 | `invalid_input` | `400` | A problem you can fix that has no code of its own, named in `detail`. The problems this table lists have their own codes; treat it as the general case |
@@ -711,7 +729,7 @@ can branch on (the `detail` text may change):
 | `video_too_complex` | `400` | `/convert` video → GIF: the video has more than 4096 × 2160 pixels, or can't be turned into a GIF within 85 seconds. Use a shorter clip or a lower resolution |
 | `video_too_large` | `400` | `/convert`, `/compress`: the video has more than 4096 × 2160 pixels per frame (video → GIF: `video_too_complex`). Export it at 4K or lower |
 | `video_too_long` | `400` | `/convert` video → GIF: the video is longer than 30 seconds. It is refused, not cut short; shorten it first, or convert it to MP4 or WebM |
-| `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, is over 300 MB unpacked or packed in a way Word doesn't use, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
+| `word_not_converted` | `400` | `/pdf/insert`: this server can't convert the Word file (no LibreOffice, or the `mammoth` engine), the file isn't a `.docx`, is over 300 MB unpacked, has a ZIP directory over 1 MB or is packed in a way Word doesn't use, or LibreOffice failed on it. Save it as a PDF in Word and insert the PDF |
 | `workbook_empty` | `400` | `/convert` XLSX → CSV: the workbook has no worksheet with cells, e.g. only chart sheets. Add a worksheet with the data |
 
 The redaction endpoints add codes of their own, listed under
@@ -824,7 +842,7 @@ every file failed returns `422` with `{"summary": …, "files": […]}`.
 | `413 Content Too Large` | Request exceeds `MAX_UPLOAD_SIZE_MB` (default: 100 MB) on a file endpoint or 1 MB on any other endpoint (`request_too_large`, the limit as `max_size_mb` in the body), a file exceeds your tier's size cap, or the output exceeds your tier's output cap |
 | `415 Unsupported Media Type` | `target_size_kb` set on a lossless format (PNG/TIFF), a form body whose `Content-Type` names a charset other than UTF-8, or otherwise incompatible request shape |
 | `422 Unprocessable Content` | Unsupported format combination, missing form field, `target_formats` count ≠ `files` count, or every file in a batch failed |
-| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (registering, a new verification email), an address with too many failed sign-ins (see [Failed sign-ins per address](#failed-sign-ins-per-address)), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
+| `429 Too Many Requests` | Rate limit exceeded (see Rate Limiting section below), per-tier concurrency cap reached, monthly call quota used up, an address that has had its account emails for the day (a new verification email, or registering on a server that sends no mail), an address with too many failed sign-ins (see [Failed sign-ins per address](#failed-sign-ins-per-address)), or too many rejected API keys from your IP (see Rate Limiting — fix the key; waiting won't help) |
 | `500 Internal Server Error` | Conversion failed (e.g. corrupt file, missing binary); `/convert` and `/compress` add `X-FileMorph-Error-Code: convert_failed` or `compress_failed` when the conversion or compression itself fails |
 | `503 Service Unavailable` | Global concurrency cap reached (`MAX_GLOBAL_CONCURRENCY`). Response carries `Retry-After` and `X-FileMorph-Error-Code: server_busy`. |
 
@@ -837,17 +855,19 @@ allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
 Most limits count per client IP address, an IPv6 client per /64 network:
 one IPv6 connection usually gets a whole /64 and can switch between its
-addresses at will. Signing in, registering, asking for a password reset
-and the contact and cancellation forms also count an IPv6 client per /48
-network ("per /48" below), at four times the route's own limit, so a
+addresses at will. Signing in, registering, finishing a registration from
+its link, asking for a password reset and the contact and cancellation
+forms also count an IPv6 client per /48 network ("per /48" below), at four
+times the route's own limit, so a
 connection with a larger block (a /56, a /48) can't spread its requests
 over the many /64s in it; any other client counts per IP only. The
 account endpoints for API keys, billing, the email language and a new
 verification email count per signed-in account instead, so colleagues
 behind one office IP don't share a budget, and a new IP address is no new
-budget. Every API endpoint is listed, including the four that are
-deliberately not limited; there is no catch-all limit, so the HTML pages
-and `/static` are not rate-limited.
+budget. Deleting an account counts per IP and also per account ("per
+account" below), wherever the requests come from. Every API endpoint is
+listed, including the four that are deliberately not limited; there is no
+catch-all limit, so the HTML pages and `/static` are not rate-limited.
 
 The client IP is the address uvicorn sees. Behind a reverse proxy that is
 the visitor's address only when `FORWARDED_ALLOW_IPS` trusts the proxy —
@@ -867,10 +887,11 @@ item 3).
 | `GET /api/v1/formats` | 120 / minute | IP |
 | `GET /api/v1/health`, `GET /api/v1/ready` | 30 / minute | IP |
 | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | 5 / minute, 20 / minute per /48 | IP |
+| `POST /api/v1/auth/complete-registration` | 5 / minute, 20 / minute per /48 | IP |
 | `POST /api/v1/auth/reset-password` | 5 / minute | IP |
 | `POST /api/v1/auth/forgot-password` | 3 / minute, 12 / minute per /48 | IP |
 | `POST /api/v1/auth/verify-email` | 10 / minute | IP |
-| `DELETE /api/v1/auth/account` | 1 / minute | IP |
+| `DELETE /api/v1/auth/account` | 1 / minute, 5 / hour per account | IP |
 | `POST /api/v1/auth/resend-verification` | 3 / minute, 5 / day | account |
 | `PUT /api/v1/auth/account/language` | 10 / minute | account |
 | `POST /api/v1/keys` | 10 / minute | account |
@@ -886,15 +907,17 @@ item 3).
 | `POST /api/v1/billing/webhook` | not limited — Stripe signs every delivery and retries failed ones | — |
 | `GET /api/v1/metrics` | not limited — Prometheus scrape target; restrict it at your proxy (see [`security-overview.md`](./security-overview.md)) | — |
 
-A row with two limits enforces both. A day is the 24 hours from the
-first request it counts, not a calendar day. A request the minute limit
-refuses does not count toward the day; one that ends in `503` (the
+A row with two limits enforces both. An hour or a day runs from the first
+request it counts, not by the clock or the calendar. A request the minute
+limit refuses does not count toward the day; one that ends in `503` (the
 verification email did not go out) does. Likewise, a request refused by
-the limit per IP does not count toward the limit per /48, so one /64
-alone can't use up the budget of its /48. These limits, like the
-per-address budgets and the failed-key budget below, count in the
-server's memory, so a restart starts them afresh; the monthly quota
-further down is kept in the database.
+the limit per IP does not count toward the limit per /48 or per account,
+so one /64 alone can't use up the budget of its /48. A deletion request
+counts for the account it is signed in to, also when it is refused for
+the password or the email (`400`); failed sign-ins do not count there.
+These limits, like the per-address budgets and the failed-key budget
+below, count in the server's memory, so a restart starts them afresh; the
+monthly quota further down is kept in the database.
 
 When exceeded, the response is `429 Too Many Requests`. For higher
 limits, self-host your own instance and adjust the decorators in
@@ -902,8 +925,9 @@ limits, self-host your own instance and adjust the decorators in
 
 ### Account emails per address
 
-Registering, a new verification email and a password reset each send an
-email with an account link to the address in question. The limits above
+Registering (the sign-up link, or the note to the owner of an address
+with an account), a new verification email and a password reset each send
+an email to the address in question. The limits above
 count per IP address or account, so on their own they don't bound how
 often one address gets such an email. Together, the three send at most
 10 to one address in 24 hours, counted from the first. Spellings of one
@@ -911,7 +935,9 @@ inbox count as one address: upper and lower case, a `+tag` in the local
 part, and for Gmail the dots and `googlemail.com`. Once the address has
 had its 10:
 
-- `POST /api/v1/auth/register` answers `429` and creates no account;
+- `POST /api/v1/auth/register` gives its usual `202` but sends no email
+  where the server sends mail, so no account can come of it that day;
+  without mail it answers `429` and creates no account;
 - `POST /api/v1/auth/resend-verification` answers `429`;
 - `POST /api/v1/auth/forgot-password` gives its usual `200` but sends no
   email, so the answer still doesn't tell whether the address has an
@@ -929,7 +955,8 @@ this body:
 
 A request with nothing to send does not count: a reset for an address
 without an account, a new verification email for an address confirmed
-already, a registration refused because the address has an account. The
+already, a registration for the address of a deactivated account, or one
+refused with `409` (without mail). The
 confirmation of an account deletion is always sent and does not count.
 The server counts a keyed hash (HMAC) of the address, never the address
 itself, in memory like the limits above. The budget is set in
@@ -963,14 +990,17 @@ body:
 An address without an account counts the same way and gets the same
 answers, so they don't tell whether it has one. Someone else's attempts
 can hold up a new sign-in with your address for as long as they go on and
-up to 15 minutes after they stop; sessions already signed in, their
-refresh tokens and API keys keep working. A password reset ends the wait
-at once, unless the attempts go on — or have also used up the address's
-account emails for the day (see
-[Account emails per address](#account-emails-per-address)), which holds
-back the reset email too. The server counts a keyed hash (HMAC) of the
-address, never the address itself, in memory like the limits above. The
-budget is set in `app/core/login_budget.py`.
+up to 15 minutes after they stop. Sessions already signed in, their
+refresh tokens and API keys keep working; a sign-in still ends 30 days
+after login. A password reset ends the wait at once, unless the attempts
+go on or someone has also used up the address's account emails for the
+day (see [Account emails per address](#account-emails-per-address)),
+which holds back the reset email too. A reset also ends every existing
+sign-in. This hold-up is accepted on purpose: telling your browser apart
+from someone else's would take a sign-in marker that stays in the browser
+after you sign out, and FileMorph keeps none. The server counts a keyed
+hash (HMAC) of the address, never the address itself, in memory like the
+limits above. The budget is set in `app/core/login_budget.py`.
 
 ### Failed API-key attempts
 

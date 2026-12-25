@@ -21,8 +21,8 @@ import pytest
 
 from app.core.email import EMAIL_SUBJECTS, render_email
 
-# Superset of the context keys any of the four templates needs; passing
-# extras is harmless (Jinja ignores them).
+# Superset of the context keys any template needs; passing extras is
+# harmless (Jinja ignores them), a missing one renders empty.
 _CTX = dict(
     user_email="alice@example.de",
     verify_url="http://localhost:8000/verify-email#token=abc",
@@ -33,6 +33,9 @@ _CTX = dict(
     tier_label="Pro",
     next_attempt_date="2026-05-18",
     billing_url="http://localhost:8000/dashboard",
+    link_url="http://localhost:8000/complete-registration#token=abc",
+    login_url="http://localhost:8000/login",
+    forgot_url="http://localhost:8000/forgot-password",
 )
 
 _ALL_STEMS = sorted(EMAIL_SUBJECTS)

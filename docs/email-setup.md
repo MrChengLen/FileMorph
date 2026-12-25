@@ -15,7 +15,8 @@ needs none of this. If you don't run the user-account features, leave the
 
 | Feature | Endpoint | What email carries |
 |---|---|---|
-| Email verification | `POST /api/v1/auth/register` and `POST /api/v1/auth/resend-verification` | One-time link binding the verify-token to the user's email-at-issuance. **7-day TTL.** A signed-in user can ask for a new one at most 3 times a minute and 5 times a day, counted per account; a request that fails because the mail server did not take the mail counts too. Each address also gets at most 10 emails with an account link in 24 hours — verification and password-reset emails together, counted from the first; see [Account emails per address](./api-reference.md#account-emails-per-address). |
+| Registration | `POST /api/v1/auth/register` | For a new address, a link to `/complete-registration`, where the user chooses a password and the account is created with its address confirmed. **24-hour TTL.** For an address that has an account, a note to its owner instead, with links to sign in and to choose a new password (a deactivated account gets nothing). Every address gets the same `202`, so the answer doesn't tell which mail went out. Counts toward the address's 10 account emails a day. |
+| Email verification | `POST /api/v1/auth/resend-verification` | For an account whose address is unconfirmed (it was registered while the server sent no mail): one-time link binding the verify-token to the user's email-at-issuance. **7-day TTL.** A signed-in user can ask for a new one at most 3 times a minute and 5 times a day, counted per account; a request that fails because the mail server did not take the mail counts too. Each address also gets at most 10 account emails in 24 hours — sign-up, verification and password-reset emails together, counted from the first; see [Account emails per address](./api-reference.md#account-emails-per-address). |
 | Password reset | `POST /api/v1/auth/forgot-password` | Single-use reset link. **30-minute TTL**, invalidated by the next password change (hash-version pin). Counts toward the address's 10 account emails a day; past them the endpoint still answers `200` but sends nothing. |
 | Account-deletion confirmation | `DELETE /api/v1/auth/account` | Post-commit notification with the user-facing support contact. Always sent; it does not count toward the 10 account emails a day. |
 | Dunning / payment-failed | Stripe `invoice.payment_failed` webhook | "Update your card" notice, sent once per dunning cycle while Stripe retries the charge. |
@@ -47,8 +48,11 @@ status regardless, and the outbound send is silently skipped:
   so the response alone never tells a caller which case occurred — check
   the application log to see what actually happened. The reset email
   itself is sent after the response.
-- `/register` still creates the user — the verification email is fire-and-forget.
-  The user can request a fresh link via `/resend-verification` once SMTP is wired.
+- `/register` creates the account at once, with its address unconfirmed: no
+  sign-up link could arrive. It then needs the password in the same request and
+  answers `409` for an address that has an account, so without SMTP the answer
+  tells whether an address is registered. Once SMTP is wired, the user can
+  confirm the address via `/resend-verification`.
 - `/resend-verification` returns `503`: the signed-in user asked for this one
   mail, so the route never reports one that did not go out (a failed delivery
   is a `503` as well). The dashboard offers the button only when `SMTP_HOST`
@@ -65,6 +69,13 @@ status regardless, and the outbound send is silently skipped:
   set — names that address and offers a "Write an email instead" button that opens
   the visitor's own mail program with their subject and message filled in. Set SMTP
   once at setup for the form itself to work (the bot honeypot still answers `200`).
+
+With `SMTP_HOST` set, signing up depends on delivery: if the mail server
+refuses the sign-up link, `/register` still answers `202` (the answer must
+not tell whether the address has an account), no account is created, and
+the log has `register: link email failed (domain=…)` at ERROR. After
+setting up mail (or upgrading), check delivery once, for example with a
+password reset to your own address.
 
 ---
 
@@ -241,8 +252,8 @@ newsletter campaigns, and exposes no operator-side mailing surface. If you
 add either, that's a new processing purpose under Art. 6 GDPR and needs its
 own legal basis and disclosure.
 
-The token TTLs documented above (`30 min` for password reset, `7 d` for
-email verification) are conservative; operators with stricter security
+The token TTLs documented above (`24 h` for the sign-up link, `30 min`
+for password reset, `7 d` for email verification) are conservative; operators with stricter security
 policies can lower them by editing
 [`app/core/tokens.py`](https://github.com/MrChengLen/FileMorph/blob/main/app/core/tokens.py).
 

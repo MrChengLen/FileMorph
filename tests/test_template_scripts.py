@@ -50,6 +50,10 @@ _PAGES: dict[str, tuple[str | None, list[str]]] = {
     "contact.html": ("/contact", ["/static/js/contact.js"]),
     "login.html": ("/login", ["/static/js/login.js"]),
     "register.html": ("/register", ["/static/js/register.js"]),
+    "complete-registration.html": (
+        "/complete-registration",
+        ["/static/js/complete-registration.js"],
+    ),
     "forgot-password.html": ("/forgot-password", ["/static/js/forgot-password.js"]),
     "reset-password.html": ("/reset-password", ["/static/js/reset-password.js"]),
     "verify-email.html": ("/verify-email", ["/static/js/verify-email.js"]),

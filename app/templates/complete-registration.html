@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% import "_components/text_input.html" as ti %}
+{% import "_components/card.html" as uc %}
+{% import "_components/button.html" as ub %}
+{% import "_components/notice.html" as un %}
+{% import "_components/page.html" as up %}
+{% block title %}{{ _('Create Account') }} — FileMorph{% endblock %}
+{% block content %}
+{% call up.page(max_w='form') %}
+  <div class="space-y-6">
+
+    <div class="text-center space-y-1">
+      <h1 class="text-h-page text-ink">{{ _('Create Account') }}</h1>
+      <p class="text-sm text-ink-muted">{{ _('Last step: choose your password') }}</p>
+    </div>
+
+    {% call uc.card() %}
+    {# One flex column for both states (no link, form): a hidden part leaves
+       no gap behind. #}
+    <div class="flex flex-col gap-4">
+
+      {# No link, one cut short, or one the server refuses (400: invalid or
+         past its 24 hours): the way to a new link instead of the form
+         (complete-registration.js). #}
+      {% call un.notice(tone='warn', id='no-token-msg', hidden=True) %}
+        {{ _('This link is incomplete or has expired (it is valid for 24 hours). Request a new one on the page') }}
+        <a href="{{ localized_url('/register', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Create Account') }}</a>.
+      {% endcall %}
+
+      <div id="form-section" class="flex flex-col gap-4">
+        {# The address the account is for, filled in from the link by
+           complete-registration.js: whoever is handed a link for someone
+           else's address sees it before choosing a password. Text, not a
+           field: it wraps, where a field would cut a long address off. #}
+        <div class="text-sm text-ink-muted space-y-1">
+          <p>{{ _('This link creates an account for:') }}
+            <strong id="signup-email" class="break-all text-ink"></strong></p>
+          <p>{{ _('Not your address? Then do not use this link.') }}</p>
+        </div>
+        {# The same address for password managers, which would otherwise
+           save the new password without one. Filled in alongside. #}
+        <input type="email" id="signup-username" name="username" autocomplete="username" hidden>
+        {{ ti.text_input('new-password', type='password', label=_('Password'),
+                         placeholder=_('At least 8 characters'),
+                         autocomplete='new-password') }}
+        {{ ti.text_input('confirm-password', type='password', label=_('Confirm Password'),
+                         placeholder=_('Type it again'),
+                         autocomplete='new-password') }}
+        {# The server's other refusals in the page's language
+           (complete-registration.js): data-err-409 / -422 / -429, else
+           data-err. #}
+        {{ un.notice(tone='err', id='error-msg', role='alert', hidden=True, attrs={
+             'data-err-409': _('An account with this email address already exists. Sign in or reset your password.'),
+             'data-err-422': _('Your password must be 8 to 128 characters long.'),
+             'data-err-429': _('Too many attempts. Please try again in a minute.'),
+             'data-err': _('Something went wrong. Please try again.')}) }}
+        {{ ub.button(_('Create Account'), id='complete-btn', full_width=True) }}
+        {# Inside the form: without a link there is nothing to accept. #}
+        {% include "partials/sign_up_terms.html" %}
+      </div>
+
+      <p class="text-center text-sm text-ink-faint">
+        {{ _('Already have an account?') }}
+        <a href="{{ localized_url('/login', current_prefix) }}" class="text-brand-light hover:underline">{{ _('Sign in') }}</a>
+      </p>
+
+    </div>
+    {% endcall %}
+
+  </div>
+{% endcall %}
+<script src="{{ static_url('js/complete-registration.js') }}"></script>
+{% endblock %}

@@ -209,7 +209,8 @@ physical assets of its own.
   loop.
 - Rate limiting: explicit slowapi limits per API endpoint, from 1 to
   120 requests per minute (the contact form: 5 per hour; a new
-  verification email: also 5 per day), counted per client IP — per
+  verification email: also 5 per day; deleting an account: also 5 per
+  hour per account), counted per client IP — per
   signed-in account on the account endpoints (API keys, billing, email
   language, a new verification email); every limit, and the four
   endpoints exempt on purpose, are listed in
@@ -221,9 +222,10 @@ physical assets of its own.
   (HMAC) of the address, never the address itself
   (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
   address in 15 minutes, counted the same way
-  (`app/core/login_budget.py`); sign-in, registration, a password
-  reset request and the contact and cancellation forms also count an
-  IPv6 client per /48 network. The limiter's
+  (`app/core/login_budget.py`); sign-in, registration, finishing a
+  registration from its link, a password reset request and the
+  contact and cancellation forms also count an IPv6 client per /48
+  network. The limiter's
   own log lines, which carry the client IP or account ID, are
   suppressed — `app/core/rate_limit.py` (in-memory; effective for a
   single instance — a multi-instance deployment needs an external store,

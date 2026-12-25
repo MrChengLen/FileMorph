@@ -100,7 +100,17 @@ Every conversion or compression request follows the same path:
    of its own, so its limit stops the worker (`soffice.bin`) along with
    the `soffice` launcher. On Linux ffmpeg and ffprobe start through
    `app/converters/_limited_exec.py`, capped at 3 GiB of address space and
-   at the request's output cap per file written.
+   at the request's output cap per file written. Ghostscript starts the same
+   way, capped at 2 GiB of address space, 1 GiB per file written and
+   slightly more CPU time than its time limit; when it stops at one of them,
+   as on any other Ghostscript failure, PDF/A takes the markup-only path
+   (at the memory limit it may instead get past the error). Before and
+   after Ghostscript, PDF/A parses the PDF only in child processes
+   (`app/converters/_isolated.py`, below): one checks that it opens,
+   stopped after 10 s, and one writes the PDF/A markers, stopped after
+   20 s, both on Linux capped at 3 GiB of address space and 1 GiB per file
+   written — with Ghostscript's 60 s at most 90 s, under the 100 s a CDN
+   like Cloudflare waits for an answer.
    PDF → TXT runs pypdf in a child Python process
    (`app/converters/_pdf_text.py`) for the same reason: it is stopped after
    30 s, and on Linux its address space is capped at 1 GiB, its CPU time
@@ -111,8 +121,12 @@ Every conversion or compression request follows the same path:
    (`app/converters/_isolated.py`): stopped after 90 s, on Linux capped at
    1 GiB of address space (the PDF ones: 3 GiB) and 2 GiB per file
    written (the PDF ones: 1 GiB), with their temporary files in the
-   request's own temp folder. The HTML of the Markdown and mammoth steps
-   comes back into the app process only up to the request's output cap.
+   request's own temp folder. The Markdown and mammoth steps write their
+   HTML, and DOCX → TXT its text, only up to a cap, which the app process
+   checks again before it reads the result in: the request's output cap
+   for Markdown → HTML and DOCX → TXT, and for the HTML WeasyPrint renders
+   into a PDF, HTML over 10 MB is refused. An HTML file or a mail whose
+   HTML is over 10 MB is refused before WeasyPrint gets it too.
 7. **Output stream + temp cleanup.** Converted bytes are returned via a
    streaming response. The upload is deleted as soon as the result exists,
    together with the web framework's own copy of it (PDF → PDF writes its

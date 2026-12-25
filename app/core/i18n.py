@@ -213,7 +213,8 @@ def localized_url(base: str, locale: str | None) -> str:
     canonical spelling. For locales that have an alias in ``_PATH_ALIASES``
     the locale-specific spelling is used (e.g. ``/impressum`` → ``/en/imprint``).
 
-    The language switcher in ``base.html`` passes the current request's
+    The language choice in the navigation bar
+    (``partials/language_picker.html``) passes the current request's
     ``base_path`` here, which may already be in alias form (``/imprint``
     when the user is on ``/en/imprint``). We normalise to the canonical
     key first via ``_PATH_ALIASES_REVERSE`` so a 'switch to DE' link from
@@ -551,6 +552,10 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         # test keeps them equal), so English pages read as before. A code the
         # server sends with other texts too (file_too_complex) gets this one.
         # {seconds} comes from the body, as {max_size_mb} does above.
+        "errorDocxUnreadable": _(
+            "Could not read this Word document: it is damaged, protected with a password, or not "
+            "a .docx file. Open it in Word, save it as a .docx without a password, and try again."
+        ),
         "errorFileTooComplex": _(
             "This file is too large or complex to convert in one go. Split it into smaller "
             "files and convert them one by one."
@@ -681,13 +686,31 @@ def _js_i18n_strings(_: gettext.GNUTranslations.gettext) -> dict[str, str]:
         "revoke": _("Revoke"),
         "revokeConfirm": _("Revoke this API key? This cannot be undone."),
         # cockpit.js / cockpit-metrics.js — admin tool
+        "conversions": _("Conversions"),
         "deactivateFailed": _("Could not deactivate — please try again."),
+        # Too few outcomes for a failure rate; {count} is today's number.
+        "fewOutcomesMany": _("Only {count} outcomes today — too few to compute a rate."),
+        "fewOutcomesOne": _("Only 1 outcome today — too few to compute a rate."),
+        # Under a card's number; {days} is the range chosen, 7, 30 or 90.
+        "lastDays": _("last {days} d"),
         "noConversionsYet": _("No conversions yet."),
         "noJobsToday": _("No conversion or compression jobs today yet."),
+        # Under the failure rate; {count} is the number of today's outcomes.
+        "outcomesToday": _("n={count} today"),
+        "pageViews": _("Page views"),
+        # The refused sign-ins card names its budgets: "email 3 · IP 0 · IPv6 /48 0".
+        "refusalBudgetEmail": _("email"),
+        "refusedSignIns": _("Refused sign-ins"),
+        "registrations": _("Registrations"),
+        # Under the registrations card's range; {count} is the registrations
+        # of a new address started by emailed link in that range.
+        "registrationsStarted": _("{count} started by email"),
         "saveFailed": _("Could not save — please try again."),
         "softDeleteConfirm": _("Soft-delete this user (sets is_active=false)?"),
-        # forgot-password.js / login.js / register.js — auth flows
-        "createAccount": _("Create Account"),
+        # A card's line chart, named for screen readers.
+        "sparklineChart": _("Sparkline chart"),
+        # forgot-password.js / login.js / register.js /
+        # complete-registration.js — auth flows
         "creatingAccount": _("Creating account…"),
         "passwordTooShort": _("Password must be at least 8 characters."),
         "passwordsDontMatch": _("Passwords do not match."),

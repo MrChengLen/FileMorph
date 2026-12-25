@@ -35,6 +35,7 @@ from bs4 import BeautifulSoup
 from app.core import operator_pages
 from app.core.config import settings
 from app.core.operator_pages import MAX_BYTES
+from tests.support.sitemap import sitemap_bodies
 
 _LEGAL_URLS = [
     f"{prefix}/{page}"
@@ -85,8 +86,7 @@ def test_without_texts_nothing_links_a_legal_page(client, every_page_on, monkeyp
         r = client.get(url)
         assert r.status_code == 200, url
         assert not _LEGAL_HREF.findall(r.text), f"{url} links {_LEGAL_HREF.findall(r.text)}"
-    for url in ("/sitemap.xml", "/llms.txt"):
-        body = client.get(url).text
+    for url, body in {**sitemap_bodies(client), "/llms.txt": client.get("/llms.txt").text}.items():
         assert not re.search(r"/(?:impressum|imprint|privacy|terms)\b", body), url
 
 

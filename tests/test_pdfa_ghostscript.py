@@ -10,6 +10,9 @@ gap in the markup-only slice. Pinned behaviours:
 2. When the gs invocation fails (simulated subprocess error), the
    converter falls back to the markup-only path and still produces
    a valid output — the gs path is opportunistic, not load-bearing.
+3. On Linux, a gs run that writes past its file size limit is
+   stopped (SIGXFSZ), and one under a memory limit too small for it
+   fails; both take the same markup-only path.
 
 The PDF/A markers and the stripping of forbidden surfaces after the gs
 round-trip are pinned in test_pdfa.py: its ``converted`` fixture takes
@@ -23,7 +26,7 @@ Skips
   ``test_pdfa.py``.)
 * Hosts without ``gs``/``gswin64c`` on PATH: the gs path can't run,
   so the gs-specific assertions would be meaningless. The fallback
-  test (4) is also gated on gs availability because it patches the
+  test (2) is also gated on gs availability because it patches the
   gs entry-point — without gs ``is_available()`` returns False at
   import time and the orchestrator never enters the gs branch in the
   first place, making the patch a no-op.
@@ -31,6 +34,7 @@ Skips
 
 from __future__ import annotations
 
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -141,3 +145,31 @@ def test_ghostscript_failure_falls_back_to_markup(monkeypatch, simple_pdf, tmp_p
             assert meta.get("pdfaid:part") == "2"
             assert meta.get("pdfaid:conformance") == "B"
         assert pdf.Root.get("/OutputIntents") is not None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="gs's limits apply on Linux")
+@pytest.mark.parametrize(
+    ("limit", "value", "ending"),
+    [
+        ("_FILE_LIMIT_BYTES", 4096, "ghostscript stopped by SIGXFSZ"),
+        # Too little for gs to start. It names no reason for that, nor for an
+        # allocation that fails later on, so only the generic ending shows.
+        ("_MEMORY_LIMIT_BYTES", 32 * 1024 * 1024, "ghostscript failed (ghostscript "),
+    ],
+    ids=["file-size", "memory"],
+)
+def test_ghostscript_at_one_of_its_limits_falls_back_to_markup(
+    monkeypatch, simple_pdf, tmp_path, caplog, limit, value, ending
+):
+    """A real gs run, stopped at one of its limits."""
+    from app.converters import _ghostscript as gs_mod
+
+    pikepdf = pytest.importorskip("pikepdf")
+    monkeypatch.setattr(gs_mod, limit, value)
+    out = tmp_path / "fallback.pdf"
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(simple_pdf, out)
+    assert ending in caplog.text
+    assert "mode=markup" in caplog.text
+    with pikepdf.open(str(out)) as pdf, pdf.open_metadata() as meta:
+        assert meta.get("pdfaid:conformance") == "B"

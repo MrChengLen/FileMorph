@@ -11,10 +11,10 @@ Pinned contracts:
    the tax records → HTTP 400 with a generic "invalid or expired" message
    that doesn't leak the failure cause. The token round-trip and the claim
    checks live in test_jwt_claims.py and test_token_types.py.
-2. ``/register`` dispatches the verification email and writes an
-   ``auth.email_verification.requested`` audit row with
-   ``trigger=register``. The user is created with
-   ``email_verified_at=NULL``.
+2. An account registered without mail (no SMTP) starts unconfirmed
+   (``email_verified_at=NULL``), in the language of the request. With
+   mail, ``/register`` sends a sign-up link instead, and the account it
+   creates starts confirmed (test_registration_link.py).
 3. ``/verify-email`` with a fresh token stamps ``email_verified_at``
    and returns 200. A second call is idempotent (no-op, still 200).
 4. Email rotation since the token was issued silently invalidates
@@ -97,40 +97,7 @@ def _login(client, email: str, password: str = "initial-password") -> str:
     return res.json()["access_token"]
 
 
-# ── /register dispatches verification email ───────────────────────────────────
-
-
-def test_register_dispatches_verification_email(client, mock_send_email):
-    """A successful /register kicks off the verify email and leaves the
-    user in the unverified state (email_verified_at IS NULL)."""
-    # Accept-Language pins the email locale to EN — the operator default is
-    # de, so without this header the verification mail renders German.
-    res = client.post(
-        "/api/v1/auth/register",
-        json={"email": "newuser@example.com", "password": "longenough"},
-        headers={"Accept-Language": "en"},
-    )
-    assert res.status_code == 201, res.text
-    mock_send_email.assert_awaited_once()
-    kwargs = mock_send_email.await_args.kwargs
-    assert kwargs["to"] == "newuser@example.com"
-    assert "confirm" in kwargs["subject"].lower()
-    # Token in the fragment, never in the query: the part after "#" is not
-    # sent to the server, so it cannot land in an access log.
-    assert "/verify-email#token=" in kwargs["html"]
-    assert "/verify-email#token=" in kwargs["text"]
-    assert "?token=" not in kwargs["html"] + kwargs["text"]
-
-    # email_verified_at starts NULL; preferred_lang seeded from the request
-    # locale (the Accept-Language: en header above).
-    async def _check():
-        async with TestSession() as s:
-            r = await s.execute(select(User).where(User.email == "newuser@example.com"))
-            user = r.scalar_one()
-            assert user.email_verified_at is None
-            assert user.preferred_lang == "en"
-
-    asyncio.run(_check())
+# ── /register without mail seeds the language of the account's emails ────────
 
 
 @pytest.mark.parametrize(
@@ -142,7 +109,7 @@ def test_register_dispatches_verification_email(client, mock_send_email):
     ],
 )
 def test_register_seeds_preferred_lang_from_request_locale(
-    client, mock_send_email, tag, accept_language, expected_lang
+    client, tag, accept_language, expected_lang
 ):
     email = f"reglang-{tag}@example.com"
     headers = {"Accept-Language": accept_language} if accept_language else {}
@@ -159,19 +126,6 @@ def test_register_seeds_preferred_lang_from_request_locale(
             assert r.scalar_one().preferred_lang == expected_lang
 
     asyncio.run(_check())
-
-
-def test_register_smtp_failure_does_not_block_signup(client, monkeypatch):
-    """If SMTP is down at register-time, the user account is still
-    created and the API still returns 201. Resend is the recovery path."""
-    failing = AsyncMock(side_effect=email_mod.EmailSendError("simulated smtp down"))
-    monkeypatch.setattr(email_mod, "send_email", failing)
-
-    res = client.post(
-        "/api/v1/auth/register",
-        json={"email": "user@example.com", "password": "longenough"},
-    )
-    assert res.status_code == 201, res.text
 
 
 # ── /verify-email happy path ──────────────────────────────────────────────────
@@ -283,7 +237,6 @@ def test_resend_verification_requires_auth(client):
 def test_resend_verification_dispatches_for_unverified(client, mock_send_email):
     asyncio.run(_insert_user(email="alice@example.com"))
     token = _login(client, "alice@example.com")
-    mock_send_email.reset_mock()  # discard the register-time send
 
     res = client.post(
         "/api/v1/auth/resend-verification",

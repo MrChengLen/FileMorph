@@ -156,13 +156,15 @@ def test_deleting_a_free_account_nulls_its_audit_actor(client, pg, monkeypatch):
     assert client.post("/api/v1/auth/register", json=taken).status_code == 409
     assert client.post("/api/v1/auth/forgot-password", json={"email": email}).status_code == 200
 
-    res = client.request(
-        "DELETE",
-        "/api/v1/auth/account",
-        json={"password": _PASSWORD, "confirm_email": email, "confirm_word": "DELETE"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert res.status_code == 204, res.text
+    # A refused confirmation names it too.
+    for password, answer in [("wrong-password", 400), (_PASSWORD, 204)]:
+        res = client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": password, "confirm_email": email, "confirm_word": "DELETE"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert res.status_code == answer, res.text
 
     async def _state():
         async with pg() as s:
@@ -178,6 +180,7 @@ def test_deleting_a_free_account_nulls_its_audit_actor(client, pg, monkeypatch):
         "auth.login.failure",
         "auth.register.duplicate",
         "auth.password_reset.requested",
+        "auth.account_deletion.failure",
         "auth.account_deletion.requested",
         "auth.account_deletion.completed",
     }

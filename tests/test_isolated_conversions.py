@@ -561,6 +561,27 @@ def _fails_here(name: str) -> Callable[..., NoReturn]:
     return fail
 
 
+def _render_here(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Stands in for WeasyPrint, which needs Pango: collects the HTML of each
+    render, checks that it gets the fetcher that denies every URL, and
+    writes a stub PDF."""
+    from app.converters import document
+
+    rendered: list[str] = []
+
+    class _Html:
+        def __init__(self, *, string: str, url_fetcher: object) -> None:
+            assert url_fetcher == "denies every URL"
+            rendered.append(string)
+
+        def write_pdf(self, target: str) -> None:
+            Path(target).write_bytes(b"%PDF-")
+
+    monkeypatch.setitem(sys.modules, "weasyprint", types.SimpleNamespace(HTML=_Html))
+    monkeypatch.setattr(document, "_deny_url_fetcher", lambda: "denies every URL")
+    return rendered
+
+
 def test_markdown_converts_in_a_child_and_leaves_only_the_result(tmp_path, monkeypatch):
     import markdown
 
@@ -594,29 +615,13 @@ def test_mammoth_runs_in_a_child_and_its_warnings_come_back(tmp_path, monkeypatc
 
     from app.converters import document
 
-    rendered = []
-
-    class _Html:  # stands in for WeasyPrint, which needs Pango
-        def __init__(self, *, string, url_fetcher):
-            assert url_fetcher == "denies every URL"
-            rendered.append(string)
-
-        def write_pdf(self, target):
-            Path(target).write_bytes(b"%PDF-")
-
-    monkeypatch.setitem(sys.modules, "weasyprint", types.SimpleNamespace(HTML=_Html))
-    monkeypatch.setattr(document, "_deny_url_fetcher", lambda: "denies every URL")
+    rendered = _render_here(monkeypatch)
     monkeypatch.setattr(mammoth, "convert_to_html", _fails_here("mammoth"))
 
     plain = _docx(tmp_path / "plain.docx", ("Hallo", None))
-    assert (
-        document._convert_via_mammoth(plain, tmp_path / "plain.pdf", max_output_bytes=None) is False
-    )
+    assert document._convert_via_mammoth(plain, tmp_path / "plain.pdf") is False
     styled = _docx(tmp_path / "styled.docx", ("Zitat", "Intense Quote"))
-    assert (
-        document._convert_via_mammoth(styled, tmp_path / "styled.pdf", max_output_bytes=None)
-        is True
-    )
+    assert document._convert_via_mammoth(styled, tmp_path / "styled.pdf") is True
     assert "<p>Hallo</p>" in rendered[0]
     assert "<p>Zitat</p>" in rendered[1]
     assert sorted(p.name for p in tmp_path.iterdir()) == [
@@ -632,18 +637,87 @@ def _markdown(path: Path) -> Path:
     return path
 
 
+def test_html_past_the_output_cap_is_not_read_in(tmp_path):
+    """Markdown → HTML: past the caller's output cap the HTML is neither
+    written nor read in, and the routes answer with their 413."""
+    from app.converters.document import MarkdownToHtmlConverter
+
+    src = _markdown(tmp_path / "in.md")
+    with pytest.raises(OutputTooLargeError):
+        MarkdownToHtmlConverter().run(src, tmp_path / "out", max_output_bytes=100)
+    assert [p.name for p in tmp_path.iterdir()] == [src.name]
+
+
+def test_the_child_gets_the_cap(tmp_path, monkeypatch, in_process_child):
+    """The cap reaches the child, which stops there, not only this process,
+    which checks the size again before reading the HTML in."""
+    from app.converters import document
+
+    caps = []
+    write_within = document._write_within
+
+    def spy(path: Path, text: str, cap: int | None) -> None:
+        caps.append(cap)
+        write_within(path, text, cap)
+
+    monkeypatch.setattr(document, "_write_within", spy)
+    with pytest.raises(OutputTooLargeError):
+        document.MarkdownToHtmlConverter().run(
+            _markdown(tmp_path / "in.md"), tmp_path / "out", max_output_bytes=100
+        )
+    assert caps == [100]
+
+
+@pytest.mark.parametrize(
+    ("step", "source"),
+    [
+        ("_MarkdownToHtmlBody", lambda folder: _markdown(folder / "in.md")),
+        ("_DocxToHtmlBody", lambda folder: _docx(folder / "in.docx", ("Text " * 50, None))),
+        ("DocxToTxtConverter", lambda folder: _docx(folder / "in.docx", ("Text " * 50, None))),
+    ],
+)
+def test_the_child_writes_nothing_past_the_cap(tmp_path, step, source):
+    """In the child: a small upload can make hundreds of megabytes of HTML
+    or text."""
+    from app.converters import document
+
+    src, out = source(tmp_path), tmp_path / "out"
+    with pytest.raises(OutputTooLargeError):
+        getattr(document, step)().convert(src, out, max_output_bytes=100)
+    assert not out.exists()
+    getattr(document, step)().convert(src, out, max_output_bytes=10_000)
+    assert "Text Text" in out.read_text(encoding="utf-8")
+
+
+def _html(path: Path) -> Path:
+    path.write_text("<h1>Titel</h1>" + "<p>Text</p>" * 50, encoding="utf-8")
+    return path
+
+
+def _eml(path: Path) -> Path:
+    path.write_bytes(
+        b"From: a@example.org\r\nSubject: Titel\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n" + b"<p>Text</p>" * 50
+    )
+    return path
+
+
 @pytest.mark.parametrize(
     ("converter", "source"),
     [
-        ("MarkdownToHtmlConverter", lambda folder: _markdown(folder / "in.md")),
         ("MarkdownToPdfConverter", lambda folder: _markdown(folder / "in.md")),
         ("DocxToPdfConverter", lambda folder: _docx(folder / "in.docx", ("Text " * 50, None))),
+        ("HtmlToPdfConverter", lambda folder: _html(folder / "in.html")),
+        ("EmlToPdfConverter", lambda folder: _eml(folder / "in.eml")),
     ],
 )
-def test_html_past_the_output_cap_is_not_read_in(tmp_path, monkeypatch, converter, source):
-    """The HTML a child writes is the output, or what WeasyPrint renders in
-    the app process: past the caller's output cap it is neither read in nor
-    rendered, and the routes answer with their 413."""
+def test_html_for_a_pdf_past_its_own_cap_is_refused_before_weasyprint(
+    tmp_path, monkeypatch, converter, source
+):
+    """WeasyPrint renders in the app process: the HTML it gets has a cap of
+    its own, far below the output caps. Past it the file is refused whatever
+    the caller's output cap, and nothing is left; below it, WeasyPrint gets
+    the HTML."""
     from app.converters import document
     from app.core.config import settings
 
@@ -651,7 +725,69 @@ def test_html_past_the_output_cap_is_not_read_in(tmp_path, monkeypatch, converte
         sys.modules, "weasyprint", types.SimpleNamespace(HTML=_fails_here("WeasyPrint"))
     )
     monkeypatch.setattr(settings, "office_engine", "mammoth")
+    monkeypatch.setattr(document, "_MAX_PDF_HTML_BYTES", 100)
     src = source(tmp_path)
-    with pytest.raises(OutputTooLargeError):
-        getattr(document, converter)().run(src, tmp_path / "out", max_output_bytes=100)
+    with pytest.raises(InvalidInputError) as exc:
+        getattr(document, converter)().run(src, tmp_path / "out", max_output_bytes=10**9)
+    assert exc.value.error_code == "file_too_complex"
+    assert "too long to turn into a PDF" in str(exc.value)
     assert [p.name for p in tmp_path.iterdir()] == [src.name]
+
+    rendered = _render_here(monkeypatch)
+    monkeypatch.setattr(document, "_MAX_PDF_HTML_BYTES", 10_000)
+    getattr(document, converter)().run(src, tmp_path / "out", max_output_bytes=10**9)
+    assert len(rendered) == 1 and "Text" in str(rendered[0])
+
+
+def test_a_mail_text_past_the_cap_is_refused_before_it_is_escaped(tmp_path, monkeypatch):
+    """Escaping makes a text up to six times as long (a quote becomes
+    ``&quot;``), in the app process: a text that would be past the cap
+    escaped is refused before it is escaped. One that fits is escaped, and
+    the page as a whole can still be past the cap. A text of blanks only
+    shows no body, whatever its length."""
+    import html
+
+    from app.converters import document
+
+    escape, escaped = html.escape, []
+
+    def spy(text: str, quote: bool = True) -> str:
+        escaped.append(len(text))
+        return escape(text, quote)
+
+    monkeypatch.setattr(html, "escape", spy)
+    rendered = _render_here(monkeypatch)
+    monkeypatch.setattr(document, "_MAX_PDF_HTML_BYTES", 2000)
+    src = tmp_path / "in.eml"
+    head = b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+    for quotes, escapes_it in ((400, False), (300, True)):
+        src.write_bytes(head + b'"' * quotes)
+        escaped.clear()
+        with pytest.raises(InvalidInputError) as exc:
+            document.EmlToPdfConverter().convert(src, tmp_path / "out.pdf")
+        assert exc.value.error_code == "file_too_complex"
+        assert (quotes in escaped) is escapes_it
+    assert not rendered
+    src.write_bytes(head + b" " * 3000)
+    document.EmlToPdfConverter().convert(src, tmp_path / "out.pdf")
+    assert len(rendered) == 1 and "(no readable body)" in rendered[0]
+
+
+def test_mammoth_leaves_the_image_data_out_of_the_html(tmp_path):
+    """WeasyPrint loads no image anyway, and inlined, images would make the
+    HTML many times the size of the text."""
+    from docx import Document
+    from PIL import Image
+
+    from app.converters.document import _DocxToHtmlBody
+
+    picture = tmp_path / "picture.png"
+    Image.new("RGB", (40, 40), (200, 30, 30)).save(picture)
+    doc = Document()
+    doc.add_paragraph("Bild:")
+    doc.add_picture(str(picture))
+    doc.save(tmp_path / "in.docx")
+    out = tmp_path / "out.html"
+    _DocxToHtmlBody().convert(tmp_path / "in.docx", out)
+    html = out.read_text(encoding="utf-8")
+    assert "<img" in html and "src=" not in html, html

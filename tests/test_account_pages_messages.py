@@ -30,10 +30,12 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.core.i18n import _js_i18n_strings
 
-JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
+ROOT = Path(__file__).resolve().parent.parent
+JS = ROOT / "app" / "static" / "js"
 
 # The account scripts these checks cover.
 _SCRIPTS = [
+    "complete-registration.js",
     "dashboard.js",
     "forgot-password.js",
     "login.js",
@@ -51,6 +53,12 @@ _UNTRANSLATED = [
 
 # page → the refusals its error box explains (data-err: everything else)
 _REFUSALS = {
+    "/en/complete-registration": (
+        "data-err-409",
+        "data-err-422",
+        "data-err-429",
+        "data-err",
+    ),
     "/en/forgot-password": ("data-err-422", "data-err-429", "data-err"),
     "/en/login": ("data-err-401", "data-err-422", "data-err-429", "data-err"),
     "/en/register": ("data-err-409", "data-err-422", "data-err-429", "data-err"),
@@ -60,6 +68,7 @@ _REFUSALS = {
 
 # script → the function a click and Enter both call
 _SUBMITS = {
+    "complete-registration.js": "doComplete",
     "forgot-password.js": "doReset",
     "login.js": "doLogin",
     "register.js": "doRegister",
@@ -187,6 +196,39 @@ def test_a_refused_deletion_explains_itself(client, accounts_on):
     assert "status.dataset.err" in _function(_js("dashboard.js"), "confirmDeleteAccount")
 
 
+@pytest.mark.parametrize(
+    ("path", "waits"),
+    [("/en/dashboard", ("a minute", "an hour")), ("/de/dashboard", ("Minute", "Stunde"))],
+)
+def test_too_many_deletion_attempts_name_both_waits(client, accounts_on, path, waits):
+    """One a minute per IP, five an hour per account: the page has one text
+    for both, so "in a minute" alone would be wrong for the second."""
+    refusal = _main(client, path).find(id="delete-status")["data-err-429"]
+    assert all(wait in refusal for wait in waits), refusal
+
+
+def test_the_deletion_doc_quotes_the_dialog(client, accounts_on):
+    """The design document lists what the dialog shows for each answer, in
+    the page's own words; a text without a row there fails too."""
+    status = _main(client, "/en/dashboard").find(id="delete-status")
+    doc = (ROOT / "docs" / "gdpr-account-deletion-design.md").read_text(encoding="utf-8")
+    rows = dict(re.findall(r"^   \| (.+?) \| (.+) \|$", doc, re.M))
+    answers = {
+        "`400`, `422`": "data-err-400",
+        "`409`": "data-err-409",
+        "`429`": "data-err-429",
+        "`500`, any other status": "data-err-500",
+        "No answer": "data-err",
+    }
+    for answer, attr in answers.items():
+        assert f'"{status[attr]}"' in rows[answer], answer
+    assert "login page" in rows["`401`"]
+    assert {attr for attr in status.attrs if attr.startswith("data-err")} == set(answers.values())
+    script = _function(_js("dashboard.js"), "confirmDeleteAccount")
+    assert "res.status === 422 ? 400 : res.status" in script
+    assert "res ? status.getAttribute('data-err-500') : status.dataset.err" in script
+
+
 @pytest.mark.parametrize("script", _SCRIPTS)
 def test_account_scripts_take_their_texts_from_the_page(script):
     """On /de/ these showed English: reset-password's checks and button,
@@ -220,7 +262,21 @@ def test_the_servers_refusals_come_in_the_pages_language(client, accounts_on, pa
         assert box.get(attr), f"{path}: #error-msg lacks {attr}"
 
 
-@pytest.mark.parametrize("path", ["/en/register", "/en/reset-password"])
+def test_sign_up_by_email_explains_its_refusals_without_telling_who_has_an_account(
+    client, accounts_on, email_on
+):
+    """Where mail is set up every address gets the same answer: no text for a
+    409 that cannot come, and the 429 is the minute limit only (the day budget
+    of the address never shows in the answer)."""
+    box = _main(client, "/en/register").find(id="error-msg")
+    assert box.get("data-err-422") and box.get("data-err")
+    assert box.get("data-err-409") is None
+    assert "tomorrow" not in box["data-err-429"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/en/register", "/en/complete-registration", "/en/reset-password"]
+)
 def test_a_refused_password_length_names_both_limits(client, accounts_on, path):
     """The server counts characters, the page's check counts UTF-16 units:
     four emoji pass the page and fail the server as too short. Its 422 is
@@ -238,7 +294,7 @@ def test_enter_again_while_sending_sends_nothing(script):
     assert guard != -1 and guard < body.index("fetch("), f"{script}: no guard before the request"
 
 
-@pytest.mark.parametrize("script", ["login.js", "register.js"])
+@pytest.mark.parametrize("script", ["complete-registration.js", "login.js", "register.js"])
 def test_back_to_a_form_left_for_the_dashboard_finds_it_working(script):
     """Back restores the page from the back/forward cache: with the guard
     above, a button still disabled from the successful submit refused every
@@ -248,7 +304,7 @@ def test_back_to_a_form_left_for_the_dashboard_finds_it_working(script):
     assert "btn.disabled = false;" in body[:leave], f"{script}: the button stays disabled"
 
 
-@pytest.mark.parametrize("script", ["forgot-password.js", "reset-password.js"])
+@pytest.mark.parametrize("script", ["forgot-password.js", "register.js", "reset-password.js"])
 def test_focus_moves_to_the_success_box(script):
     """The form section, with the button that had focus, disappears on
     success: focus fell back to the page and screen readers said nothing."""
@@ -263,3 +319,17 @@ def test_a_confirmed_email_is_announced():
     """verify-email confirms on its own after loading, nothing has focus: the
     live region reads the result."""
     assert "window.FM_announce(" in _function(_js("verify-email.js"), "doVerify")
+
+
+_TOP_LEVEL_FUNCTION = re.compile(r"^(?:async )?function (\w+)\(", re.M)
+
+
+@pytest.mark.parametrize("script", sorted(p.name for p in JS.glob("*.js") if p.name != "app.js"))
+def test_no_page_script_shares_a_global_function_with_app_js(script):
+    """app.js loads after each page's own script, and of two global functions
+    with one name the later wins: register.js's showError became app.js's,
+    which looks for the converter's error box and threw."""
+    shared = set(_TOP_LEVEL_FUNCTION.findall(_js(script))) & set(
+        _TOP_LEVEL_FUNCTION.findall(_js("app.js"))
+    )
+    assert not shared, f"{script}: {sorted(shared)} also in app.js"

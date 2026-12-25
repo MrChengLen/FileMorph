@@ -25,6 +25,7 @@ JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
 # script → (page, fixtures the page needs, keys only rows built by the script carry)
 PAGES = {
     "cancel.js": ("/en/cancel", ("stripe_on",), set()),
+    "complete-registration.js": ("/en/complete-registration", (), set()),
     "contact.js": ("/en/contact", (), set()),
     "dashboard.js": ("/en/dashboard", ("stripe_on", "email_on"), {"revokeId"}),
     "forgot-password.js": ("/en/forgot-password", (), set()),
