@@ -555,8 +555,8 @@ Common per-file `error_message` values:
   on Windows). Single-file `/convert` returns the same message as a
   `400` with `X-FileMorph-Error-Code: text_not_utf8`.
 - `"Could not read the PDF. Verify the file is valid."` — a PDF
-  converted to `txt` or `pdf` that is damaged or over one of the PDF
-  reader's safety limits. Single-file `/convert` returns the same
+  converted to `txt`, `pdf` or `pdfa` that is damaged or over one of the
+  PDF reader's safety limits. Single-file `/convert` returns the same
   message as a `400` with `X-FileMorph-Error-Code: invalid_pdf`.
 - `"This PDF is password-protected. Remove the password …"` — a PDF
   that opens only with a password, converted to `txt`, `pdf` or `pdfa`.

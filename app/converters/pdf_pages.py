@@ -46,6 +46,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.converters.base import (
+    _UNREADABLE_PDF,
     DOCUMENT_OUTPUT_CAP_TIP,
     BaseConverter,
     EncryptedPdfError,
@@ -97,8 +98,6 @@ class TooManyPagesError(PageSelectionError):
 
     error_code = "pdf_too_many_pages"
 
-
-_UNREADABLE_PDF = "Could not read the PDF. Verify the file is valid."
 
 # PDF → PDF without a selection keeps every page, so it is held to the
 # selection cap — but the caller selected nothing, so the message names the

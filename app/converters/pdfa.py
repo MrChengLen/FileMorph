@@ -26,15 +26,19 @@ paths cooperate:
 
 Combined behaviour
 ------------------
-Best case (gs available, source well-formed): ``rerender_succeeded``
-path produces a veraPDF-2b-clean output.
+Best case (gs available, source well-formed): the re-render path
+produces a veraPDF-2b-clean output.
 
 Common case (gs unavailable on minimal hosts, e.g. Windows local-dev
 or a slim container): ``markup-only`` path produces a structurally
 valid PDF/A that declares 2b. veraPDF will accept it for sources
 that already had embedded fonts; for sources that didn't, veraPDF
 flags "fonts not embedded" and the operator knows to install gs
-or use the source's authoring tool to re-export.
+or use the source's authoring tool to re-export. The same path takes a
+PDF that gs fails on, or whose content gs leaves out of its result: it
+works on the original. Content can still be missing then if the PDF is
+damaged: qpdf leaves out a page it can't read, and reads a stream whose end
+it can't find as empty.
 
 We never raise on a missing or broken gs install — the markup path
 is the floor, gs is the upgrade.
@@ -65,6 +69,7 @@ from typing import TYPE_CHECKING
 
 from app.converters.base import (
     _TOO_LARGE_TO_CONVERT,
+    _UNREADABLE_PDF,
     DOCUMENT_OUTPUT_CAP_TIP,
     BaseConverter,
     InvalidInputError,
@@ -73,6 +78,8 @@ from app.converters.base import (
 from app.converters.registry import register
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pikepdf as pikepdf_mod  # for type hints only
 
 logger = logging.getLogger(__name__)
@@ -129,26 +136,40 @@ _FORBIDDEN_ANNOTATIONS = {"/FileAttachment", "/Sound", "/Movie", "/Screen", "/3D
 # Upper bound on the pages, annotations, form fields and bookmarks one sweep
 # looks at. A file with more is refused rather than converted half-swept.
 _MAX_SWEEP_OBJECTS = 200_000
+# So many keys of a dictionary count like one of those objects: a file can put
+# one dictionary with very many keys in the place of each.
+_KEYS_PER_OBJECT = 50
 _TOO_MANY_OBJECTS = (
     "This PDF has more links, form fields and bookmarks than a PDF/A conversion "
     "can check. Split it into smaller PDFs and convert each one."
 )
 
+# What qpdf reads for a "#" in a name that no two hex digits follow, and writes
+# back as a bare "#". A viewer can then find another name than the sweep did:
+# Chrome's guesses the digits, and where an escaped digit came after the "#",
+# the saved file holds a valid escape.
+_STRAY_HASH = "\0"
+
 
 def _name(value) -> str:
-    """``value`` as text for a set lookup: a name as ``"/Link"``, anything else
-    (an array, say) as its repr, and a name that isn't UTF-8 as ""."""
-    try:
-        return str(value)
-    except UnicodeDecodeError:
-        return ""
+    """The name ``value`` as text, like ``"/Link"``, and "" for anything else."""
+    import pikepdf
+
+    return bytes(value).decode("latin-1") if isinstance(value, pikepdf.Name) else ""
+
+
+def _is_dictionary(obj) -> bool:
+    """True for a dictionary, and for a stream: where a PDF has a stream in
+    place of a dictionary, viewers read the stream's own dictionary, so active
+    content in it has to go as well."""
+    import pikepdf
+
+    return isinstance(obj, (pikepdf.Dictionary, pikepdf.Stream))
 
 
 def _permitted(action) -> bool:
     """True if ``action`` is an action PDF/A-2 permits."""
-    import pikepdf
-
-    if not isinstance(action, pikepdf.Dictionary):
+    if not _is_dictionary(action):
         return False
     kind = _name(action.get("/S"))
     return kind in _ALLOWED_ACTIONS and (
@@ -156,41 +177,44 @@ def _permitted(action) -> bool:
     )
 
 
-def _clean_action(obj) -> None:
-    """Drop ``obj``'s ``/A`` unless PDF/A-2 permits it. A kept action loses
-    the actions chained after it (``/Next``), so no chain has to be followed,
-    and an embedded copy of the file it opens."""
-    import pikepdf
-
-    action = obj.get("/A")
-    if action is None:
-        return
-    if not _permitted(action):
-        del obj["/A"]
-        return
-    if "/Next" in action:
-        del action["/Next"]
-    target = action.get("/F")
-    if isinstance(target, pikepdf.Dictionary):
-        for key in ("/EF", "/RF"):
-            if key in target:
-                del target[key]
+def _clean_action(obj, drop: "Callable[..., None]") -> None:
+    """Delete ``obj``'s ``/A`` unless PDF/A-2 permits it, and likewise a
+    dictionary in ``/Dest``: a destination is an array, a name or a string, but
+    Firefox's viewer takes a dictionary there for an action. A kept action
+    loses the actions chained after it (``/Next``), so no chain has to be
+    followed, and an embedded copy of the file it opens. ``drop`` is the
+    sweep's."""
+    for key in ("/A", "/Dest"):
+        action = obj.get(key)
+        if action is None or (key == "/Dest" and not _is_dictionary(action)):
+            continue
+        if not _permitted(action):
+            del obj[key]
+            continue
+        drop(action, "/Next")
+        target = action.get("/F")
+        if _is_dictionary(target):
+            drop(target, "/EF", "/RF")
 
 
 def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
     """Remove the active content PDF/A-2b forbids and the files attached to
     the document, its pages and annotations.
 
-    From the catalog: additional actions (6.5.2), the open action, associated
-    files, a portfolio (``/Collection``), ``/NeedsRendering`` (6.4.2) and the
-    ``/JavaScript``, ``/EmbeddedFiles`` (6.8), ``/AlternatePresentations``
-    (6.10), ``/Renditions`` and ``/Templates`` name trees. From every page:
-    additional actions (6.5.2), presentation steps (6.10), associated files,
-    and annotations of a forbidden type (6.3.1, 6.8), which are also emptied
-    in case something else still points at them. The other annotations lose
-    their additional actions and associated files, form fields and their
-    widgets every action (6.4.1), the AcroForm its XFA (6.4.2), and links and
-    bookmarks any action PDF/A-2 forbids (6.5.1).
+    From the catalog: actions (the open action, ``/A``, and the additional
+    ones, 6.5.2), associated files, a portfolio (``/Collection``),
+    ``/NeedsRendering`` (6.4.2) and the ``/JavaScript``, ``/EmbeddedFiles``
+    (6.8), ``/AlternatePresentations`` (6.10), ``/Renditions`` and
+    ``/Templates`` name trees. From every page, and from what its ``/Parent``
+    or the catalog's leads to: actions, presentation steps (6.10), associated
+    files, and annotations of a forbidden type (6.3.1, 6.8) or of one qpdf
+    can't settle (``_STRAY_HASH``), which are also emptied in case something
+    else still points at them. The other annotations lose their associated
+    files. They and the bookmarks lose their additional actions and any other
+    action PDF/A-2 forbids (6.5.1), form fields and their widgets a permitted
+    ``/A`` too (6.4.1). The AcroForm loses its XFA (6.4.2). So that a viewer
+    finds nothing else in the saved file, each of these dictionaries also
+    loses the keys qpdf can't settle, and the catalog ``/Linearized``.
     """
     import pikepdf
 
@@ -202,6 +226,15 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
         if budget < 0:
             raise InvalidInputError(_TOO_MANY_OBJECTS, code="file_too_complex")
 
+    def drop(obj, *keys: str) -> None:
+        """Delete ``keys`` from the dictionary ``obj``, and each key a viewer
+        may read as another one than the sweep does (``_STRAY_HASH``)."""
+        present = obj.keys()
+        spend(len(present) // _KEYS_PER_OBJECT)
+        for key in present:
+            if key in keys or _STRAY_HASH in key:
+                del obj[key]
+
     def walk(first_items, children_keys: tuple[str, ...]):
         """Yield the dictionaries reachable through ``children_keys``, each once."""
         # Per walk: fields and bookmarks are separate trees. Only indirect
@@ -211,7 +244,7 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
         pending = list(first_items)
         while pending:
             item = pending.pop()
-            if not isinstance(item, pikepdf.Dictionary):
+            if not _is_dictionary(item):
                 continue
             if item.is_indirect:
                 if item.objgen in seen:
@@ -227,8 +260,16 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
                 elif child is not None:
                     pending.append(child)
 
+    drop(pdf.trailer)
+    if not pdf.Root.is_indirect:
+        # In the first object of a file, viewers look for /Linearized, which can
+        # name a page that isn't among the document's. The saved file starts
+        # with the catalog, if that is an object of its own.
+        pdf.trailer["/Root"] = pdf.make_indirect(pdf.Root)
     catalog = pdf.Root
-    for key in (
+    drop(
+        catalog,
+        "/A",  # Firefox's viewer runs a script here on opening
         "/AA",
         "/OpenAction",
         "/JavaScript",
@@ -236,30 +277,30 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
         "/AF",
         "/Collection",
         "/NeedsRendering",
-    ):
-        if key in catalog:
-            del catalog[key]
+        "/Linearized",
+    )
 
     names = catalog.get("/Names")
-    if isinstance(names, pikepdf.Dictionary):
-        for key in (
+    if _is_dictionary(names):
+        drop(
+            names,
             "/JavaScript",
             "/EmbeddedFiles",
             "/AlternatePresentations",
             "/Renditions",
             "/Templates",
-        ):
-            if key in names:
-                del names[key]
+        )
 
     widgets = []
     seen_annots: set[tuple[int, int]] = set()
     spend(len(pdf.pages))
-    for page in pdf.pages:
-        for key in ("/AA", "/PresSteps", "/AF"):
-            if key in page.obj:
-                del page.obj[key]
-        annots = page.obj.get("/Annots")
+    pages = [page.obj for page in pdf.pages]
+    # Firefox's viewer looks for /AA and /Annots along a page's /Parent chain
+    # too, and for /AA along the catalog's.
+    parents = walk([node.get("/Parent") for node in (catalog, *pages)], ("/Parent",))
+    for node in (*pages, *parents):
+        drop(node, "/A", "/AA", "/PresSteps", "/AF")
+        annots = node.get("/Annots")
         if not isinstance(annots, pikepdf.Array):
             continue
         if annots.is_indirect:  # an array several pages share is swept once
@@ -269,23 +310,22 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
         spend(len(annots))
         kept = []
         for annot in annots:
-            if not isinstance(annot, pikepdf.Dictionary):
+            if not _is_dictionary(annot):
                 continue
             subtype = _name(annot.get("/Subtype"))
-            if subtype in _FORBIDDEN_ANNOTATIONS:
+            if subtype in _FORBIDDEN_ANNOTATIONS or _STRAY_HASH in subtype:
                 keys = list(annot.keys())
                 spend(len(keys))
                 for key in keys:  # a popup's /Parent may still point here
-                    if key not in ("/Type", "/Subtype"):
+                    # The last three belong to a stream's data, which a page may show.
+                    if key not in ("/Type", "/Subtype", "/Length", "/Filter", "/DecodeParms"):
                         del annot[key]
                 continue
-            for key in ("/AA", "/AF"):
-                if key in annot:
-                    del annot[key]
+            drop(annot, "/AA", "/AF")
             if subtype == "/Widget":
                 widgets.append(annot)  # loses its actions with the form fields below
             else:
-                _clean_action(annot)
+                _clean_action(annot, drop)
             kept.append(annot)
         if len(kept) < len(annots):
             # In place, so a shared array stays one array; clear + extend
@@ -297,23 +337,23 @@ def _strip_forbidden_surfaces(pdf: "pikepdf_mod.Pdf") -> None:
     # field the /Fields tree leaves out is reached through its widgets.
     seeds = widgets
     acroform = catalog.get("/AcroForm")
-    if isinstance(acroform, pikepdf.Dictionary):
-        if "/XFA" in acroform:
-            del acroform["/XFA"]
+    if _is_dictionary(acroform):
+        drop(acroform, "/XFA")
         for key in ("/Fields", "/CO"):
             fields = acroform.get(key)
             if isinstance(fields, pikepdf.Array):
                 spend(len(fields))
                 seeds.extend(fields)
     for field in walk(seeds, ("/Kids", "/Parent")):
-        for key in ("/AA", "/A"):
-            if key in field:
-                del field[key]
+        drop(field, "/AA", "/A")
+        _clean_action(field, drop)  # an action in its /Dest
 
     outlines = catalog.get("/Outlines")
-    if isinstance(outlines, pikepdf.Dictionary):
+    if _is_dictionary(outlines):
+        drop(outlines)
         for item in walk([outlines.get("/First")], ("/First", "/Next")):
-            _clean_action(item)
+            drop(item, "/AA")
+            _clean_action(item, drop)
 
 
 def _ensure_id_array(pdf: "pikepdf_mod.Pdf") -> None:
@@ -380,50 +420,102 @@ def _set_pdfa_xmp(pdf: "pikepdf_mod.Pdf") -> None:
         meta["xmpMM:InstanceID"] = instance_id
 
 
-def check_step(input_path: Path) -> None:
+def check_step(input_path: Path) -> int | None:
     """Child step ``pdfa-check`` (``_STEPS`` in ``app/converters/_isolated.py``):
     refuse a PDF whose encryption FileMorph can't open, before Ghostscript.
+    Returns how many pages the PDF has, for ``_keeps_content``.
 
     Ghostscript doesn't fail on a user password we don't have; it renders the
     file without it and exits 0, and the markup pass would ship that as a
     PDF/A. open_pikepdf also refuses a certificate or an unsupported method
-    here, rather than trusting Ghostscript to fail on those. Any other open
-    error is left to the stages after it: Ghostscript repairs some damaged
-    files that pikepdf can't open. A damaged file that qpdf has to rebuild
-    to open takes longer; past the step's time limit it gets the answer for
-    a file too large to convert."""
+    here, rather than trusting Ghostscript to fail on those.
+
+    Any other PDF that doesn't open, or whose pages can't be counted, is left
+    to the stages after it, with None for the count: Ghostscript repairs some
+    damaged files that pikepdf can't open, and ``markup_step`` refuses the
+    others. A damaged file that qpdf has to rebuild to open takes longer; past
+    the step's time limit it gets the answer for a file too large to convert."""
     import pikepdf
 
     try:
-        open_pikepdf(input_path).close()
-    except pikepdf.PdfError:
-        pass
+        with open_pikepdf(input_path) as pdf:
+            return len(pdf.pages)
+    except (pikepdf.PdfError, pikepdf.QpdfRuntimeError):
+        return None
 
 
-def markup_step(input_path: Path, output_path: Path) -> None:
-    """Child step ``pdfa-markup``: write the PDF/A-2b markers into
-    ``input_path`` — the original PDF, or Ghostscript's re-render of it — and
-    save the result as ``output_path``.
+def markup_step(
+    input_path: Path,
+    output_path: Path,
+    rerender_path: Path | None = None,
+    pages: int | None = None,
+    complete: bool = True,
+) -> bool:
+    """Child step ``pdfa-markup``: write the PDF/A-2b markers into the PDF and
+    save it as ``output_path``. Takes Ghostscript's re-render
+    (``rerender_path``) if there is one that can be read and stand in for the
+    original (``_keeps_content``), else the original (``input_path``); refuses
+    an original without pages or too damaged for pikepdf. Returns whether it
+    took the re-render."""
+    import pikepdf
+
+    if rerender_path is not None:
+        try:
+            with pikepdf.open(str(rerender_path)) as pdf:
+                if _keeps_content(len(pdf.pages), pages, complete):
+                    _mark_up(pdf, output_path)
+                    return True
+        except (pikepdf.PdfError, pikepdf.QpdfRuntimeError):
+            pass  # Ghostscript can exit 0 and leave a PDF without a catalog
+    try:
+        with pikepdf.open(str(input_path)) as pdf:
+            if len(pdf.pages) == 0:
+                raise InvalidInputError("The PDF has no pages.", code="invalid_pdf")
+            _mark_up(pdf, output_path)
+            return False
+    except (pikepdf.PdfError, pikepdf.QpdfRuntimeError) as exc:
+        raise InvalidInputError(_UNREADABLE_PDF, code="invalid_pdf") from exc
+
+
+def _keeps_content(rerendered: int, pages: int | None, complete: bool) -> bool:
+    """Whether a re-render of ``rerendered`` pages can stand in for a PDF of
+    ``pages`` pages (from ``check_step``: None if they can't be counted).
+
+    ``complete`` says that Ghostscript reported nothing missing. Pages are
+    counted all the same, because it can drop some without a word: all below
+    a node of the page tree that lacks its /Type, for one.
+
+    A re-render that lacks content still counts if it has more pages than
+    the PDF shows: those of the PDFs in a portfolio, which Ghostscript renders
+    in place of its own, or one that qpdf gave up on in a damaged file. The
+    original would lose whole pages. One page is never enough for that,
+    because Ghostscript writes a blank one where it finds none."""
+    if complete:
+        return rerendered >= (pages or 0)
+    return pages is not None and rerendered > max(pages, 1)
+
+
+def _mark_up(pdf: "pikepdf_mod.Pdf", output_path: Path) -> None:
+    """Write the PDF/A-2b markers into ``pdf`` and save it.
 
     Idempotent: the OutputIntent guard avoids appending a second one when
     Ghostscript already wrote it via PDFA_def.ps."""
     import pikepdf
 
-    with pikepdf.open(str(input_path)) as pdf:
-        _strip_forbidden_surfaces(pdf)
-        _ensure_id_array(pdf)
-        if pdf.Root.get("/OutputIntents") is None:
-            _attach_output_intent(pdf, _srgb_icc_bytes())
-        _set_pdfa_xmp(pdf)
-        # ``object_stream_mode=disable`` keeps the byte layout of the output
-        # close to what an external auditor expects: PDF/A-2b allows object
-        # streams, but disabling them produces a more readable file for
-        # forensic review and makes the test assertions deterministic.
-        pdf.save(
-            str(output_path),
-            object_stream_mode=pikepdf.ObjectStreamMode.disable,
-            linearize=False,
-        )
+    _strip_forbidden_surfaces(pdf)
+    _ensure_id_array(pdf)
+    if pdf.Root.get("/OutputIntents") is None:
+        _attach_output_intent(pdf, _srgb_icc_bytes())
+    _set_pdfa_xmp(pdf)
+    # ``object_stream_mode=disable`` keeps the byte layout of the output
+    # close to what an external auditor expects: PDF/A-2b allows object
+    # streams, but disabling them produces a more readable file for
+    # forensic review and makes the test assertions deterministic.
+    pdf.save(
+        str(output_path),
+        object_stream_mode=pikepdf.ObjectStreamMode.disable,
+        linearize=False,
+    )
 
 
 class PdfToPdfaConverter(BaseConverter):
@@ -431,9 +523,10 @@ class PdfToPdfaConverter(BaseConverter):
 
     Tries the ghostscript re-render path first (NEU-C.1.b — embeds
     fonts, drops forbidden features) and falls back to the
-    markup-only path (NEU-C.1.a) when gs is not on PATH or the
-    invocation fails. Either way the output declares PDF/A-2b
-    conformance and carries the structural anchors veraPDF expects.
+    markup-only path (NEU-C.1.a) when gs is not on PATH, fails, or
+    leaves content of the PDF out. Either way the output declares
+    PDF/A-2b conformance and carries the structural anchors veraPDF
+    expects.
 
     The app process reads only the PDF's header: the check before
     Ghostscript and the markup pass run in child processes with memory,
@@ -452,11 +545,11 @@ class PdfToPdfaConverter(BaseConverter):
         # reads a file by its content, not by the upload's name, so it must
         # only be handed real PDFs, and the pikepdf markup pass cannot open a
         # non-PDF either. A damaged PDF that still carries the header passes
-        # this gate so ghostscript keeps its chance to repair it. Refuse with a
-        # caller-safe message instead of letting the markup pass fail into a
-        # generic 500. First, because it reads 1 KiB: on a large file that is
-        # no PDF, qpdf in the check below searches all of it for objects and
-        # could run into its time limit.
+        # this gate so ghostscript keeps its chance to repair it. This refusal
+        # says what to do; the markup pass would only call the PDF unreadable.
+        # First, because it reads 1 KiB: on a large file that is no PDF, qpdf
+        # in the check below searches all of it for objects and could run into
+        # its time limit.
         if not _has_pdf_header(input_path):
             raise InvalidInputError(
                 "This file is not a PDF. Convert it to PDF first, then upload "
@@ -465,7 +558,7 @@ class PdfToPdfaConverter(BaseConverter):
             )
 
         # Encryption we can't open: refuse before stage 1 (``check_step``).
-        run_isolated(
+        pages = run_isolated(
             "pdfa-check",
             too_large=_TOO_LARGE_TO_CONVERT,
             tmp_dir=output_path.parent,
@@ -474,15 +567,15 @@ class PdfToPdfaConverter(BaseConverter):
 
         # Stage 1: optional ghostscript re-render. The gs binary is
         # opportunistic — if it's not on PATH (Windows local-dev,
-        # slim container), or if it fails on a degenerate input or at one of
-        # its limits, we skip it and run the pikepdf markup pass on the
-        # original.
+        # slim container), or if it fails or leaves content out, on a
+        # degenerate input or at one of its limits, the pikepdf markup pass
+        # runs on the original.
         # The gs intermediate goes into a tempfile so the source PDF
         # is never overwritten before the markup pass reads it — next to the
         # output, in the request's temp dir, so it leaves with that dir.
         gs_intermediate: Path | None = None
-        source_for_markup = input_path
-        rerender_mode = "markup"
+        rerender_path: Path | None = None
+        missing: str | None = None
 
         if gs.is_available():
             tmp = tempfile.NamedTemporaryFile(
@@ -491,36 +584,54 @@ class PdfToPdfaConverter(BaseConverter):
             tmp.close()
             gs_intermediate = Path(tmp.name)
             try:
-                gs.rerender_to_pdfa(input_path, gs_intermediate, icc_bytes=_srgb_icc_bytes())
-                source_for_markup = gs_intermediate
-                rerender_mode = "rerender"
-                logger.info("pdfa.convert: ghostscript re-render succeeded")
+                missing = gs.rerender_to_pdfa(
+                    input_path, gs_intermediate, icc_bytes=_srgb_icc_bytes()
+                )
+                rerender_path = gs_intermediate
             except gs.GhostscriptError as exc:
                 # Don't fail the whole convert — fall through with the
                 # original input. The log names the reason (the time limit,
                 # the signal that stopped gs, its exit status), so the
                 # operator can see which conversions hit this path and why.
-                # gs handles a failed allocation at the memory limit like any
-                # other error: it stops with an exit status (this path), or it
-                # gets past it, as on a page it fails to draw, and finishes
-                # without that content.
                 logger.warning("pdfa.convert: ghostscript failed (%s); using markup-only path", exc)
 
         try:
-            # Stage 2: pikepdf markup pass, on the original PDF (gs
-            # unavailable / failed) or on gs's re-rendered intermediate.
-            run_isolated(
+            # Stage 2: pikepdf markup pass, on gs's re-rendered intermediate
+            # or on the original PDF (gs unavailable / failed / left content
+            # out).
+            rerendered = run_isolated(
                 "pdfa-markup",
                 too_large=_TOO_LARGE_TO_CONVERT,
                 tmp_dir=output_path.parent,
-                input_path=source_for_markup,
+                input_path=input_path,
                 output_path=output_path,
+                rerender_path=rerender_path,
+                pages=pages,
+                complete=missing is None,
             )
+        except InvalidInputError as exc:
+            # invalid_pdf is about the original, which is only read when gs's
+            # result can't be used.
+            code = getattr(exc, "error_code", None)
+            unusable = rerender_path is not None and code == "invalid_pdf"
+            if missing or unusable:
+                logger.warning(
+                    "pdfa.convert: ghostscript left content out (%s)%s",
+                    missing or "pages",
+                    "; the original can't be used" if unusable else "",
+                )
+            raise
         finally:
             if gs_intermediate is not None:
                 gs_intermediate.unlink(missing_ok=True)
 
-        logger.info("pdfa.convert: mode=%s", rerender_mode)
+        if rerender_path is not None and (missing or not rerendered):
+            logger.warning(
+                "pdfa.convert: ghostscript left content out (%s); using %s",
+                missing or "pages",
+                "its result, which has more pages" if rerendered else "markup-only path",
+            )
+        logger.info("pdfa.convert: mode=%s", "rerender" if rerendered else "markup")
         return output_path
 
 

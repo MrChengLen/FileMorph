@@ -326,10 +326,11 @@ No PDF is read in the app process. The child writes the result only up to
 the caller's output cap, and an input it refuses comes back as data naming
 the form field, so each error still says which input it is about.
 PDF → PDF/A parses the PDF in two such children, one before Ghostscript that
-checks it opens and one after it that writes the PDF/A markers: stopped after
-10 and 20 seconds, capped at 3 GiB of address space and 1 GiB per file
-written, and a `400` with `file_too_complex` past them; `tests/test_pdfa.py`
-pins what PDF/A does at these limits and at Ghostscript's.
+checks it opens and counts its pages, and one after it that writes the PDF/A
+markers into Ghostscript's result or into the original: stopped after 10 and 20
+seconds, capped at 3 GiB of address space and 1 GiB per file written, and a
+`400` with `file_too_complex` past them; `tests/test_pdfa.py` pins what PDF/A
+does at these limits and at Ghostscript's.
 `tests/test_isolated_conversions.py` pins the limits, the environment and how
 the child's errors come back.
 
@@ -396,15 +397,18 @@ present as PDFs reach Ghostscript. On Linux Ghostscript starts through
 `app/converters/_limited_exec.py`, as ffmpeg does (see "Audio and video
 conversions: ffmpeg's limits"), capped at 2 GiB of address space, 1 GiB per
 file written and slightly more CPU time than its 60-second time limit. It
-reads no stdin, and what it writes, which grows with the PDF and can quote
-it, never enters the app's memory: only a debugging instance (`APP_DEBUG`)
-reads its error messages. When it stops at a limit, as on any other
-Ghostscript failure, the conversion takes the markup-only path, and the log
-says how Ghostscript ended (its exit status, the signal that stopped it or
-the time limit), not which file it was. At the memory limit an allocation
-fails, which Ghostscript handles like any other error: it stops with an exit
-status, or it gets past it, as on a page it fails to draw, and the PDF/A may
-then lack that content.
+reads no stdin. What it writes grows with the PDF and can quote it, so the
+app keeps none of it: it searches the notes on stdout, a chunk at a time, for
+the few fixed messages that say a page or an image is missing, and only a
+debugging instance (`APP_DEBUG`) reads the error messages. When Ghostscript
+stops at a limit, as on any other failure, the conversion takes the
+markup-only path, and the log says how Ghostscript ended (its exit status,
+the signal that stopped it or the time limit), not which file it was. The
+same path, which works on the original PDF, takes over when Ghostscript leaves
+content out without failing: at the memory limit an allocation fails, and it
+may go on without the page or image that needed it. The log then names
+Ghostscript's message, or `pages` when its result has fewer pages than the PDF
+or can't be read.
 
 `tests/test_office_gs_isolation.py` pins the subprocess environment,
 Ghostscript's limits and what it reads and keeps,

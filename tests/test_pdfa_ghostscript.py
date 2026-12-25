@@ -13,6 +13,9 @@ gap in the markup-only slice. Pinned behaviours:
 3. On Linux, a gs run that writes past its file size limit is
    stopped (SIGXFSZ), and one under a memory limit too small for it
    fails; both take the same markup-only path.
+4. gs exits 0 on most damaged PDFs, and without an image that takes
+   more memory to decode than it has. When pages or images are missing
+   from its result, the PDF/A is made from the original.
 
 The PDF/A markers and the stripping of forbidden surfaces after the gs
 round-trip are pinned in test_pdfa.py: its ``converted`` fixture takes
@@ -34,12 +37,14 @@ Skips
 
 from __future__ import annotations
 
+import io
 import logging
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from reportlab.pdfgen import canvas
 
 # See module docstring for why both gates apply.
@@ -57,6 +62,7 @@ pytestmark = [
     ),
 ]
 
+from app.converters.base import InvalidInputError  # noqa: E402
 from app.converters.pdfa import PdfToPdfaConverter  # noqa: E402
 
 
@@ -173,3 +179,198 @@ def test_ghostscript_at_one_of_its_limits_falls_back_to_markup(
     assert "mode=markup" in caplog.text
     with pikepdf.open(str(out)) as pdf, pdf.open_metadata() as meta:
         assert meta.get("pdfaid:conformance") == "B"
+
+
+def _numbered_pages(count: int):
+    """A PDF whose pages read "Page 1", "Page 2" and so on."""
+    import pikepdf
+    from pikepdf import Dictionary, Name
+
+    pdf = pikepdf.new()
+    font = Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+    for number in range(1, count + 1):
+        page = pdf.add_blank_page(page_size=(200, 200))
+        page.obj.Resources = Dictionary(Font=Dictionary(F1=font))
+        page.obj.Contents = pdf.make_stream(b"BT /F1 14 Tf 20 100 Td (Page %d) Tj ET" % number)
+    return pdf
+
+
+def _add_image(pdf, data: bytes, filter_name: str, side: int) -> None:
+    """Draw an image of ``side`` x ``side`` pixels on the first page, below its text."""
+    from pikepdf import Array, Dictionary, Name
+
+    page = pdf.pages[0].obj
+    image = pdf.make_stream(data, Width=side, Height=side, BitsPerComponent=8)
+    image.Type, image.Subtype = Name.XObject, Name.Image
+    image.ColorSpace, image.Filter = Name.DeviceRGB, Name(filter_name)
+    page.Resources.XObject = Dictionary(Im=image)
+    page.Contents = Array([page.Contents, pdf.make_stream(b"q 90 0 0 90 20 5 cm /Im Do Q")])
+
+
+def _drop_the_type_above_pages(pdf, first: int) -> None:
+    """Move the pages from index ``first`` on below a node without /Type."""
+    from pikepdf import Array, Dictionary
+
+    tree = pdf.Root.Pages
+    kids = list(tree.Kids)
+    moved = kids[first:]
+    node = pdf.make_indirect(Dictionary(Parent=tree, Kids=Array(moved), Count=len(moved)))
+    for page in moved:
+        page.Parent = node
+    tree.Kids = Array([*kids[:first], node])
+
+
+def _put_a_number_among_the_pages(pdf) -> None:
+    pdf.Root.Pages.Kids.insert(1, 7)
+
+
+def _break_the_contents_of_a_page(pdf) -> None:
+    from pikepdf import Name
+
+    pdf.pages[1].obj.Contents = pdf.make_stream(b"no deflate data", Filter=Name.FlateDecode)
+
+
+def _add_a_broken_image(pdf) -> None:
+    _add_image(pdf, b"\xff\xd8\xff\xe0 no JPEG", "/DCTDecode", 50)
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        (lambda pdf: _drop_the_type_above_pages(pdf, 1), "pages"),  # gs says nothing
+        (lambda pdf: _drop_the_type_above_pages(pdf, 0), "No pages will be processed"),
+        (_put_a_number_among_the_pages, "Couldn't get page info"),
+        (_break_the_contents_of_a_page, "Page drawing error occurred"),
+        (_add_a_broken_image, "recoverable image error"),
+    ],
+    ids=["pages-silently", "all-pages", "page-tree", "page-contents", "image"],
+)
+def test_the_original_is_used_when_ghostscript_leaves_content_out(tmp_path, caplog, damage, reason):
+    pikepdf = pytest.importorskip("pikepdf")
+    pdf = _numbered_pages(3)
+    damage(pdf)
+    src, out = tmp_path / "damaged.pdf", tmp_path / "out.pdf"
+    pdf.save(str(src))
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+
+    assert f"ghostscript left content out ({reason}); using markup-only path" in caplog.text
+    with pikepdf.open(str(out)) as result:
+        assert len(result.pages) == 3
+        assert b"(Page 3)" in result.pages[2].Contents.read_bytes()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="gs's limits apply on Linux")
+@pytest.mark.parametrize(("side", "mode"), [(50, "rerender"), (5000, "markup")])
+def test_an_image_too_large_for_ghostscripts_memory_limit_is_kept(
+    monkeypatch, tmp_path, caplog, side, mode
+):
+    """gs needs memory for the whole of a JPEG 2000 image. Past its limit it
+    draws the page without the image and exits 0. The limit is lowered here:
+    the real one takes an image like 14,000 x 14,000 pixels."""
+    from app.converters import _ghostscript as gs_mod
+
+    pikepdf = pytest.importorskip("pikepdf")
+    monkeypatch.setattr(gs_mod, "_MEMORY_LIMIT_BYTES", 192 * 1024 * 1024)
+    jpeg_2000 = io.BytesIO()
+    Image.new("RGB", (side, side), (200, 30, 90)).save(jpeg_2000, "JPEG2000")
+    pdf = _numbered_pages(1)
+    _add_image(pdf, jpeg_2000.getvalue(), "/JPXDecode", side)
+    src, out = tmp_path / "scan.pdf", tmp_path / "out.pdf"
+    pdf.save(str(src))
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+
+    assert f"mode={mode}" in caplog.text
+    if mode == "markup":
+        assert "ghostscript left content out (recoverable image error)" in caplog.text
+        with pikepdf.open(str(out)) as result:
+            image = result.pages[0].Resources.XObject.Im
+            assert image.read_raw_bytes() == jpeg_2000.getvalue()
+    else:
+        assert "left content out" not in caplog.text
+
+
+def _make_portfolio(pdf, files: dict[str, bytes]) -> None:
+    """Turn ``pdf`` into a portfolio of ``files``, with its pages as the cover."""
+    import pikepdf
+
+    for name, content in files.items():
+        pdf.attachments[name] = pikepdf.AttachedFileSpec(pdf, content, filename=name)
+    pdf.Root.Collection = pikepdf.Dictionary(Type=pikepdf.Name.Collection)
+
+
+def _saved(pdf, **options) -> bytes:
+    content = io.BytesIO()
+    pdf.save(content, **options)
+    return content.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (lambda: b"%PDF-1.4\nno objects here\n", "Could not read the PDF"),
+        (lambda: _saved(_numbered_pages(0)), "The PDF has no pages"),
+    ],
+    ids=["only-a-header", "no-pages"],
+)
+def test_a_pdf_without_a_page_is_refused(tmp_path, caplog, content, message):
+    """gs makes one blank page of it and exits 0."""
+    pytest.importorskip("pikepdf")
+    src = tmp_path / "in.pdf"
+    src.write_bytes(content())
+    with pytest.raises(InvalidInputError, match=message):
+        PdfToPdfaConverter().convert(src, tmp_path / "out.pdf")
+    assert "(No pages will be processed); the original can't be used" in caplog.text
+
+
+def test_a_portfolio_keeps_the_pages_of_the_pdfs_in_it(tmp_path, caplog):
+    """gs renders the PDFs in a portfolio, not its cover page. Its result is
+    used even without an image it can't read: PDF/A-2b made from the original
+    has no embedded files, so only the cover page would be left."""
+    pikepdf = pytest.importorskip("pikepdf")
+    damaged, portfolio = _numbered_pages(2), _numbered_pages(1)
+    _add_a_broken_image(damaged)
+    _make_portfolio(portfolio, {"a.pdf": _saved(_numbered_pages(2)), "b.pdf": _saved(damaged)})
+    src, out = tmp_path / "portfolio.pdf", tmp_path / "out.pdf"
+    portfolio.save(str(src))
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+
+    assert "(recoverable image error); using its result, which has more pages" in caplog.text
+    with pikepdf.open(str(out)) as result:
+        assert len(result.pages) == 4
+
+
+def test_a_portfolio_keeps_its_cover_when_no_pdf_in_it_opens(tmp_path, caplog):
+    """gs writes one blank page for it and exits 0."""
+    pikepdf = pytest.importorskip("pikepdf")
+    portfolio = _numbered_pages(1)
+    password = pikepdf.Encryption(owner="owner", user="user")
+    _make_portfolio(portfolio, {"a.pdf": _saved(_numbered_pages(2), encryption=password)})
+    src, out = tmp_path / "portfolio.pdf", tmp_path / "out.pdf"
+    portfolio.save(str(src))
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+
+    assert "(No pages will be processed); using markup-only path" in caplog.text
+    with pikepdf.open(str(out)) as result:
+        assert b"(Page 1)" in result.pages[0].Contents.read_bytes()
+
+
+def test_a_portfolio_without_pdfs_keeps_its_own_pages(tmp_path, caplog):
+    """gs renders the portfolio's own pages then, so what it leaves out of
+    them counts as in any other PDF."""
+    pikepdf = pytest.importorskip("pikepdf")
+    portfolio = _numbered_pages(2)
+    _add_a_broken_image(portfolio)
+    _make_portfolio(portfolio, {"notes.txt": b"no PDF"})
+    src, out = tmp_path / "portfolio.pdf", tmp_path / "out.pdf"
+    portfolio.save(str(src))
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+
+    assert "(recoverable image error); using markup-only path" in caplog.text
+    with pikepdf.open(str(out)) as result:
+        assert "/Im" in result.pages[0].Resources.XObject
+        assert len(result.pages) == 2
