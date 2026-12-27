@@ -391,28 +391,35 @@ LibreOffice's worker process (`soffice.bin`) is killed along with the launcher
 (`_run_soffice` in `app/converters/document.py`).
 
 The PDF/A re-render runs only on an upload whose first non-blank bytes are the
-`%PDF-` header (`_has_pdf_header` in `app/converters/pdfa.py`); any other upload
-is refused with a caller-safe `400` before that stage, so only files that
-present as PDFs reach Ghostscript. On Linux Ghostscript starts through
+`%PDF-` header (`_has_pdf_header` in `app/converters/pdfa.py`); any other
+upload is refused with a caller-safe `400` before that stage, so only files
+that present as PDFs reach Ghostscript. On Linux Ghostscript starts through
 `app/converters/_limited_exec.py`, as ffmpeg does (see "Audio and video
 conversions: ffmpeg's limits"), capped at 2 GiB of address space, 1 GiB per
-file written and slightly more CPU time than its 60-second time limit. It
-reads no stdin. What it writes grows with the PDF and can quote it, so the
-app keeps none of it: it searches the notes on stdout, a chunk at a time, for
-the few fixed messages that say a page or an image is missing, and only a
-debugging instance (`APP_DEBUG`) reads the error messages. When Ghostscript
-stops at a limit, as on any other failure, the conversion takes the
-markup-only path, and the log says how Ghostscript ended (its exit status,
-the signal that stopped it or the time limit), not which file it was. The
-same path, which works on the original PDF, takes over when Ghostscript leaves
-content out without failing: at the memory limit an allocation fails, and it
-may go on without the page or image that needed it. The log then names
-Ghostscript's message, or `pages` when its result has fewer pages than the PDF
-or can't be read.
+file written and slightly more CPU time than its 60-second time limit. Its
+temporary files are capped at 2 GiB together and at 10,000 files, because it
+unpacks the PDFs in a PDF portfolio there. No resource limit of a process
+covers a folder, so `_limited_exec.py` keeps running as Ghostscript's parent,
+looks into its temp dir 20 times a second and stops it past either cap; what
+Ghostscript writes between two looks comes on top. Ghostscript reads no stdin.
+What it writes grows with the PDF and can quote it, so the app keeps none of
+it: it searches the notes on stdout, a chunk at a time, for the few fixed
+messages that say a page or an image is missing, and only a debugging instance
+(`APP_DEBUG`) reads the error messages. When Ghostscript stops at a limit, as
+on any other failure, the conversion takes the markup-only path, and the log
+says how Ghostscript ended (its exit status, the signal or the limit that
+stopped it), not which file it was. Only a portfolio that Ghostscript fails on
+gets a `400` with `file_too_complex`, because the markup-only path would keep
+its cover alone. That path, which works on the original PDF, also takes over
+when Ghostscript leaves content out without failing: at the memory limit an
+allocation fails, and it may go on without the page or image that needed it.
+The log then names Ghostscript's message, or `pages` when its result has fewer
+pages than the PDF or can't be read.
 
 `tests/test_office_gs_isolation.py` pins the subprocess environment,
 Ghostscript's limits and what it reads and keeps,
-`tests/test_office_timeout.py` the stop at the time limit, and
+`tests/test_pdfa_ghostscript.py` the cap on its temporary files with real
+portfolios, `tests/test_office_timeout.py` the stop at the time limit, and
 `.github/workflows/docker-pr.yml` exercises a DOCX→PDF conversion and a time
 limit on the office image.
 
@@ -1233,6 +1240,7 @@ For readers who want to jump directly to the code:
 | Image-format allow-list | `app/core/image_hardening.py` (`IMAGE_INPUT_FORMATS`, `open_image`) |
 | Audio/video demuxer and decoder allow-lists, frame size limit | `app/converters/_ffmpeg.py` (`INPUT_DEMUXERS`, `INPUT_DECODERS`, `MAX_PIXELS`, `media_input`) |
 | ffmpeg's time, memory, CPU-time and file size limits | `app/converters/_ffmpeg.py` (`media_time_limit`, `run_ffmpeg`), `app/converters/_limited_exec.py` |
+| Ghostscript's time, memory, CPU-time, file size and temporary-file limits | `app/converters/_ghostscript.py` (`rerender_to_pdfa`), `app/converters/_limited_exec.py` |
 | WeasyPrint SSRF hardening | `app/converters/document.py` (search `_deny_url_fetcher`) |
 | Office image: hardened LibreOffice subprocess env | `app/converters/document.py` (search `_soffice_child_env`) |
 | Security headers (HSTS, Permissions-Policy, CSP, etc.) | `app/main.py::_apply_security_headers`, called by the `security_headers` middleware and `server_error_handler` |

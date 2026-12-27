@@ -16,6 +16,9 @@ gap in the markup-only slice. Pinned behaviours:
 4. gs exits 0 on most damaged PDFs, and without an image that takes
    more memory to decode than it has. When pages or images are missing
    from its result, the PDF/A is made from the original.
+5. On Linux, a gs run past the limit on its temporary files, where it
+   unpacks the PDFs of a portfolio, is stopped too. A portfolio that gs
+   fails on is refused.
 
 The PDF/A markers and the stripping of forbidden surfaces after the gs
 round-trip are pinned in test_pdfa.py: its ``converted`` fixture takes
@@ -39,6 +42,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -161,8 +165,10 @@ def test_ghostscript_failure_falls_back_to_markup(monkeypatch, simple_pdf, tmp_p
         # Too little for gs to start. It names no reason for that, nor for an
         # allocation that fails later on, so only the generic ending shows.
         ("_MEMORY_LIMIT_BYTES", 32 * 1024 * 1024, "ghostscript failed (ghostscript "),
+        # The app's own PDF/A prefix is past this one, so the first look stops gs.
+        ("_TEMP_LIMIT_BYTES", 1, "ghostscript stopped at the limit on its temporary files"),
     ],
-    ids=["file-size", "memory"],
+    ids=["file-size", "memory", "temporary-files"],
 )
 def test_ghostscript_at_one_of_its_limits_falls_back_to_markup(
     monkeypatch, simple_pdf, tmp_path, caplog, limit, value, ending
@@ -340,6 +346,60 @@ def test_a_portfolio_keeps_the_pages_of_the_pdfs_in_it(tmp_path, caplog):
     assert "(recoverable image error); using its result, which has more pages" in caplog.text
     with pikepdf.open(str(out)) as result:
         assert len(result.pages) == 4
+
+
+def _portfolio_with_a_pdf_under_ten_names():
+    pdf, portfolio = _numbered_pages(20), _numbered_pages(1)
+    pdf.Root.Noise = pdf.make_stream(os.urandom(2**20))
+    _make_portfolio(portfolio, {"0.pdf": _saved(pdf)})
+    for number in range(1, 10):
+        portfolio.attachments[f"{number}.pdf"] = portfolio.attachments["0.pdf"]
+    return portfolio
+
+
+def _portfolio_of_portfolios():
+    inner, outer = _numbered_pages(1), _numbered_pages(1)
+    _make_portfolio(inner, {f"{number}.pdf": _saved(_numbered_pages(10)) for number in range(10)})
+    _make_portfolio(outer, {f"{number}.pdf": _saved(inner) for number in range(2)})
+    return outer
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="gs's limits apply on Linux")
+@pytest.mark.parametrize(
+    ("make", "limit", "value", "ending"),
+    [
+        (_portfolio_with_a_pdf_under_ten_names, "_TEMP_LIMIT_BYTES", 5 * 2**20, "stopped at"),
+        (_portfolio_of_portfolios, "_TEMP_LIMIT_FILES", 12, "stopped at"),
+        (_portfolio_with_a_pdf_under_ten_names, "_FILE_LIMIT_BYTES", 2**19, "stopped by SIGXFSZ"),
+        # Too little for gs to start, so it ends by itself (see above).
+        (_portfolio_of_portfolios, "_MEMORY_LIMIT_BYTES", 32 * 2**20, ""),
+    ],
+    ids=["temporary-files-size", "temporary-files-number", "file-size", "memory"],
+)
+def test_a_portfolio_is_refused_when_ghostscript_fails_on_it(
+    monkeypatch, tmp_path, caplog, make, limit, value, ending
+):
+    """The limits are lowered here. With the real ones, all 200 pages of the
+    PDFs in the same portfolio are in the PDF/A."""
+    from app.converters import _ghostscript as gs_mod
+
+    pikepdf = pytest.importorskip("pikepdf")
+    src, out = tmp_path / "portfolio.pdf", tmp_path / "out.pdf"
+    make().save(str(src))
+    with caplog.at_level(logging.INFO, logger="app.converters.pdfa"):
+        PdfToPdfaConverter().convert(src, out)
+    assert "mode=rerender" in caplog.text
+    with pikepdf.open(str(out)) as result:
+        assert len(result.pages) == 200
+    out.unlink()
+
+    monkeypatch.setattr(gs_mod, limit, value)
+    with pytest.raises(InvalidInputError, match="Save the files in it separately") as refusal:
+        PdfToPdfaConverter().convert(src, out)
+    assert refusal.value.error_code == "file_too_complex"
+    assert f"ghostscript failed (ghostscript {ending}" in caplog.text
+    assert "portfolio refused" in caplog.text
+    assert list(tmp_path.iterdir()) == [src]
 
 
 def test_a_portfolio_keeps_its_cover_when_no_pdf_in_it_opens(tmp_path, caplog):

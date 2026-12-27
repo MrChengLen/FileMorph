@@ -102,10 +102,14 @@ Every conversion or compression request follows the same path:
    `app/converters/_limited_exec.py`, capped at 3 GiB of address space and
    at the request's output cap per file written. Ghostscript starts the same
    way, capped at 2 GiB of address space, 1 GiB per file written and
-   slightly more CPU time than its time limit; when it stops at one of them,
-   as on any other Ghostscript failure, or leaves pages or images out of its
-   result, PDF/A takes the markup-only path. Before and after Ghostscript,
-   PDF/A parses the PDF only in child processes
+   slightly more CPU time than its time limit, and is stopped once its
+   temporary files, among them the unpacked PDFs of a PDF portfolio, take
+   more than 2 GiB together or are more than 10,000. When it stops at one of
+   these limits, as on any other Ghostscript failure, or leaves pages or
+   images out of its result, PDF/A takes the markup-only path; only a
+   portfolio that Ghostscript fails on gets a `400`, because that path would
+   keep its cover alone. Before and after Ghostscript, PDF/A parses the PDF
+   only in child processes
    (`app/converters/_isolated.py`, below): one checks that it opens,
    stopped after 10 s, and one writes the PDF/A markers, stopped after
    20 s, both on Linux capped at 3 GiB of address space and 1 GiB per file

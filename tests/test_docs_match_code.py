@@ -38,7 +38,7 @@ import yaml
 
 from app.api.routes.auth import get_optional_user
 from app.api.routes.convert import _MAX_TARGET_LEN, _download_name
-from app.converters import _ffmpeg, _ghostscript, _isolated, _pdf_text
+from app.converters import _ffmpeg, _ghostscript, _isolated, _limited_exec, _pdf_text
 from app.converters import document as document_converters
 from app.converters.pdf_pages import _MAX_SELECTION_CHARS
 from app.core.batch import BatchFileResult, build_batch_zip
@@ -299,7 +299,10 @@ def test_docs_quote_the_isolated_conversion_limits(doc, sentence):
         (
             "architecture.md",
             "Ghostscript starts the same way, capped at {gs_gib} GiB of address space, "
-            "{gs_file_gib} GiB per file written and slightly more CPU time than its time limit",
+            "{gs_file_gib} GiB per file written and slightly more CPU time than its time limit, "
+            "and is stopped once its temporary files, among them the unpacked PDFs of a PDF "
+            "portfolio, take more than {gs_temp_gib} GiB together or are more than "
+            "{gs_temp_files:,}",
         ),
         (
             "architecture.md",
@@ -316,18 +319,37 @@ def test_docs_quote_the_isolated_conversion_limits(doc, sentence):
         (
             "security-overview.md",
             "capped at {gs_gib} GiB of address space, {gs_file_gib} GiB per file written and "
-            "slightly more CPU time than its {gs_s}-second time limit",
+            "slightly more CPU time than its {gs_s}-second time limit. Its temporary files are "
+            "capped at {gs_temp_gib} GiB together and at {gs_temp_files:,} files",
         ),
+        ("security-overview.md", "looks into its temp dir {looks:.0f} times a second"),
         (
             "formats.md",
             "(stopped after {check_s} and {markup_s} seconds). Ghostscript is stopped after "
             "{gs_s} seconds",
         ),
         (
+            "formats.md",
+            "because the PDFs in it take more than {gs_temp_gib} GiB or {gs_temp_files:,} files "
+            "of temporary space",
+        ),
+        (
+            "api-reference.md",
+            "because the PDFs in it take more than {gs_temp_gib} GiB or {gs_temp_files:,} files "
+            "of temporary space",
+        ),
+        (
+            "self-hosting.md",
+            "Ghostscript may write up to {gs_temp_gib} GiB of temporary files and a result of "
+            "up to {gs_file_gib} GiB. Up to `MAX_GLOBAL_CONCURRENCY` (default `{at_once}`) "
+            "conversions run at once, so together they can take about {gs_disk_gib} GiB",
+        ),
+        (
             "self-hosting.md",
             "at its {gs_s}-second time limit or, on Linux, at one of its limits on memory "
-            "({gs_gib} GiB of address space), CPU time and file size ({gs_file_gib} GiB per "
-            "file written)",
+            "({gs_gib} GiB of address space), CPU time, file size ({gs_file_gib} GiB per "
+            "file written) and temporary files ({gs_temp_gib} GiB together, {gs_temp_files:,} "
+            "files)",
         ),
     ],
 )
@@ -343,6 +365,7 @@ def test_docs_quote_the_pdfa_limits(doc, sentence):
     # reserve for the work around them: storing the upload, waiting for a
     # conversion slot, hashing the output and cleaning up.
     assert total_s <= 90, "the docs promise an answer within the 100 s a CDN waits"
+    at_once = Settings.model_fields["max_global_concurrency"].default
     expected = sentence.format(
         check_s=check_s,
         markup_s=markup_s,
@@ -352,6 +375,13 @@ def test_docs_quote_the_pdfa_limits(doc, sentence):
         file_gib=file_bytes // _isolated._GIB,
         gs_gib=_ghostscript._MEMORY_LIMIT_BYTES // _isolated._GIB,
         gs_file_gib=_ghostscript._FILE_LIMIT_BYTES // _isolated._GIB,
+        gs_temp_gib=_ghostscript._TEMP_LIMIT_BYTES // _isolated._GIB,
+        gs_temp_files=_ghostscript._TEMP_LIMIT_FILES,
+        looks=1 / _limited_exec._LOOK_EVERY_SECONDS,
+        at_once=at_once,
+        gs_disk_gib=at_once
+        * (_ghostscript._TEMP_LIMIT_BYTES + _ghostscript._FILE_LIMIT_BYTES)
+        // _isolated._GIB,
     )
     assert expected in " ".join(_text(doc).split())
 

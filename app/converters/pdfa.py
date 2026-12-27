@@ -41,7 +41,9 @@ damaged: qpdf leaves out a page it can't read, and reads a stream whose end
 it can't find as empty.
 
 We never raise on a missing or broken gs install — the markup path
-is the floor, gs is the upgrade.
+is the floor, gs is the upgrade. The one exception is a portfolio that gs
+fails on: it is refused, because PDF/A-2b made from the original has no
+embedded files and would show the portfolio's cover alone.
 
 Why pikepdf is imported lazily
 ------------------------------
@@ -142,6 +144,10 @@ _KEYS_PER_OBJECT = 50
 _TOO_MANY_OBJECTS = (
     "This PDF has more links, form fields and bookmarks than a PDF/A conversion "
     "can check. Split it into smaller PDFs and convert each one."
+)
+_PORTFOLIO_NOT_CONVERTED = (
+    "This PDF portfolio couldn't be converted in one go. Save the files in it "
+    "separately and convert them one by one."
 )
 
 # What qpdf reads for a "#" in a name that no two hex digits follow, and writes
@@ -420,10 +426,11 @@ def _set_pdfa_xmp(pdf: "pikepdf_mod.Pdf") -> None:
         meta["xmpMM:InstanceID"] = instance_id
 
 
-def check_step(input_path: Path) -> int | None:
+def check_step(input_path: Path) -> tuple[int | None, bool]:
     """Child step ``pdfa-check`` (``_STEPS`` in ``app/converters/_isolated.py``):
     refuse a PDF whose encryption FileMorph can't open, before Ghostscript.
-    Returns how many pages the PDF has, for ``_keeps_content``.
+    Returns how many pages the PDF has, for ``_keeps_content``, and whether it
+    is a portfolio.
 
     Ghostscript doesn't fail on a user password we don't have; it renders the
     file without it and exits 0, and the markup pass would ship that as a
@@ -439,9 +446,10 @@ def check_step(input_path: Path) -> int | None:
 
     try:
         with open_pikepdf(input_path) as pdf:
-            return len(pdf.pages)
+            # Ghostscript, too, takes a PDF with a /Collection for a portfolio.
+            return len(pdf.pages), "/Collection" in pdf.Root
     except (pikepdf.PdfError, pikepdf.QpdfRuntimeError):
-        return None
+        return None, False
 
 
 def markup_step(
@@ -523,10 +531,10 @@ class PdfToPdfaConverter(BaseConverter):
 
     Tries the ghostscript re-render path first (NEU-C.1.b — embeds
     fonts, drops forbidden features) and falls back to the
-    markup-only path (NEU-C.1.a) when gs is not on PATH, fails, or
-    leaves content of the PDF out. Either way the output declares
-    PDF/A-2b conformance and carries the structural anchors veraPDF
-    expects.
+    markup-only path (NEU-C.1.a) when gs is not on PATH, fails (a
+    portfolio is refused then), or leaves content of the PDF out.
+    Either way the output declares PDF/A-2b conformance and carries
+    the structural anchors veraPDF expects.
 
     The app process reads only the PDF's header: the check before
     Ghostscript and the markup pass run in child processes with memory,
@@ -558,7 +566,7 @@ class PdfToPdfaConverter(BaseConverter):
             )
 
         # Encryption we can't open: refuse before stage 1 (``check_step``).
-        pages = run_isolated(
+        pages, portfolio = run_isolated(
             "pdfa-check",
             too_large=_TOO_LARGE_TO_CONVERT,
             tmp_dir=output_path.parent,
@@ -569,7 +577,7 @@ class PdfToPdfaConverter(BaseConverter):
         # opportunistic — if it's not on PATH (Windows local-dev,
         # slim container), or if it fails or leaves content out, on a
         # degenerate input or at one of its limits, the pikepdf markup pass
-        # runs on the original.
+        # runs on the original. Only a portfolio that gs fails on is refused.
         # The gs intermediate goes into a tempfile so the source PDF
         # is never overwritten before the markup pass reads it — next to the
         # output, in the request's temp dir, so it leaves with that dir.
@@ -589,6 +597,13 @@ class PdfToPdfaConverter(BaseConverter):
                 )
                 rerender_path = gs_intermediate
             except gs.GhostscriptError as exc:
+                if portfolio:
+                    # The markup pass would keep the portfolio's cover alone.
+                    logger.warning("pdfa.convert: ghostscript failed (%s); portfolio refused", exc)
+                    gs_intermediate.unlink(missing_ok=True)
+                    raise InvalidInputError(
+                        _PORTFOLIO_NOT_CONVERTED, code="file_too_complex"
+                    ) from exc
                 # Don't fail the whole convert — fall through with the
                 # original input. The log names the reason (the time limit,
                 # the signal that stopped gs, its exit status), so the
