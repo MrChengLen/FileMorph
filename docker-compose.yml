@@ -44,14 +44,16 @@ services:
     # converter. Adding ``read_only: true`` would need a writable ``/tmp``
     # tmpfs for Python's ``tempfile.mkdtemp`` (the fm_* scratch dirs); we
     # leave that to operators who want the stronger guarantee — uncomment
-    # the two lines below and pair them with adequate tmpfs sizing.
+    # the lines below and size the tmpfs, which takes RAM, for the space
+    # docs/self-hosting.md names under "Disk space". 4g holds one PDF → PDF/A
+    # at a time: set MAX_GLOBAL_CONCURRENCY to 1 with it.
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     # read_only: true
     # tmpfs:
-    #   - /tmp:size=512m
+    #   - /tmp:size=4g
     # At most 4096 processes and threads in the container, so a fork past it
     # fails instead of filling the host's process table. The programs a
     # conversion runs start a few threads per CPU core (ffmpeg), so raise it

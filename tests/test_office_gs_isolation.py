@@ -7,8 +7,8 @@ defense-in-depth: application secrets are dropped from it, and a Ghostscript
 stub is prepended to its ``PATH`` so it cannot start the real ``gs``.
 FileMorph's own PDF/A path resolves Ghostscript in the app process and must
 keep working, with the app's secrets dropped from that gs as well and, on
-Linux, its memory, CPU time and file size capped; the pure-Python (mammoth)
-path is unaffected.
+Linux, its memory, CPU time, file size and temporary files capped; the
+pure-Python (mammoth) path is unaffected.
 
 These tests fake ``shutil.which`` and the calls that start ``soffice``/``gs``
 (``_run_soffice``, ``subprocess.run``) so the wiring is asserted on any
@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 from app.converters import _ghostscript, document
-from app.converters._limited_exec import PARENT_PID_ENV
+from app.converters._limited_exec import FOLDER_FULL, PARENT_PID_ENV
 from app.core.config import settings
 
 
@@ -230,17 +230,19 @@ def _fake_gs_run(
 
 
 def test_on_linux_the_pdfa_rerender_starts_ghostscript_with_its_limits(monkeypatch, tmp_path):
-    """On Linux gs starts through ``_limited_exec.py``: its address space and
-    each file it writes capped, 5 s more CPU time than its time limit, and it
-    ends with the app process."""
+    """On Linux gs starts through ``_limited_exec.py``: its temporary files, its
+    address space and each file it writes capped, 5 s more CPU time than its
+    time limit, and it ends with the app process."""
     monkeypatch.setattr(_ghostscript.sys, "platform", "linux")
     monkeypatch.setattr(_ghostscript, "_GS_BINARY", "/usr/bin/gs")
     seen: dict = {}
     monkeypatch.setattr(_ghostscript.subprocess, "run", _fake_gs_run(seen))
     _ghostscript.rerender_to_pdfa(tmp_path / "in.pdf", tmp_path / "out.pdf", icc_bytes=b"icc")
 
-    assert seen["argv"][:8] == [
+    assert seen["argv"][:12] == [
         *(sys.executable, "-I", "-S", str(_ghostscript._LIMITED_EXEC)),
+        *("--watch", seen["env"]["TMPDIR"]),
+        *(str(_ghostscript._TEMP_LIMIT_BYTES), str(_ghostscript._TEMP_LIMIT_FILES)),
         # memory, the 60 s time limit's CPU time and 5 s more, file size
         *(str(_ghostscript._MEMORY_LIMIT_BYTES), "65", str(_ghostscript._FILE_LIMIT_BYTES)),
         "/usr/bin/gs",
@@ -350,6 +352,7 @@ def test_elsewhere_the_pdfa_rerender_starts_ghostscript_directly(monkeypatch, tm
     ("returncode", "ending"),
     [
         (1, "exit 1"),
+        (FOLDER_FULL, "stopped at the limit on its temporary files"),
         (-signal.SIGTERM, "stopped by SIGTERM"),
         (-200, "stopped by signal 200"),  # no signal of that number
     ],

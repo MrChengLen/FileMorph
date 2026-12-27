@@ -6,8 +6,9 @@ The ffmpeg runs of a request share its time limit. On Linux ffmpeg starts
 through ``_limited_exec.py``, which caps memory, CPU time and file size
 first, and ffmpeg gets the environment without application secrets. Each
 way a run stops comes back as an error whose message names the next step.
-The tests that start real processes need Linux, those that convert need
-ffmpeg on PATH; CI has both.
+The cap ``_limited_exec.py`` can put on a folder, which only Ghostscript's
+runs use, is tested here too. The tests that start real processes need
+Linux, those that convert need ffmpeg on PATH; CI has both.
 """
 
 from __future__ import annotations
@@ -20,14 +21,16 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import MagicMock
 
 import ffmpeg
 import pytest
 
 from app.api.routes.auth import get_optional_user
-from app.converters import _ffmpeg
-from app.converters._limited_exec import PARENT_PID_ENV
+from app.converters import _ffmpeg, _limited_exec
+from app.converters._limited_exec import FOLDER_FULL, PARENT_PID_ENV
 from app.converters.base import InvalidInputError, OutputTooLargeError
 from app.converters.registry import get_converter
 from app.core.config import settings
@@ -304,10 +307,17 @@ def test_a_gif_after_the_time_of_a_batch_is_sent_again_on_its_own(
 _MEMORY, _CPU, _FILE = 2**30, 95, 2**20
 
 
-def _limited(*program: str, **kwargs) -> subprocess.CompletedProcess:
+@pytest.fixture(params=["alone", "watched"])
+def watch(request, tmp_path) -> tuple[str, ...]:
+    """``--watch`` with caps the program stays below, or nothing: it runs and
+    ends the same way with both."""
+    return ("--watch", str(tmp_path), str(2**21), "10") if request.param == "watched" else ()
+
+
+def _limited(*program: str, watch: tuple[str, ...] = (), **kwargs) -> subprocess.CompletedProcess:
     limits = (str(_MEMORY), str(_CPU), str(_FILE))
     return subprocess.run(
-        [sys.executable, "-I", "-S", str(_ffmpeg._LIMITED_EXEC), *limits, *program],
+        [sys.executable, "-I", "-S", str(_ffmpeg._LIMITED_EXEC), *watch, *limits, *program],
         capture_output=True,
         encoding="utf-8",
         timeout=30,
@@ -323,10 +333,9 @@ def _limit(report: str, name: str) -> tuple[str, str]:
 
 
 @linux_only
-def test_the_program_runs_with_the_limits():
-    report = _limited(
-        "/bin/cat", "/proc/self/limits", "/proc/self/status", "/proc/self/oom_score_adj", check=True
-    ).stdout
+def test_the_program_runs_with_the_limits(watch):
+    files = ("/proc/self/limits", "/proc/self/status", "/proc/self/oom_score_adj")
+    report = _limited("/bin/cat", *files, watch=watch, check=True).stdout
     # Soft and hard limit alike, so the program can't raise them again.
     assert _limit(report, "Max address space") == (str(_MEMORY), str(_MEMORY))
     assert _limit(report, "Max cpu time") == (str(_CPU), str(_CPU))
@@ -337,6 +346,7 @@ def test_the_program_runs_with_the_limits():
     # file size limit ends the program.
     ignored = int(re.search(r"^SigIgn:\s+([0-9a-f]+)$", report, re.M).group(1), 16)
     assert not ignored & (1 << (signal.SIGPIPE - 1) | 1 << (signal.SIGXFSZ - 1))
+    assert re.search(r"^SigBlk:\s+0+$", report, re.M)
     assert report.split()[-1] == "1000"  # first in line for the OOM killer
 
 
@@ -360,14 +370,14 @@ def test_the_program_may_start_threads():
 
 
 @linux_only
-def test_the_program_ends_with_the_process_that_started_it():
+def test_the_program_ends_with_the_process_that_started_it(watch):
     # The program prints its PID when it runs, so after _limited_exec.py set
     # the parent-death signal, and then waits.
     program = ["/bin/sh", "-c", "echo $$; exec sleep 60"]
     start = (
         "import subprocess, sys; "
         f"p = subprocess.Popen([sys.executable, '-I', '-S', {str(_ffmpeg._LIMITED_EXEC)!r}, "
-        f"'{_MEMORY}', '{_CPU}', '{_FILE}', *{program!r}]); "
+        f"*{watch!r}, '{_MEMORY}', '{_CPU}', '{_FILE}', *{program!r}]); "
         "sys.stdin.read()"
     )
     parent = subprocess.Popen(
@@ -392,9 +402,60 @@ def test_the_program_ends_with_the_process_that_started_it():
 
 
 @linux_only
-def test_the_program_does_not_start_when_its_parent_has_changed():
-    res = _limited("/bin/echo", "started", env={**os.environ, PARENT_PID_ENV: "1"})
+def test_the_program_does_not_start_when_its_parent_has_changed(watch):
+    res = _limited("/bin/echo", "started", watch=watch, env={**os.environ, PARENT_PID_ENV: "1"})
     assert (res.returncode, res.stdout) == (1, "")
+
+
+@linux_only
+def test_the_caller_sees_how_the_program_ended(watch, tmp_path):
+    for script, returncode in (
+        ("exit 3", 3),
+        ("kill -KILL $$", -signal.SIGKILL),
+        ("exec head -c 2M /dev/zero > large", -signal.SIGXFSZ),  # past its file size limit
+    ):
+        res = _limited("/bin/sh", "-c", script, watch=watch, cwd=tmp_path)
+        assert res.returncode == returncode, script
+
+
+@linux_only
+def test_the_caller_sees_it_too_when_it_ignores_ended_children(watch):
+    def ignore_ended_children() -> None:
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    res = _limited("/bin/sh", "-c", "exit 3", watch=watch, preexec_fn=ignore_ended_children)
+    assert res.returncode == 3
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("files", "size", "seconds", "returncode"),
+    [(4, 1024, 0.5, 0), (5, 1, 60, FOLDER_FULL), (3, 1400, 60, FOLDER_FULL)],
+    ids=["at-both-caps", "too-many-files", "too-many-bytes"],
+)
+def test_a_program_past_a_cap_on_its_folder_is_stopped(tmp_path, files, size, seconds, returncode):
+    """The run returns once the program is gone too: it holds stdout open."""
+    write = f"for i in $(seq {files}); do head -c {size} /dev/zero > $i; done"
+    program = ("/bin/sh", "-c", f"{write}; exec sleep {seconds}")
+    res = _limited(*program, watch=("--watch", str(tmp_path), "4096", "4"), cwd=tmp_path)
+    assert res.returncode == returncode
+
+
+@linux_only
+def test_a_file_the_program_deletes_during_a_look_is_no_error(tmp_path, monkeypatch):
+    for name in ("deleted", "kept"):
+        (tmp_path / name).write_bytes(bytes(10))
+    scandir = os.scandir
+
+    @contextmanager
+    def delete_one_once_listed(folder: str) -> Iterator[list[os.DirEntry[str]]]:
+        with scandir(folder) as files:
+            listed = list(files)
+        (tmp_path / "deleted").unlink()
+        yield listed
+
+    monkeypatch.setattr(_limited_exec.os, "scandir", delete_one_once_listed)
+    assert not _limited_exec._past_a_cap(str(tmp_path), max_bytes=10, max_files=2)
 
 
 # ── With a real ffmpeg: decoders, frame size, output cap ─────────────────────

@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import BinaryIO
 
-from app.converters._limited_exec import PARENT_PID_ENV
+from app.converters._limited_exec import FOLDER_FULL, PARENT_PID_ENV
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -91,12 +91,20 @@ _GS_BINARY: str | None = _resolve_binary()
 # so the time limit ends a run first). A PDF the size of the largest upload
 # (500 MB, 10,000 pages) took at most 56 s and 461 MiB and wrote at most its
 # own size. When gs stops at a limit, pdfa.py falls back to the markup-only
-# path as on any other failure. At the memory limit gs may instead go on
-# without what it failed to draw (see ``_CONTENT_MISSING``).
+# path as on any other failure, or refuses a portfolio. At the memory limit gs
+# may instead go on without what it failed to draw (see ``_CONTENT_MISSING``).
 _GIB = 1024 * 1024 * 1024
 _TIME_LIMIT_SECONDS = 60
 _MEMORY_LIMIT_BYTES = 2 * _GIB
 _FILE_LIMIT_BYTES = _GIB
+# On Linux also this much in all its temporary files together, and this many
+# of them. gs writes the images that go into its result there at least twice,
+# and every PDF a portfolio holds, those of a portfolio in it too, into a file
+# of its own; all of them stay until it ends. A portfolio the size of the
+# largest upload took 1.5 GiB in 11 files, one of 500 one-page PDFs 506 files
+# and 45 s.
+_TEMP_LIMIT_BYTES = 2 * _GIB
+_TEMP_LIMIT_FILES = 10_000
 _LIMITED_EXEC = Path(__file__).with_name("_limited_exec.py")
 
 # gs goes on after most errors in a PDF and still exits 0. With one of these
@@ -172,7 +180,8 @@ def rerender_to_pdfa(
     Raises :class:`GhostscriptError` on any failure mode (binary not
     on PATH, non-zero exit, timeout, a stop at a limit above). The
     orchestrator in pdfa.py catches that exception and falls back to the
-    markup-only path — the gs path is opportunistic, never load-bearing."""
+    markup-only path — the gs path is opportunistic, never load-bearing.
+    Only a portfolio is refused then."""
     from app.converters.document import _is_secret_env_name  # document imports this module
 
     if _GS_BINARY is None:
@@ -217,9 +226,10 @@ def rerender_to_pdfa(
         ]
 
         if sys.platform == "linux":
-            limits = (_MEMORY_LIMIT_BYTES, timeout + 5, _FILE_LIMIT_BYTES)
+            watch = ("--watch", tmpdir, _TEMP_LIMIT_BYTES, _TEMP_LIMIT_FILES)
+            limits = map(str, (*watch, _MEMORY_LIMIT_BYTES, timeout + 5, _FILE_LIMIT_BYTES))
             # -I -S: no PYTHON* environment variable, user or site directory reaches it.
-            cmd = [sys.executable, "-I", "-S", str(_LIMITED_EXEC), *map(str, limits), *cmd]
+            cmd = [sys.executable, "-I", "-S", str(_LIMITED_EXEC), *limits, *cmd]
 
         env = {k: v for k, v in os.environ.items() if not _is_secret_env_name(k)}
         env.update(TMPDIR=tmpdir, TEMP=tmpdir, TMP=tmpdir)
@@ -278,12 +288,14 @@ def _missing_content(notes: BinaryIO) -> str | None:
 
 
 def _ending(returncode: int) -> str:
-    """How gs ended, for the log: ``exit 1``, or the signal that stopped it —
-    SIGXFSZ at the file size limit, SIGKILL at the CPU time limit or from the
-    kernel when the host ran short of memory. The memory limit has no ending
-    of its own: gs handles a failed allocation like any other error, so it
-    ends with an exit status, or goes on and exits 0 without what it failed to
-    draw (``_CONTENT_MISSING``)."""
+    """How gs ended, for the log: ``exit 1``, the limit on its temporary files,
+    or the signal that stopped it — SIGXFSZ at the file size limit, SIGKILL at
+    the CPU time limit or from the kernel when the host ran short of memory.
+    The memory limit has no ending of its own: gs handles a failed allocation
+    like any other error, so it ends with an exit status, or goes on and exits
+    0 without what it failed to draw (``_CONTENT_MISSING``)."""
+    if returncode == FOLDER_FULL:
+        return "stopped at the limit on its temporary files"
     if returncode >= 0:
         return f"exit {returncode}"
     try:

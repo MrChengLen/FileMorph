@@ -1125,6 +1125,8 @@ docker compose logs -f filemorph
 
 All file processing happens in temporary directories that are cleaned up automatically after each request. FileMorph does not store uploaded or converted files permanently.
 
+While it runs, a conversion needs space there for the upload, its temporary files and its result. PDF → PDF/A can need several GiB: on Linux, Ghostscript may write up to 2 GiB of temporary files and a result of up to 1 GiB. Up to `MAX_GLOBAL_CONCURRENCY` (default `4`) conversions run at once, so together they can take about 12 GiB plus the uploads and the results still being downloaded.
+
 The only persistent data is `data/api_keys.json`.
 
 ### Capacity tuning (NEU-D.1 concurrency limiter)
@@ -1193,11 +1195,14 @@ markup-only output that veraPDF will reject if the source has
 unembedded fonts. The structured log records `mode=rerender` vs
 `mode=markup` for each conversion so you can spot the gap. When
 Ghostscript fails — with an error, at its 60-second time limit or, on
-Linux, at one of its limits on memory (2 GiB of address space), CPU time
-and file size (1 GiB per file written) — the conversion takes the
-markup-only path, and the log line before it says how Ghostscript ended
-(its exit status, the signal that stopped it or the time limit), not which
-file it was.
+Linux, at one of its limits on memory (2 GiB of address space), CPU time,
+file size (1 GiB per file written) and temporary files (2 GiB together,
+10,000 files) — the conversion takes the markup-only path, and the log line
+before it says how Ghostscript ended (its exit status, the signal or the
+limit that stopped it), not which file it was. A PDF portfolio is the
+exception: when Ghostscript fails on it, the user gets a `400`, because the
+markup-only path would keep the portfolio's cover alone. The log line then
+ends in `portfolio refused`.
 
 Ghostscript can also exit normally with pages or images missing from its
 result, as with some damaged PDFs or an image too large for its memory limit.

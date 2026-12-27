@@ -681,7 +681,7 @@ def test_route_accepts_pdf_to_pdfa(client, auth_headers, simple_pdf):
 # limits of its own.
 # Past a child's limits the request gets the answer every isolated conversion
 # gives; when Ghostscript stops at one of its own, the conversion takes the
-# markup-only path, as on any other Ghostscript failure.
+# markup-only path, as on any other Ghostscript failure, or refuses a portfolio.
 
 
 @pytest.fixture
@@ -829,6 +829,30 @@ def test_ghostscript_at_a_limit_falls_back_to_the_markup_path(
     assert "mode=markup" in caplog.text
     assert simple_pdf.name not in caplog.text
     assert out.name not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("portfolio", "status", "error_code"), [(True, 400, "file_too_complex"), (False, 200, None)]
+)
+def test_only_a_portfolio_is_refused_when_ghostscript_fails(
+    client, auth_headers, tmp_path, monkeypatch, portfolio, status, error_code
+):
+    """The markup-only path would answer with the portfolio's cover alone. Any
+    other PDF with a file attached, such as an e-invoice, keeps its pages."""
+    pikepdf = pytest.importorskip("pikepdf")
+    pdf = pikepdf.new()
+    pdf.add_blank_page()
+    pdf.attachments["a.pdf"] = pikepdf.AttachedFileSpec(pdf, b"%PDF-1.4", filename="a.pdf")
+    if portfolio:
+        pdf.Root.Collection = pikepdf.Dictionary()
+    src = tmp_path / "in.pdf"
+    pdf.save(str(src))
+    _stop_ghostscript(monkeypatch)
+    resp = _convert_via_route(client, auth_headers, src)
+    assert resp.status_code == status
+    assert resp.headers.get("X-FileMorph-Error-Code") == error_code
+    if portfolio:
+        assert "Save the files in it separately" in resp.json()["detail"]
 
 
 # ── What Ghostscript leaves out ──────────────────────────────────────────────
