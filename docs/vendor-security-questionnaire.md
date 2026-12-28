@@ -837,8 +837,8 @@ is in force.
 
 A public status page is published at
 <https://mrchenglen.github.io/filemorph-status/> (Upptime on GitHub
-Pages): GitHub Actions checks the website and the API about every
-five minutes, the page keeps the uptime history, and an outage opens
+Pages): GitHub Actions checks the website and the API every day, the
+page keeps the uptime history, and an outage found by a check opens
 an issue in its public repository. Material incidents are
 communicated by email to the named contacts on the affected
 contracts and via GitHub Security Advisories where appropriate.
