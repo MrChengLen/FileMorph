@@ -15,23 +15,25 @@
 #
 # ``libheif-dev`` serves only that ``pillow-heif`` source build, which needs
 # libheif 1.23.7 or newer (pillow-heif's C source stops with an ``#error``
-# below it). Debian 13 has 1.23.6 (DSA-6583-1, 2026-10-24): until it brings
-# 1.23.7, the fallback fails, and an image for an architecture without a
-# wheel doesn't build. ``libheif1`` in the runtime stage is the other half
-# of this fallback.
+# below it); Debian 13 has it since DSA-6706-1 (2026-12-11). The build finds
+# Debian's headers only through ``pkg-config``. ``libheif1`` in the runtime
+# stage is the other half of this fallback.
 #
 # The installed Python tree lives in ``/opt/venv`` so the runtime stage
 # can ``COPY --from=builder /opt/venv /opt/venv`` in one shot rather than
 # fishing site-packages out of the system Python prefix.
-# Pinned to python:3.14-slim (tag kept here for human readability; digest is the
-# enforcement). Comment moved off the FROM line because newer BuildKit parsers
-# count trailing comments as a fourth argument and reject the directive with
-# "FROM requires either one or three arguments".
-FROM python:3.14-slim@sha256:fbecd461fc72d21b2143c6eaba25143738079154a6d0ea3da3aec724f50eed4a AS builder
+# Pinned to python:3.14-slim-trixie (tag kept here for human readability; digest
+# is the enforcement). The tag names the Debian release, so the next release
+# never arrives as a mere digest bump; that move is made by hand, Dependabot
+# does not propose it. Comment moved off the FROM line because newer BuildKit
+# parsers count trailing comments as a fourth argument and reject the directive
+# with "FROM requires either one or three arguments".
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS builder
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
       build-essential \
+      pkg-config \
       libheif-dev \
       libffi-dev \
       libssl-dev && \
@@ -96,10 +98,10 @@ RUN pip install --require-hashes -r requirements.lock
 #   - tini: the container's init, PID 1 (see ENTRYPOINT below). Its program
 #     is execute-only for everyone but root; dpkg-statoverride keeps that
 #     mode through a package update.
-# ``libssl3`` and ``libffi8`` are already present in python:3.14-slim
+# ``libssl3t64`` and ``libffi8`` are already present in the base image
 # (Python's _ssl + cffi need them) so we don't reinstall them here.
-# Pinned to python:3.14-slim (same image as builder; digest is the enforcement).
-FROM python:3.14-slim@sha256:fbecd461fc72d21b2143c6eaba25143738079154a6d0ea3da3aec724f50eed4a AS base
+# Pinned to python:3.14-slim-trixie (same image as builder; digest is the enforcement).
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS base
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \

@@ -946,9 +946,10 @@ dynamically and isolated per AGPL §13 best practice.
 - `.dockerignore` keeps secrets and local state (`.env*`, the API-key
   file in `data/`, `.git`, Python environments) out of the image build
   context — `tests/test_dockerignore.py`.
-- Dependabot opens weekly update PRs for the Python requirements,
-  GitHub Actions and the Docker base image; a Python update reaches
-  the image once `requirements.lock` is recompiled.
+- Dependabot checks for updates and opens PRs for them: weekly for the
+  Python requirements and GitHub Actions, every weekday for the Docker
+  base image; a Python update reaches the image once `requirements.lock`
+  is recompiled.
 
 **See also:** [`docs/release-signing.md`](./release-signing.md),
 [`docs/third-party-licenses.md`](./third-party-licenses.md),

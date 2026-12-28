@@ -9,7 +9,8 @@ silently undo it:
     OpenSSF Scorecard "Pinned-Dependencies");
   * the Dockerfile base image is pinned by ``@sha256:`` digest, with the
     human-readable tag kept in a trailing comment so Dependabot's
-    ``docker`` ecosystem can still propose bumps;
+    ``docker`` ecosystem can still propose bumps, and
+    scripts/check_python_version.py refuses stages on different images;
   * every workflow declares an explicit ``permissions:`` block (top-level
     or per-job) so ``GITHUB_TOKEN`` is least-privilege rather than the
     repo-wide default (OpenSSF Scorecard "Token-Permissions"), and no job
@@ -59,6 +60,7 @@ with no permissions block at all, or a SHA pin reverted to a tag.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -140,7 +142,7 @@ _SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 _USES_RE = re.compile(r"uses:\s*(?P<spec>[^@\s]+)@(?P<ref>[^\s#]+)")
 _TOP_LEVEL_PERMISSIONS_RE = re.compile(r"^permissions:", re.MULTILINE)
 _JOB_LEVEL_PERMISSIONS_RE = re.compile(r"^ {4}permissions:", re.MULTILINE)
-# FROM line with a digest pin, e.g. `FROM python:3.12-slim@sha256:<64 hex>`.
+# FROM line with a digest pin, e.g. `FROM python:3.14-slim-trixie@sha256:<64 hex>`.
 _FROM_DIGEST_RE = re.compile(r"^FROM\s+\S+@sha256:[0-9a-f]{64}\b", re.MULTILINE)
 _FROM_ANY_RE = re.compile(r"^FROM\s+\S+", re.MULTILINE)
 # `pip-audit ... -r <file>` (or `python -m pip_audit`, or `--requirement`), as
@@ -300,9 +302,9 @@ def test_dockerfile_base_image_is_digest_pinned() -> None:
     assert _FROM_DIGEST_RE.search(text), (
         "Dockerfile base image is not pinned by @sha256: digest. Pin it and "
         "keep the tag in a comment on the line directly above (e.g. "
-        "`# Pinned to python:3.12-slim`\\n`FROM python:3.12-slim@sha256:<digest> "
-        "AS builder`) so Dependabot's docker ecosystem can still propose "
-        "digest bumps."
+        "`# Pinned to python:3.14-slim-trixie`\\n"
+        "`FROM python:3.14-slim-trixie@sha256:<digest> AS builder`) so "
+        "Dependabot's docker ecosystem can still propose digest bumps."
     )
     # The Dependabot docker updater reads the tag-comment either inline on the
     # FROM line OR on the line directly above it. Dockerfile syntax does NOT
@@ -323,6 +325,45 @@ def test_dockerfile_base_image_is_digest_pinned() -> None:
         "knows which tag the digest maps to. Note: Dockerfile syntax does not "
         "allow trailing comments on directives; use the preceding-line form."
     )
+
+
+_BASE = "python:3.14-slim-trixie@sha256:" + "a" * 64
+_NO_RELEASE = _BASE.replace("-trixie", "")
+
+
+@pytest.mark.parametrize(
+    ("builder", "runtime"),
+    [
+        pytest.param(_BASE, _BASE.replace("3.14", "3.15"), id="another Python"),
+        pytest.param(_BASE, _BASE.replace("a" * 64, "b" * 64), id="another build"),
+        pytest.param(_BASE, _BASE.partition("@")[0], id="no digest"),
+        pytest.param(_BASE, _NO_RELEASE, id="one tag without the Debian release"),
+        pytest.param(_NO_RELEASE, _NO_RELEASE, id="no tag with the Debian release"),
+        pytest.param(_BASE, f"docker.io/library/{_NO_RELEASE}", id="image named with its registry"),
+        pytest.param(_BASE, f"--platform=linux/amd64 {_NO_RELEASE}", id="flag before the image"),
+    ],
+)
+def test_python_version_gate_refuses_base_images(
+    builder: str, runtime: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """scripts/check_python_version.py compares every stage, whatever its FROM looks like.
+
+    A stage it skipped could ship an older build or another Python while the
+    check stays green. CI runs the script on the real Dockerfile.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "check_python_version", _REPO_ROOT / "scripts" / "check_python_version.py"
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    monkeypatch.setattr(gate, "ROOT", tmp_path)
+    dockerfile = tmp_path / "Dockerfile"
+    stages = "FROM {} AS builder\nFROM {} AS base\nFROM base AS office\n"
+    dockerfile.write_text(stages.format(_BASE, _BASE), encoding="utf-8")
+    assert gate.shipped_version() == "3.14"
+    dockerfile.write_text(stages.format(builder, runtime), encoding="utf-8")
+    with pytest.raises(SystemExit, match="Dockerfile"):
+        gate.shipped_version()
 
 
 def test_dockerfile_installs_from_the_hash_pinned_lockfile() -> None:

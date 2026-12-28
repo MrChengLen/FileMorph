@@ -279,7 +279,7 @@ than being installed.
 Two consequences worth knowing:
 
 - **The lockfile targets one Python version.** It is resolved for the version
-  the base image ships (`FROM python:3.14-slim@sha256:...`), because
+  the base image ships (`FROM python:3.14-slim-trixie@sha256:...`), because
   environment markers resolve differently per version. You do not need that
   interpreter installed to regenerate it — `--python-version` resolves for it
   from any Python:

@@ -102,7 +102,7 @@ among them, have none: `gh` then finds no attestation to verify.
 virtualenv it is generated from, whose version can differ from the
 image's. It is generated from a clean install of the lockfile, not by
 scanning the image, so it does not list the Python interpreter, the
-Debian packages of the `python:3.14-slim` base image, or those the
+Debian packages of the `python:3.14-slim-trixie` base image, or those the
 Dockerfile adds with `apt` (FFmpeg, Ghostscript, the Cairo/Pango stack,
 LibreOffice in the office image). Scan the image itself for those. For a
 release, the attested SBOM comes from the same lockfile, by the same
