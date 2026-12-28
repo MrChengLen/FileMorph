@@ -91,8 +91,22 @@ jobs:
           # the old name libgdk-pixbuf2.0-0; the libgdk-pixbuf-xlib-2.0-0 that
           # apt offers instead is an add-on Debian is removing
           # (bugs.debian.org/976677).
+          packages="ffmpeg ghostscript libheif-dev libcairo2 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0"
+          # An Ubuntu mirror sometimes serves a connection at 30 to 600 kB/s: in
+          # 22 of the 315 runs from 2026-09-28 to 2026-12-28 these 91 MB took
+          # minutes instead of seconds, and four runs were cancelled at this
+          # job's 30-minute limit. A new connection was often at full speed, so
+          # each attempt gets a minute, and after the first one the mirror the
+          # runner image prefers is left out. What has arrived is kept. The last
+          # line installs, and fetches whatever is still missing without a time
+          # limit.
           echo "::group::apt-get install"
-          sudo apt-get install -y ffmpeg ghostscript libheif-dev libcairo2 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0
+          for _ in {1..5}; do
+            sudo timeout 1m apt-get install -y --download-only $packages && break
+            echo "Failed or not done within a minute: connecting again, without the preferred mirror."
+            sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt || true
+          done
+          sudo apt-get install -y $packages
           echo "::endgroup::"
 
       # Tests run against the versions the image ships. requirements-dev.txt

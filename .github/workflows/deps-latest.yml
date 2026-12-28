@@ -68,13 +68,19 @@ jobs:
           # The shipped version, like every workflow (scripts/check_python_version.py).
           python-version: "3.14"
 
-      # Same packages, and the same Google-Chrome apt-source workaround, as
-      # ci.yml's lint-and-test — see the comment there.
+      # Same packages, and the same workarounds for the Google-Chrome apt source
+      # and for slow mirrors, as ci.yml's lint-and-test — see the comments there.
       - name: Install system dependencies
         run: |
           sudo find /etc/apt/sources.list.d -iname '*google*' -delete
           sudo apt-get update
-          sudo apt-get install -y ffmpeg ghostscript libheif-dev libcairo2 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0
+          packages="ffmpeg ghostscript libheif-dev libcairo2 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0"
+          for _ in {1..5}; do
+            sudo timeout 1m apt-get install -y --download-only $packages && break
+            echo "Failed or not done within a minute: connecting again, without the preferred mirror."
+            sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt || true
+          done
+          sudo apt-get install -y $packages
 
       # Deliberately without the lockfile constraints: the newest releases the
       # ranges allow are what this job is for.
