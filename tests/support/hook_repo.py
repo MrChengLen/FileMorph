@@ -3,7 +3,8 @@
 
 The hooks run with ``sh``, as git runs them, in a repository whose git config
 is isolated from the user's. Used by the tests of the private-identifier
-check and of how the hooks read file names.
+check, of how the hooks read file names and of how pre-commit finds the
+interpreter for its script checks.
 """
 
 from __future__ import annotations

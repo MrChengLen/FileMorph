@@ -137,23 +137,28 @@ if [ "$FAIL" = "1" ]; then
   exit 1
 fi
 
+# The interpreter for the two script checks below: python from the PATH, else
+# the one in the virtual environment of the main working tree, which git lists
+# first (.venv/Scripts, the Windows layout): a linked worktree usually has no
+# .venv of its own. Without an interpreter, both checks are skipped.
+if command -v python >/dev/null 2>&1; then
+  PYBIN=python
+else
+  PYBIN="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/.venv/Scripts/python.exe"
+  [ -x "$PYBIN" ] || PYBIN=''
+fi
+
 # Tailwind dynamic-class gate — forbid `class="border-{{ x }}-500"` patterns
 # that break JIT extraction at build time. Hard gate (blocks the commit). See
 # scripts/check_template_classes.py docstring + app/templates/_components/README.md.
-if LC_ALL=C grep -qE '^app/templates/.*\.html$' "$NAMES_TMP/names"; then
-  if command -v python >/dev/null 2>&1; then
-    python scripts/check_template_classes.py || exit 1
-  elif [ -x "Z:/Python/projects/fileforge/.venv/Scripts/python.exe" ]; then
-    "Z:/Python/projects/fileforge/.venv/Scripts/python.exe" scripts/check_template_classes.py || exit 1
-  fi
+if [ -n "$PYBIN" ] && LC_ALL=C grep -qE '^app/templates/.*\.html$' "$NAMES_TMP/names"; then
+  "$PYBIN" scripts/check_template_classes.py || exit 1
 fi
 
 # Soft advisory layer — App-repo vs Ops-repo scope-review on staged diff.
 # Catches subtle drift the hard gate above doesn't (hardcoded SaaS URLs,
 # Stripe-gated routes without guards, JSON-LD with hardcoded origins, ...).
 # Informational only — never blocks. See scripts/scope_review.py docstring.
-if command -v python >/dev/null 2>&1; then
-  python scripts/scope_review.py || true
-elif [ -x "Z:/Python/projects/fileforge/.venv/Scripts/python.exe" ]; then
-  "Z:/Python/projects/fileforge/.venv/Scripts/python.exe" scripts/scope_review.py || true
+if [ -n "$PYBIN" ]; then
+  "$PYBIN" scripts/scope_review.py || true
 fi
