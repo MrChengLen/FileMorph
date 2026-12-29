@@ -109,13 +109,12 @@ What that means for an operator:
   if it applies. The system libheif has to be libheif 1.23.7 or newer, or the
   build stops with an error (see the HEIC note in [`formats.md`](./formats.md)).
   Debian packages libheif's `x265` encoder as a separate plugin that is only
-  recommended, so `apt-get install --no-install-recommends libheif-dev` gives
-  an `x265`-free `libheif`, but Debian 13 has 1.23.6 (DSA-6583-1, 2026-10-24),
-  below that minimum: until it brings 1.23.7, build libheif from source
-  without `x265` and keep that build patched yourself. A build against a
-  distribution's libheif loads it, and it is then patched through the
-  distribution. The image's FFmpeg contains `x265` as well (see below), so a
-  GPL-free image needs both changes.
+  recommended, so `apt-get install --no-install-recommends libheif-dev
+  pkg-config` gives an `x265`-free `libheif`, on Debian 13 in version 1.23.7
+  (DSA-6706-1, 2026-12-11); the build finds it through `pkg-config`. A build
+  against a distribution's libheif loads it, and it is then patched through
+  the distribution. The image's FFmpeg contains `x265` as well (see below), so
+  a GPL-free image needs both changes.
 
 ### `pillow-avif-plugin` — the bundled AV1 codec stack
 
@@ -144,7 +143,7 @@ file in its `dist-info`.
 
 ## Native / system libraries in the Docker image
 
-The image (`python:3.14-slim` base) adds, via `apt`, the native pieces the
+The image (`python:3.14-slim-trixie` base) adds, via `apt`, the native pieces the
 converters need:
 
 | Component | Licence | How FileMorph reaches it | Implication |

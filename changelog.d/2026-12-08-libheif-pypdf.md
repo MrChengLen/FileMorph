@@ -19,10 +19,7 @@
   pillow-heif installed should update. Images built from the Dockerfile for
   amd64 or arm64 install the wheel, which bundles libheif 1.23.7. Where pip
   has to build pillow-heif from source (no wheel for the platform), it now
-  needs libheif 1.23.7: as of 2026-12-08, Debian 13 has 1.23.6 (DSA-6583-1,
-  2026-10-24), and the Debian security tracker lists these advisories as open
-  there, while testing and unstable have 1.23.7. Until Debian 13 brings it,
-  build libheif from source (see the HEIC note in `docs/formats.md`).
+  needs libheif 1.23.7 (see the HEIC note in `docs/formats.md`).
 - pypdf 7.3.1 (from 7.1.0) fixes three medium denial-of-service advisories
   pypdf published on 2026-12-08. Two concern files FileMorph opens: named
   destinations (GHSA-qhwx-25gm-r8w7), which the page tools read, and

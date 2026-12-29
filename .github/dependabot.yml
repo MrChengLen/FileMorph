@@ -10,11 +10,12 @@
 #                    SHA-pinned actions current (Dependabot tracks the
 #                    `# vX.Y` comment to know which version a SHA maps to)
 #  - docker:         the base image in ./Dockerfile — keeps the
-#                    digest-pinned `python:3.14-slim@sha256:...` fresh
+#                    digest-pinned `python:3.14-slim-trixie@sha256:...` fresh
 #
 # Weekly cadence (Monday) keeps the PR volume low; pip-audit in ci.yml is
 # the same-day blocking gate for known CVEs, so Dependabot is the
-# "stay current" layer, not the "react to a 0-day" layer.
+# "stay current" layer, not the "react to a 0-day" layer. The base image is
+# checked daily (see its entry).
 #
 # Dependabot only edits requirements.txt — it has no concept of the
 # pip-compile lockfile the image installs from. A pip PR that raises a floor
@@ -111,9 +112,11 @@ updates:
 
   - package-ecosystem: "docker"
     directory: "/"
+    # Daily: Dependabot leaves a tag alone for three days after each push, and
+    # six of the nine Monday runs from 2026-10-26 to 2026-12-21 fell into those
+    # days. pip-audit does not cover the base image's packages.
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "daily"
     open-pull-requests-limit: 2
     labels:
       - "dependencies"
@@ -125,8 +128,11 @@ updates:
     # headers the builder stage lacks. 3.14 gets bug fixes until October 2027.
     # The move is one PR with the workflows, the browser job's image and the
     # lockfiles (see the python-version note at the top), and it drops this
-    # entry. Only tags are held: new 3.14-slim digests (Debian fixes, 3.14.x
-    # releases) keep coming.
+    # entry. Only tags are held: new digests of the tag (Debian fixes, 3.14.x
+    # releases) keep coming. Merge their pull requests, and don't raise the
+    # digest by hand while one is open (Dependabot then closes it itself): it
+    # compares the tag, not the digest, so after one closed unmerged (#118, for
+    # 3.14-slim) it proposes nothing more for that tag.
     ignore:
       - dependency-name: "python"
         versions: [">=3.15"]

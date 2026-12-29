@@ -45,9 +45,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# ``FROM python:3.14-slim@sha256:...`` — the tag carries the version; the
-# digest is the enforcement. Both stages must agree, so we collect all hits.
-DOCKERFILE_RE = re.compile(r"^FROM\s+python:(\d+\.\d+)-slim@sha256:", re.MULTILINE)
+# ``FROM python:3.14-slim-trixie@sha256:...`` — the tag carries the version and
+# the Debian release; the digest is the enforcement. All stages must build on the
+# same image, so we collect every FROM, whatever it names. The second group is
+# the stage's own name, which a later FROM may build on.
+STAGE_RE = re.compile(
+    r"^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.MULTILINE | re.IGNORECASE
+)
+PINNED_RE = re.compile(r"python:(\d+\.\d+)-slim-[a-z]+@sha256:[0-9a-f]{64}")
 
 # ``python-version: "3.14"`` in setup-python steps. Quotes optional in YAML.
 WORKFLOW_RE = re.compile(r'^\s*python-version:\s*["\']?(\d+\.\d+)["\']?\s*$', re.MULTILINE)
@@ -68,13 +73,14 @@ REQUIRES_RE = re.compile(r'^requires-python\s*=\s*["\']([^"\']+)["\']', re.MULTI
 
 def shipped_version() -> str:
     """The version in the Dockerfile — the source of truth."""
-    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    found = DOCKERFILE_RE.findall(text)
-    if not found:
-        sys.exit("FAIL: no digest-pinned `FROM python:X.Y-slim@sha256:` in Dockerfile")
-    if len(set(found)) > 1:
-        sys.exit(f"FAIL: Dockerfile stages disagree on the Python version: {sorted(set(found))}")
-    return found[0]
+    stages = STAGE_RE.findall((ROOT / "Dockerfile").read_text(encoding="utf-8"))
+    images = {image for image, _ in stages} - {name for _, name in stages}
+    if len(images) > 1:
+        sys.exit(f"FAIL: Dockerfile stages build on different images: {sorted(images)}")
+    pinned = PINNED_RE.fullmatch(images.pop()) if images else None
+    if not pinned:
+        sys.exit("FAIL: no digest-pinned `FROM python:X.Y-slim-<debian>@sha256:` in Dockerfile")
+    return pinned[1]
 
 
 def main() -> int:

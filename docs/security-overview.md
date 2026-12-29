@@ -1214,10 +1214,11 @@ bundle and `api-docs.js`.
   (Operational Hardening, item 5) and weekly in `deps-latest`.
 - `scripts/check_vendor_advisories.py` checks the vendored browser code
   against OSV, as a blocking gate in CI and weekly in `deps-latest`.
-- Dependabot opens weekly update PRs for the Python requirements,
-  GitHub Actions and the Docker base image (`.github/dependabot.yml`).
-  It does not touch `requirements.lock`, so a Python update reaches
-  the image once the lockfile is recompiled (`deps-lock` workflow).
+- Dependabot checks for updates and opens PRs for them: weekly for the
+  Python requirements and GitHub Actions, every weekday for the Docker
+  base image (`.github/dependabot.yml`). It does not touch
+  `requirements.lock`, so a Python update reaches the image once the
+  lockfile is recompiled (`deps-lock` workflow).
 - Code-level security fixes are released on the same cadence as
   feature releases — there is no separate security-only release
   channel today.

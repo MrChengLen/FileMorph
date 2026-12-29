@@ -69,11 +69,13 @@ A complete reference of all supported input and output formats, with notes on qu
 > macOS and Windows. Only if pip has to build `pillow-heif` from source (no wheel
 > for your platform) does it need libheif from the system, and `pillow-heif`
 > 1.9.0, the version FileMorph pins, requires libheif 1.23.7 or newer — against
-> an older one the build stops with an error. Many distributions package an
-> older libheif (check with `apt-cache policy libheif-dev` on Debian/Ubuntu):
-> Debian 13 has 1.23.6 from a security update (DSA-6583-1, 2026-10-24), below
-> that minimum. Where yours is older, build libheif from source first, and
-> keep that build patched yourself: it parses every uploaded HEIC file.
+> an older one the build stops with an error. Debian 13 has 1.23.7 from a
+> security update (DSA-6706-1, 2026-12-11): install `build-essential`,
+> `python3-dev`, `libheif-dev` and `pkg-config`, through which the build finds
+> libheif. Many distributions package an older libheif (check with
+> `apt-cache policy libheif-dev` on Debian/Ubuntu). Where yours is older, build
+> libheif from source first, and keep that build patched yourself: it parses
+> every uploaded HEIC file.
 > Without `pillow-heif`, HEIC/HEIF are not offered as input formats.
 
 > **Quality of a conversion (Web UI)**: converting has no quality setting in
