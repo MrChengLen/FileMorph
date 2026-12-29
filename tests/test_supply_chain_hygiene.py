@@ -653,7 +653,7 @@ def test_deps_latest_mirrors_lint_and_test() -> None:
     ``--ignore-vuln`` added to ci.yml alone would fail the weekly audit.
     """
     ci, latest = _workflow_code("ci.yml"), _workflow_code("deps-latest.yml")
-    for pattern in (r"apt-get install -y .*", r"pytest tests/.*"):
+    for pattern in (r"\bpackages=.*", r"for _ in .*", r"sudo .*", r"pytest tests/.*"):
         assert re.findall(pattern, latest) == re.findall(pattern, ci), (
             f"deps-latest.yml and ci.yml disagree on `{pattern}` — keep them in step"
         )
