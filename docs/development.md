@@ -149,8 +149,10 @@ images and scripts from the same origin are outside what the profile blocks
 (`app/core/csp.py`). They also upload files with names beyond ASCII and check
 the name a page gives the download, and they check the navigation bar: it stays
 on screen while the page scrolls, its menu and language choice open and close
-by tap and by keyboard, and nothing lies over the open menu. Each test runs in
-Chromium and in WebKit (Safari's engine). They need browsers, so `pytest tests/`
+by tap and by keyboard, and nothing lies over the open menu. For passkeys, a
+stand-in answers for the device and for the API: the tests sign in with one and
+add, rename and remove it in the account. Each test runs in Chromium and in
+WebKit (Safari's engine). They need browsers, so `pytest tests/`
 leaves them out; the `Browser tests` workflow (`.github/workflows/browser.yml`)
 runs them on every pull request, in the Playwright image of the release
 `requirements-browser.txt` pins.

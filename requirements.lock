@@ -661,7 +661,9 @@ cryptography==51.0.1 \
     --hash=sha256:f6fd4281d300fcdae8e26c8de037ad750eebba51a167199542d3b231992945eb \
     --hash=sha256:f9c18c710877eb0207015c39cc5bb13d923072e3410fa21c0f8dbccd78ca4ef7 \
     --hash=sha256:fe98363c62de07fa9ac1644432df4981eeefede15d14284b75dd365493b0a4dd
-    # via -r requirements.txt
+    # via
+    #   -r requirements.txt
+    #   fido2
 cssselect2==0.10.1 \
     --hash=sha256:25cc4494d55985d6a6da359be48da6ce98c28dcbafa2314c383ace3fc32ec868 \
     --hash=sha256:83b0d820ef589dabaf693289b647c2f5b410f76d285f56deba911ffa75a7b9d1
@@ -691,6 +693,10 @@ fastapi==0.168.5 \
 ffmpeg-python==0.2.0 \
     --hash=sha256:65225db34627c578ef0e11c8b1eb528bb35e024752f6f10b78c011f6f64c4127 \
     --hash=sha256:ac441a0404e053f8b6a1113a77c0f452f1cfc62f6344a769475ffdc0f56c23c5
+    # via -r requirements.txt
+fido2==2.3.0 \
+    --hash=sha256:59e49df81d8f471966648e694be02f21a7ca2e4eb2fac3a03da6db8c54aa56d8 \
+    --hash=sha256:5fccd1751dcee50a27c2d437c5469b92eaaabc85611a7b63eb51e605247014ad
     # via -r requirements.txt
 fonttools==4.64.0 \
     --hash=sha256:043f6c572bf236f2a76e762c25f841daea11e8fc03e78088d7be66e0c5b4e4c0 \

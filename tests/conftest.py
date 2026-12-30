@@ -57,7 +57,10 @@ def setup_test_api_key(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def client():
-    with TestClient(app) as c:
+    """Opens the pages on the server itself, where they offer passkeys, but by
+    another name than ``APP_BASE_URL``: a link built from the request's host
+    instead of the setting shows."""
+    with TestClient(app, base_url="http://127.0.0.1:8000") as c:
         yield c
 
 

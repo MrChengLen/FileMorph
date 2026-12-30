@@ -14,7 +14,7 @@ FileMorph supports two parallel authentication schemes:
 | Scheme | Header | Issued by | Use case |
 |---|---|---|---|
 | **API key** (Community) | `X-API-Key: <key>` | `scripts/generate_api_key.py` | Self-host scripts, automation, CLI tooling |
-| **JWT Bearer** (Cloud overlay) | `Authorization: Bearer <token>` | `POST /api/v1/auth/login` | Browser sessions, multi-user deployments |
+| **JWT Bearer** (Cloud overlay) | `Authorization: Bearer <token>` | `POST /api/v1/auth/login`, `POST /api/v1/auth/passkey-login` | Browser sessions, multi-user deployments |
 
 The file endpoints (`/convert`, `/compress`, their `/batch` variants, `/pdf/*` and `/ai/redact/*`) take either header but need neither: a request without credentials runs on the anonymous tier (so `/ai/redact/apply`, which needs a paid plan, answers it with `403`). Credentials you do send are checked. An `X-API-Key` must be valid — a key from `scripts/generate_api_key.py` or an active key created in the dashboard (`POST /api/v1/keys`) — otherwise the answer is `401`, and `429` once your IP has sent 30 rejected keys in a minute (see [Failed API-key attempts](#failed-api-key-attempts)). An invalid or expired Bearer token is not rejected on these endpoints: it is ignored, and the request runs without your account — refresh the token before it expires (see the [API usage guide](api-usage-guide.md#refresh-the-access-token)). `/health`, `/ready`, `/formats` and `/contact` are public; the account endpoints (`/api/v1/auth/*`, `/api/v1/keys`, `/api/v1/billing/*`) require a JWT unless the tables below say otherwise.
 
@@ -72,7 +72,7 @@ curl -X POST http://localhost:8000/api/v1/auth/refresh \
 
 Logged-in users can also generate API keys bound to their account at `POST /api/v1/keys`; those keys count against the user's tier quota rather than the anonymous tier.
 
-All tokens (access, refresh, password-reset, email-verify, sign-up) carry the RFC 7519 `iss` and `aud` claims — `iss=JWT_ISSUER` (default `filemorph`), `aud=JWT_AUDIENCE` (default `filemorph-api`) — and every decode path validates them. A token minted by a different FileMorph deployment, or by anything that shares a leaked `JWT_SECRET` but uses a different audience, is rejected before any business logic runs. Multi-instance operators behind one identity provider should set a distinct `JWT_AUDIENCE` per instance. Changing either value invalidates every in-flight token on the next request.
+All tokens (access, refresh, password-reset, email-verify, sign-up, the `state` of a passkey request) carry the RFC 7519 `iss` and `aud` claims — `iss=JWT_ISSUER` (default `filemorph`), `aud=JWT_AUDIENCE` (default `filemorph-api`) — and every decode path validates them. A token minted by a different FileMorph deployment, or by anything that shares a leaked `JWT_SECRET` but uses a different audience, is rejected before any business logic runs. Multi-instance operators behind one identity provider should set a distinct `JWT_AUDIENCE` per instance. Changing either value invalidates every in-flight token on the next request.
 
 ---
 
@@ -89,13 +89,20 @@ The endpoints in this section only respond when the Cloud overlay is configured 
 | `POST /api/v1/auth/register` | none | Register an address. **Where the server sends mail (SMTP set up):** body `{"email"}`, and every address gets the same `202` with `{"message": "Check your inbox for an email with the next step."}`, so the answer doesn't tell whether it has an account. A new address gets an email, in the request locale, with a link to `/complete-registration` (valid 24 h); the owner of an address with an account gets a note saying so, with links to sign in and to choose a new password (a deactivated account gets nothing). No account exists until the link is used; a `password` sent along is not used (it must still be 8 to 128 characters). **Without mail:** body `{"email", "password"}`; the account is created at once and the answer is `201` with access + refresh tokens, `409` for an address that has an account, `429` and no account when the address has had its account emails for the day (see [Account emails per address](#account-emails-per-address)). Either way the request locale becomes the account's `preferred_lang`. |
 | `POST /api/v1/auth/complete-registration` | signup-token in body | Finish a registration from its emailed link. Body `{"token", "password"}`, the password 8 to 128 characters. Creates the account with its address confirmed and returns `201` with access + refresh tokens. `400` for a link that is invalid or older than 24 hours, `409` once the address has an account (for example, the link was used already). |
 | `POST /api/v1/auth/login` | none | Exchange email + password for access (15 min) + refresh (30 d) tokens. `429` after 10 failed sign-ins with the address in 15 minutes (see [Failed sign-ins per address](#failed-sign-ins-per-address)). |
+| `POST /api/v1/auth/passkey-login/options` | none | First step of signing in with a passkey. Returns `{"options", "state"}`: `options` is what `navigator.credentials.get()` takes as `publicKey`, its binary values as base64url text; send `state` back within 5 minutes. `503` (`passkeys_unavailable`) where browsers make no passkeys for the site (see [Passkeys](self-hosting.md#passkeys)). |
+| `POST /api/v1/auth/passkey-login` | the passkey | Second step. Body `{"state", "credential": {"rawId", "response": {"clientDataJSON", "authenticatorData", "signature", "userHandle"}}}`, the browser's answer as base64url text. Returns access + refresh tokens like `/auth/login`. One answer signs in once. `401` when it does not, always with the same text; `400` (`passkey_state_invalid`) when the `state` is too old: start again with the first step. |
 | `POST /api/v1/auth/refresh` | none (refresh-token in body) | Issue a new access token. The refresh token in the response is the one you sent, so a sign-in ends 30 d after login. |
 | `GET /api/v1/auth/me` | Bearer | Return the currently authenticated user (`id`, `email`, `tier`, `role`, `created_at`, `subscription_status`, `preferred_lang`, `email_verified`). |
 | `PUT /api/v1/auth/account/language` | Bearer | Set the language for this user's transactional email. Body: `{"preferred_lang": "de"\|"en"}` — an unsupported value is a `422`. Returns the updated user object. This is **email** locale only; the web-UI locale stays URL-prefix driven (no cookie). |
 | `POST /api/v1/auth/forgot-password` | none | Issue a single-use password-reset link via email (30 min TTL). Answers `200` with the same message whether or not the address has an account; once the address has had its account emails for the day, no email goes out (see [Account emails per address](#account-emails-per-address)). |
-| `POST /api/v1/auth/reset-password` | reset-token in body | Set a new password. Every access and refresh token issued before the reset stops working, so all existing sign-ins end. |
+| `POST /api/v1/auth/reset-password` | reset-token in body | Set a new password. Every access and refresh token issued before the reset stops working, so all existing sign-ins end. Every passkey of the account is removed. |
 | `POST /api/v1/auth/verify-email` | verify-token | Mark the user's email as verified. |
 | `POST /api/v1/auth/resend-verification` | Bearer | Re-send the verification mail (auth-required and limited per account to avoid spam). `200` with `{"message", "email_verified"}`: `email_verified: true` means the address is confirmed already and nothing was sent, `false` that a new mail went to the mail server. `503` when the mail did not go out (no SMTP on this server, or delivery failed). `429` past 3 requests a minute or 5 a day, or once the address has had its account emails for the day (see Rate Limiting). |
+| `GET /api/v1/auth/passkeys` | Bearer | List the account's passkeys, oldest first (`id`, `credential_id`, `label`, `created_at`, `last_used_at`). `label` is empty for one nobody has named. |
+| `POST /api/v1/auth/passkeys/options` | Bearer | First step of adding a passkey. Body `{"password"}`: the session alone is not enough. Returns `{"options", "state"}` as above, for `navigator.credentials.create()`. `400` for a wrong password, `409` (`passkey_limit`) for an account that has 10. |
+| `POST /api/v1/auth/passkeys` | Bearer | Second step. Body `{"state", "credential": {"rawId", "response": {"clientDataJSON", "attestationObject"}}}`. Returns the passkey (`201`), named after the password manager that keeps it if the server knows it, and tells the owner by email. `400` (`passkey_state_invalid`, `passkey_rejected`), `409` (`passkey_exists`, `passkey_limit`). |
+| `PATCH /api/v1/auth/passkeys/{passkey_id}` | Bearer | Rename a passkey. Body `{"label"}`, 1 to 100 characters. `404` for one that is not the account's. |
+| `DELETE /api/v1/auth/passkeys/{passkey_id}` | Bearer | Remove a passkey (`204`): it no longer signs in. Existing sign-ins go on, also those it started; a password reset ends them. `404` for one that is not the account's. |
 | `DELETE /api/v1/auth/account` | Bearer | Self-service account deletion (GDPR Art. 17). Requires re-confirmation: current password, registered email, and the literal string `DELETE`. Success is `204`. `400` when the password or the email does not match, without saying which; the audit log records it as `auth.account_deletion.failure` with the account's id and nothing that was entered. The only active admin gets `409`, whether or not the password and the email match. `429` past 1 request a minute per IP or 5 an hour per account (see [Rate Limiting](#rate-limiting)). Free / never-paid accounts are hard-deleted; an account linked to Stripe is retained in a restricted state — only `email`, the Stripe customer id, the last `tier`, and `created_at` are kept for the 10-year HGB §257 / AO §147 invoice record (permitted by GDPR Art. 17(3)(b)), every other personal field is erased, and the row is hard-deleted at the end of the retention period. Any active Stripe subscription is cancelled first; a Stripe API error returns `500` and leaves the account unchanged. See [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md). |
 
 An email address is one account whatever the case of its letters A–Z:
@@ -716,6 +723,11 @@ can branch on (the `detail` text may change):
 | `media_unsupported` | `400` | `/convert`, `/compress`: the file isn't in one of the audio or video formats FileMorph reads, or has a stream in a codec outside them |
 | `no_audio_track` | `400` | `/convert` video → audio (MP3, M4A, WAV, …): the video has no sound to save. Choose a video with sound |
 | `no_video_picture` | `400` | `/convert` video → GIF: the file has no video picture, e.g. an audio file. Choose a video file |
+| `passkey_exists` | `409` | `/auth/passkeys`: this passkey has been added already, to this account or another |
+| `passkey_limit` | `409` | `/auth/passkeys`, `/auth/passkeys/options`: the account has as many passkeys as it can. Remove one first. The JSON body adds `max`, that number |
+| `passkey_rejected` | `400` | `/auth/passkeys`: the new passkey failed the server's checks, for example because it was made for another site. Delete it in the password manager and add a new one |
+| `passkey_state_invalid` | `400` | `/auth/passkeys`, `/auth/passkey-login`: the `state` is older than 5 minutes, was made for something else, or the account's password has changed since. Start again with the first step |
+| `passkeys_unavailable` | `503` | Adding a passkey or signing in with one: `APP_BASE_URL` has no domain name with https (see [Passkeys](self-hosting.md#passkeys)) |
 | `pdf_encrypted` | `400` | The PDF needs a password to open (`/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`, `/convert`); remove the password and upload it again |
 | `pdf_encryption_unsupported` | `400` | The PDF is encrypted with a certificate or a method FileMorph can't open, so no password would help (`/pdf/extract`, `/pdf/split`, `/pdf/compress`, `/pdf/insert`, `/convert`); remove the protection, e.g. by asking the sender for an unprotected copy |
 | `pdf_too_complex` | `400` | `/pdf/compress`: the PDF is too large or complex to compress within the memory, time and file size limits. Extract fewer pages with `/pdf/extract` and compress them in parts. `/pdf/split`: the same for splitting — extract fewer pages, then split them in parts. `/pdf/extract`: the PDF is too large or complex to extract the selected pages within those limits; select fewer pages. `/pdf/insert`: the files are too large or complex to combine within those limits |
@@ -736,8 +748,8 @@ The redaction endpoints add codes of their own, listed under
 [AI operations](#ai-operations--pii-redaction-enterprise-edition-add-on).
 These refusals carry the number their `detail` names in the JSON body too,
 next to `detail`, so a client can word the refusal itself: `max_size_mb`
-(`input_too_large`, `request_too_large`) and `seconds` (`media_too_long`,
-`media_out_of_time`). Other refusals, such as `output_cap_exceeded`, name
+(`input_too_large`, `request_too_large`), `seconds` (`media_too_long`,
+`media_out_of_time`) and `max` (`passkey_limit`). Other refusals, such as `output_cap_exceeded`, name
 their numbers only in `detail`. In a batch each failed file has its code and
 these numbers as `error_code` and `error_values` (see
 [Batch headers](#batch-headers)).
@@ -855,18 +867,18 @@ allow 10 per minute each), and a path parameter does not split it:
 `DELETE /api/v1/keys/{key_id}` has one budget, whichever key it names.
 Most limits count per client IP address, an IPv6 client per /64 network:
 one IPv6 connection usually gets a whole /64 and can switch between its
-addresses at will. Signing in, registering, finishing a registration from
-its link, asking for a password reset and the contact and cancellation
-forms also count an IPv6 client per /48 network ("per /48" below), at four
-times the route's own limit, so a
-connection with a larger block (a /56, a /48) can't spread its requests
-over the many /64s in it; any other client counts per IP only. The
-account endpoints for API keys, billing, the email language and a new
-verification email count per signed-in account instead, so colleagues
+addresses at will. Signing in (with a password or a passkey), registering,
+finishing a registration from its link, asking for a password reset and the
+contact and cancellation forms also count an IPv6 client per /48 network
+("per /48" below), at four times the route's own limit, so a connection
+with a larger block (a /56, a /48) can't spread its requests over the many
+/64s in it; any other client counts per IP only. The
+account endpoints for API keys, passkeys, billing, the email language and a
+new verification email count per signed-in account instead, so colleagues
 behind one office IP don't share a budget, and a new IP address is no new
 budget. Deleting an account counts per IP and also per account ("per
 account" below), wherever the requests come from. Every API endpoint is
-listed, including the four that are deliberately not limited; there is no
+listed, including the five that are deliberately not limited; there is no
 catch-all limit, so the HTML pages and `/static` are not rate-limited.
 
 The client IP is the address uvicorn sees. Behind a reverse proxy that is
@@ -887,6 +899,7 @@ item 3).
 | `GET /api/v1/formats` | 120 / minute | IP |
 | `GET /api/v1/health`, `GET /api/v1/ready` | 30 / minute | IP |
 | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | 5 / minute, 20 / minute per /48 | IP |
+| `POST /api/v1/auth/passkey-login` | 5 / minute, 20 / minute per /48 | IP |
 | `POST /api/v1/auth/complete-registration` | 5 / minute, 20 / minute per /48 | IP |
 | `POST /api/v1/auth/reset-password` | 5 / minute | IP |
 | `POST /api/v1/auth/forgot-password` | 3 / minute, 12 / minute per /48 | IP |
@@ -894,6 +907,10 @@ item 3).
 | `DELETE /api/v1/auth/account` | 1 / minute, 5 / hour per account | IP |
 | `POST /api/v1/auth/resend-verification` | 3 / minute, 5 / day | account |
 | `PUT /api/v1/auth/account/language` | 10 / minute | account |
+| `GET /api/v1/auth/passkeys` | 120 / minute | account |
+| `POST /api/v1/auth/passkeys/options` | 5 / minute, 20 / day | account |
+| `POST /api/v1/auth/passkeys` | 10 / minute, 20 / day | account |
+| `PATCH /api/v1/auth/passkeys/{passkey_id}`, `DELETE /api/v1/auth/passkeys/{passkey_id}` | 30 / minute | account |
 | `POST /api/v1/keys` | 10 / minute | account |
 | `GET /api/v1/keys` | 120 / minute | account |
 | `DELETE /api/v1/keys/{key_id}` | 30 / minute | account |
@@ -903,6 +920,7 @@ item 3).
 | `PATCH /api/v1/cockpit/users/{user_id}`, `DELETE /api/v1/cockpit/users/{user_id}` | 10 / minute | IP |
 | `POST /api/v1/contact` | 5 / hour, 20 / hour per /48 | IP |
 | `POST /api/v1/auth/refresh` | not limited — a request costs one signature check, and a failed refresh signs the web user out, so a shared limit would let junk requests sign out everyone behind an IP | — |
+| `POST /api/v1/auth/passkey-login/options` | not limited — a request costs a random number and a signature, and the sign-in page sends one each time it loads, so a shared limit would take passkeys away from everyone behind an IP | — |
 | `GET /api/v1/auth/me` | not limited — the token check does the work before any limit could apply, and the web UI calls it on every page view | — |
 | `POST /api/v1/billing/webhook` | not limited — Stripe signs every delivery and retries failed ones | — |
 | `GET /api/v1/metrics` | not limited — Prometheus scrape target; restrict it at your proxy (see [`security-overview.md`](./security-overview.md)) | — |
@@ -957,7 +975,8 @@ A request with nothing to send does not count: a reset for an address
 without an account, a new verification email for an address confirmed
 already, a registration for the address of a deactivated account, or one
 refused with `409` (without mail). The
-confirmation of an account deletion is always sent and does not count.
+confirmation of an account deletion and the note about a new passkey are
+always sent and do not count.
 The server counts a keyed hash (HMAC) of the address, never the address
 itself, in memory like the limits above. The budget is set in
 `app/core/mail_budget.py`.
@@ -973,7 +992,9 @@ the first. The address counts as the sign-in looks it up: upper and
 lower case of A–Z are one address, so `Anna@example.com` and `anna@example.com`
 share one count, while a `+tag`, a dot or another domain is another
 address with a count of its own. A successful sign-in, and a password reset
-(`POST /api/v1/auth/reset-password`), start the count afresh.
+(`POST /api/v1/auth/reset-password`), start the count afresh. Signing in
+with a passkey names no address and leaves nothing to guess, so it neither
+counts nor starts the count afresh.
 
 Past the 10, every sign-in with the address answers `429` — with the
 right password too — until the 15 minutes are over. The answer has no
@@ -991,8 +1012,8 @@ An address without an account counts the same way and gets the same
 answers, so they don't tell whether it has one. Someone else's attempts
 can hold up a new sign-in with your address for as long as they go on and
 up to 15 minutes after they stop. Sessions already signed in, their
-refresh tokens and API keys keep working; a sign-in still ends 30 days
-after login. A password reset ends the wait at once, unless the attempts
+refresh tokens, passkeys and API keys keep working; a sign-in still ends
+30 days after login. A password reset ends the wait at once, unless the attempts
 go on or someone has also used up the address's account emails for the
 day (see [Account emails per address](#account-emails-per-address)),
 which holds back the reset email too. A reset also ends every existing

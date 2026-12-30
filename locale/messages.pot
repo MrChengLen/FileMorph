@@ -93,6 +93,18 @@ msgstr ""
 
 #, python-format
 msgid ""
+"A passkey was added to your FileMorph account %(email)s on %(added_at)s. "
+"It lets you sign in without your password."
+msgstr ""
+
+#, python-format
+msgid ""
+"A passkey was added to your FileMorph account <strong>%(email)s</strong> "
+"on %(added_at)s. It lets you sign in without your password."
+msgstr ""
+
+#, python-format
+msgid ""
 "A registration with FileMorph was just started using your address "
 "%(email)s. To create your account, open this link and choose your "
 "password (valid for 24 hours):"
@@ -175,6 +187,9 @@ msgstr ""
 msgid "Active"
 msgstr ""
 
+msgid "Add"
+msgstr ""
+
 msgid "Admin Cockpit"
 msgstr ""
 
@@ -200,6 +215,9 @@ msgid "All formats + smart-tech"
 msgstr ""
 
 msgid "All formats →"
+msgstr ""
+
+msgid "All login credentials"
 msgstr ""
 
 msgid ""
@@ -250,6 +268,9 @@ msgid "Any status"
 msgstr ""
 
 msgid "Any tier"
+msgstr ""
+
+msgid "Apple Passwords"
 msgstr ""
 
 msgid "Apply as design partner"
@@ -838,6 +859,9 @@ msgstr ""
 msgid "Engineering proof before contract"
 msgstr ""
 
+msgid "Enter a name."
+msgstr ""
+
 msgid "Enter the page after which the new pages go."
 msgstr ""
 
@@ -1035,6 +1059,9 @@ msgstr ""
 msgid "Fix timeline:"
 msgstr ""
 
+msgid "Follow the prompt on your device."
+msgstr ""
+
 msgid "Footnotes were simplified"
 msgstr ""
 
@@ -1138,6 +1165,9 @@ msgid ""
 "hosted instance whenever possible."
 msgstr ""
 
+msgid "Google Password Manager"
+msgstr ""
+
 msgid "Got it"
 msgstr ""
 
@@ -1177,6 +1207,9 @@ msgstr ""
 msgid "IPv4 address"
 msgstr ""
 
+msgid "If it was you, there is nothing to do."
+msgstr ""
+
 msgid "If the button doesn't work, copy this URL into your browser:"
 msgstr ""
 
@@ -1193,6 +1226,11 @@ msgid ""
 msgstr ""
 
 msgid "If this email exists, you'll receive a reset link shortly."
+msgstr ""
+
+msgid ""
+"If this wasn't you, reset your password right away. That removes every "
+"passkey and signs out all devices."
 msgstr ""
 
 msgid ""
@@ -1213,6 +1251,12 @@ msgstr ""
 msgid ""
 "If you need a contract behind it — a commercial license, a named contact,"
 " agreed response times — ask us."
+msgstr ""
+
+msgid ""
+"If you use passkeys: a new password removes them all from your account. "
+"Delete the old ones in your password manager, then add new ones in your "
+"account."
 msgstr ""
 
 msgid "Images"
@@ -1317,9 +1361,6 @@ msgstr ""
 msgid "Loading…"
 msgstr ""
 
-msgid "Login credentials (your password)"
-msgstr ""
-
 msgid "Login failed."
 msgstr ""
 
@@ -1332,6 +1373,16 @@ msgid ""
 msgstr ""
 
 msgid "Looking up a specific format instead? Browse the"
+msgstr ""
+
+msgid ""
+"Lost a device? Remove its passkey and ask whoever runs this site to sign "
+"the device out: removing alone doesn't do that."
+msgstr ""
+
+msgid ""
+"Lost a device? Removing its passkey doesn't sign it out. Reset your "
+"password: that signs out every device and removes every passkey."
 msgstr ""
 
 msgid "MB per file."
@@ -1386,6 +1437,9 @@ msgstr ""
 msgid "My API Key"
 msgstr ""
 
+msgid "Name"
+msgstr ""
+
 msgid "Name (optional)"
 msgstr ""
 
@@ -1396,6 +1450,12 @@ msgid "Need a format that isn't listed?"
 msgstr ""
 
 msgid "Never used"
+msgstr ""
+
+msgid "New passkey for your FileMorph account"
+msgstr ""
+
+msgid "New passkey for your account"
 msgstr ""
 
 msgid "New password"
@@ -1433,6 +1493,12 @@ msgstr ""
 
 #, python-brace-format
 msgid "No format matches “{q}”."
+msgstr ""
+
+msgid "No passkey was created. You can try again at any time."
+msgstr ""
+
+msgid "No passkeys yet. When you add one, your device asks where to save it."
 msgstr ""
 
 msgid ""
@@ -1623,6 +1689,17 @@ msgid "Page views"
 msgstr ""
 
 msgid "Pages to keep"
+msgstr ""
+
+#, python-brace-format
+msgid "Passkey from {date}"
+msgstr ""
+
+msgid "Passkeys"
+msgstr ""
+
+#, python-brace-format
+msgid "Passkeys only work at {address}. Open this page at that address."
 msgstr ""
 
 msgid "Password"
@@ -1852,6 +1929,15 @@ msgstr ""
 msgid "Remove {name}"
 msgstr ""
 
+#, python-brace-format
+msgid ""
+"Remove “{name}”? You can then no longer sign in with it, but your "
+"password keeps working."
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
 msgid "Replace [LABEL]"
 msgstr ""
 
@@ -1953,6 +2039,11 @@ msgid "Save"
 msgstr ""
 
 msgid "Saved"
+msgstr ""
+
+msgid ""
+"Saving was interrupted. Reload the page: if the passkey isn't in the "
+"list, delete it in your password manager and add it again."
 msgstr ""
 
 #, python-brace-format
@@ -2106,6 +2197,14 @@ msgstr ""
 msgid "Sign in"
 msgstr ""
 
+msgid "Sign in with a passkey"
+msgstr ""
+
+msgid ""
+"Sign in with your fingerprint, face or device PIN. Your password keeps "
+"working."
+msgstr ""
+
 msgid "Sign in:"
 msgstr ""
 
@@ -2119,6 +2218,9 @@ msgid "Signed releases + CycloneDX SBOM"
 msgstr ""
 
 msgid "Signed releases + SBOM"
+msgstr ""
+
+msgid "Signing in with a passkey didn't work. Try again, or use your password."
 msgstr ""
 
 msgid "Signing in…"
@@ -2267,6 +2369,9 @@ msgstr ""
 msgid "Thanks — your message has been sent. We will reply soon."
 msgstr ""
 
+msgid "That password is wrong."
+msgstr ""
+
 msgid ""
 "The Compliance Edition is for when you need a contract behind it: a "
 "commercial license, a support SLA and someone accountable — not "
@@ -2356,6 +2461,9 @@ msgid ""
 "(<strong>%(email)s</strong>) could not be charged."
 msgstr ""
 
+msgid "The list has changed in the meantime. Check it and try again if needed."
+msgstr ""
+
 msgid "The new pages go after the last page."
 msgstr ""
 
@@ -2370,6 +2478,11 @@ msgid "The official Docker images and release artifacts."
 msgstr ""
 
 msgid "The page you are looking for does not exist or has been moved."
+msgstr ""
+
+msgid ""
+"The passkey couldn't be saved. Delete it in your password manager and try"
+" again."
 msgstr ""
 
 msgid ""
@@ -2503,6 +2616,11 @@ msgstr ""
 msgid ""
 "This Word file couldn't be converted here. In Word, save it as a PDF "
 "(File → Save as → PDF) and insert the PDF."
+msgstr ""
+
+msgid ""
+"This browser can't create passkeys. Open this page in an up-to-date "
+"Safari, Chrome, Edge or Firefox, not inside another app."
 msgstr ""
 
 msgid ""
@@ -2643,6 +2761,11 @@ msgstr ""
 msgid ""
 "Too many attempts. Please check your inbox and spam folder, or try again "
 "later."
+msgstr ""
+
+msgid ""
+"Too many attempts. Please try again in a minute — or tomorrow, if this "
+"account has already had many attempts today."
 msgstr ""
 
 msgid ""
@@ -2984,6 +3107,12 @@ msgid ""
 " security and architecture documents are freely accessible:"
 msgstr ""
 
+#, python-brace-format
+msgid ""
+"You can have up to {max} passkeys. Remove one you no longer need, then "
+"add a new one."
+msgstr ""
+
 msgid ""
 "You can re-register with the same email address at any time. A new "
 "registration creates a fresh account with no link to this one."
@@ -3094,6 +3223,11 @@ msgstr ""
 msgid "Your cancellation has been received"
 msgstr ""
 
+msgid ""
+"Your device or password manager already has a passkey for this account. "
+"You can sign in with it."
+msgstr ""
+
 msgid "Your email address is already confirmed."
 msgstr ""
 
@@ -3110,6 +3244,9 @@ msgid "Your name"
 msgstr ""
 
 msgid "Your original, without metadata"
+msgstr ""
+
+msgid "Your passkeys couldn't be loaded. Reload the page."
 msgstr ""
 
 msgid "Your password has been updated."
@@ -3228,6 +3365,9 @@ msgid "often ✓"
 msgstr ""
 
 msgid "on request"
+msgstr ""
+
+msgid "or"
 msgstr ""
 
 msgid "or apply directly as design partner →"
@@ -3393,6 +3533,16 @@ msgid "— no targets —"
 msgstr ""
 
 msgid "— select a file first —"
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"“{name}” is removed. Delete it in your password manager too if it's still"
+" there."
+msgstr ""
+
+#, python-brace-format
+msgid "“{name}” is saved. You can now sign in with it."
 msgstr ""
 
 msgid "← Back"

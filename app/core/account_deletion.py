@@ -4,19 +4,20 @@
 Two paths, per ``docs/gdpr-account-deletion-design.md`` §§ 4 + 5.B:
 
 * **free** — full hard-delete of the ``users`` row; PostgreSQL clears the
-  related rows via the ``ON DELETE`` clauses (``api_keys`` CASCADE,
-  ``file_jobs`` / ``usage`` / ``ai_usage`` SET NULL).
+  related rows via the ``ON DELETE`` clauses (``api_keys`` / ``passkeys``
+  CASCADE, ``file_jobs`` / ``usage`` / ``ai_usage`` SET NULL).
 * **tax_retained** — the account has touched Stripe (``stripe_customer_id``
   set); German tax law (HGB §257, AO §147) obliges a 10-year retention of
   the invoice → customer link, permitted by DSGVO Art. 17(3)(b). The
   ``users`` row is *kept* in a restricted state — only ``email``,
   ``stripe_customer_id``, ``tier``, ``created_at`` survive; everything else
-  is nulled / sentinelled and ``deleted_at`` is stamped. ``api_keys`` are
-  still hard-deleted, ``file_jobs`` / ``usage`` / ``ai_usage`` still
-  anonymised — but because the ``users`` row stays, the FK cascades don't
-  fire, so we do that work explicitly with bulk Core statements (which also
-  side-step the ORM unit-of-work, avoiding the lazy-load-on-async-session
-  ``MissingGreenlet`` the free path has to dodge with ``selectinload``).
+  is nulled / sentinelled and ``deleted_at`` is stamped. ``api_keys`` and
+  ``passkeys`` are still hard-deleted, ``file_jobs`` / ``usage`` /
+  ``ai_usage`` still anonymised — but because the ``users`` row stays, the
+  FK cascades don't fire, so we do that work explicitly with bulk Core
+  statements (which also side-step the ORM unit-of-work, avoiding the
+  lazy-load-on-async-session ``MissingGreenlet`` the free path has to dodge
+  with ``selectinload``).
 
 This module imports only the ORM models, ``app.core.auth`` and
 ``app.core.billing`` — no FastAPI — so it's unit-testable directly and
@@ -34,7 +35,15 @@ from sqlalchemy.sql import func
 
 from app.core.auth import deleted_password_sentinel
 from app.core.billing import cancel_active_subscriptions
-from app.db.models import AiUsageRecord, ApiKey, FileJob, RoleEnum, UsageRecord, User
+from app.db.models import (
+    AiUsageRecord,
+    ApiKey,
+    FileJob,
+    Passkey,
+    RoleEnum,
+    UsageRecord,
+    User,
+)
 
 # Conservative trigger (see ``docs/gdpr-account-deletion-design.md`` § 5.B
 # and the PR-D plan's Out-of-Scope #5): a Stripe customer id is enough to
@@ -106,6 +115,9 @@ async def perform_account_deletion(db: AsyncSession, user: User, mode: str) -> s
                 subscription_status=None,
             )
         )
+        # After the account's row, which adding a passkey locks: one added at
+        # this moment is committed by now and goes with the others.
+        await db.execute(delete(Passkey).where(Passkey.user_id == user.id))
         await db.commit()
         return deleted_at_iso
 
@@ -118,6 +130,7 @@ async def perform_account_deletion(db: AsyncSession, user: User, mode: str) -> s
         select(User).where(User.id == user.id).options(selectinload(User.api_keys))
     )
     fetched = result.scalar_one()
+    await db.execute(delete(Passkey).where(Passkey.user_id == user.id))
     await db.delete(fetched)
     await db.commit()
     return deleted_at_iso

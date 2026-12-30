@@ -48,7 +48,10 @@ _PAGES: dict[str, tuple[str | None, list[str]]] = {
     "operator_page.html": ("/privacy", []),
     "security.html": ("/security", []),
     "contact.html": ("/contact", ["/static/js/contact.js"]),
-    "login.html": ("/login", ["/static/js/login.js"]),
+    "login.html": (
+        "/login",
+        ["/static/js/login.js", "/static/js/webauthn.js", "/static/js/login-passkey.js"],
+    ),
     "register.html": ("/register", ["/static/js/register.js"]),
     "complete-registration.html": (
         "/complete-registration",
@@ -57,7 +60,14 @@ _PAGES: dict[str, tuple[str | None, list[str]]] = {
     "forgot-password.html": ("/forgot-password", ["/static/js/forgot-password.js"]),
     "reset-password.html": ("/reset-password", ["/static/js/reset-password.js"]),
     "verify-email.html": ("/verify-email", ["/static/js/verify-email.js"]),
-    "dashboard.html": ("/dashboard", ["/static/js/dashboard.js"]),
+    "dashboard.html": (
+        "/dashboard",
+        [
+            "/static/js/dashboard.js",
+            "/static/js/webauthn.js",
+            "/static/js/dashboard-passkeys.js",
+        ],
+    ),
     "account_deleted.html": ("/account-deleted", []),
     "cancel.html": ("/cancel", ["/static/js/cancel.js"]),
     "pricing.html": ("/pricing", ["/static/js/pricing.js", "/static/js/pricing-segment.js"]),

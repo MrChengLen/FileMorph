@@ -192,6 +192,7 @@ same code-base.
 | **asyncpg** | Async PostgreSQL driver | Cython-compiled, the fastest Python Postgres driver by a wide margin. Connect via `postgresql+asyncpg://...`. | psycopg3-async (sync+async unified — slightly slower on the pure-async path), aiopg (psycopg2-wrapper, deprecated) |
 | **PyJWT** | JWT encode/decode | Maintained, and no dependencies for HS256, the only algorithm FileMorph uses (so no `[crypto]` extra). `app/core/tokens.py` requires `exp`, `iss` and `aud` on every token. | python-jose (no release since 3.5.0, see below), authlib (full OAuth2 stack — overkill for JWT-only) |
 | **bcrypt** | Password hashing | Used in `app/core/auth.py` for user-password verification. Adaptive cost factor; the work-factor is the standard knob to dial as hardware gets faster. NIST-approved. | argon2-cffi (winner of the Password Hashing Competition; bcrypt is "good enough" and ubiquitous), passlib (wrapper library — extra layer of indirection without a strong reason here) |
+| **fido2** | Checks passkeys (WebAuthn) | Yubico's library. It needs only `cryptography`, which the image ships anyway. `app/core/passkeys.py` is the only module that imports it; it sets what the library leaves open: the exact address an answer may come from, the algorithms, and that the device must check its owner. | webauthn (four more packages: `cbor2`, `pyOpenSSL`, `pyasn1`, `pyasn1-modules`), checking the signatures by hand with `cryptography` (parsing CBOR and COSE keys is where such code goes wrong) |
 | **email-validator** | RFC-5321/5322 validation behind Pydantic's `EmailStr` | Pulls in by default; gives meaningful 422 errors at the boundary instead of silently letting a malformed address into Stripe or Zoho. | stdlib `email.utils` (lax — accepts addresses that bounce), pyIsEmail (slower) |
 | **aiosmtplib** | Async SMTP for transactional email (Zoho) | Lives in `app/core/email.py`. The TLS mode is chosen by port: `465` → implicit SSL from the first byte, anything else (we use `587`) → plain connect + STARTTLS. Hetzner Cloud blocks outbound port 465 by default for new accounts, so `587` is the path of least friction. | stdlib `smtplib` (sync-only — would block the event loop on every send) |
 
@@ -270,6 +271,7 @@ libheif) caveats, and the machine-readable SBOM — is in
 | asyncpg | Apache-2.0 | Permissive. |
 | PyJWT | MIT | Permissive. |
 | bcrypt | Apache-2.0 | Permissive. |
+| fido2 | BSD-2-Clause, with parts under Apache-2.0 and MPL-2.0 | Permissive. `fido2/hid/` (Apache-2.0, from pyu2f) and the public suffix list `fido2/public_suffix_list.dat` (MPL-2.0, shipped unmodified) come along; FileMorph uses neither. |
 | email-validator | The Unlicense | Public-domain-equivalent. |
 | dnspython | ISC | Permissive; comes in through email-validator. |
 | aiosmtplib | MIT | Permissive. |
@@ -281,7 +283,7 @@ libheif) caveats, and the machine-readable SBOM — is in
 
 Everything in the current runtime tree declares a permissive licence
 (MIT, BSD, Apache-2.0, ISC, Unlicense, PSF, MIT-CMU) or a weak/file-level
-copyleft one (MPL-2.0: `pikepdf`, `certifi`), apart from the tri-licensed
+copyleft one (MPL-2.0: `pikepdf`, `certifi`, a data file in `fido2`), apart from the tri-licensed
 `pyphen` (GPLv2+ / LGPLv2+ / MPL-1.1, pick one). No Python package's own
 source is GPL/AGPL strong copyleft that would constrain downstream
 users. The copyleft that exists is native code at the edges, documented in

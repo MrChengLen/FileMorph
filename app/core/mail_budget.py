@@ -8,10 +8,12 @@ neither bounds one address: a new IP, a deleted and re-registered account, or
 another spelling of the address ("anna+1@…") each starts a fresh count.
 Registering, a new verification email and forgot-password therefore also
 share one budget per recipient: 10 emails in the 24 hours from the first. The
-confirmation of an account deletion is not counted: it tells the owner what
-they just did, so it is never held back. Deleting needs the account's
-password and is limited per IP; accounts registered for spellings of one
-address can still each add one uncounted confirmation (docs/threat-model.md).
+confirmation of an account deletion and the note about a new passkey are not
+counted: they tell the owner what was just done to the account, so they are
+never held back. Both need the account's password. Deleting is limited per IP
+as well; accounts registered for spellings of one address can still each add
+one uncounted confirmation (docs/threat-model.md). Passkeys are limited to 20
+a day per account.
 
 The key is an HMAC of the normalised address, never the address itself, so
 the limiter's storage holds no address; the log line here names the domain

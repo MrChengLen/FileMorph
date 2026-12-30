@@ -73,6 +73,8 @@
     const lDashboard = I18N.dashboard || 'Dashboard';
     const lSignOut = I18N.signOut || 'Sign Out';
     const lSignIn = I18N.signIn || 'Sign In';
+    // Comes with the container: absent where the site offers no passkeys.
+    const lPasskeys = desktop.dataset.passkeys;
     // Keep dynamic nav links in the user's currently-active locale namespace
     // (matches the server-side ``localized_url(..., current_prefix)`` rule
     // in base.html — clicking from /de/x stays in /de/, from /en/x stays
@@ -86,6 +88,11 @@
 
     if (user) {
       const initial = user.email[0].toUpperCase();
+      // The way to the dashboard's passkey card, styled as the Dashboard link of
+      // the menu it stands in.
+      const passkeysLink = (look) => (lPasskeys
+        ? `<a href="${localePrefix}/dashboard#passkeys" data-action="passkeys" class="${look}">${escapeHtml(lPasskeys)}</a>`
+        : '');
       // The avatar button is a 44-px target around the 32-px circle; its negative
       // margin keeps the header as tall as with the Sign In link. The panel hangs
       // from the bottom of the group with an 8-px padding as a bridge, so the
@@ -100,6 +107,7 @@
                 <p class="text-xs capitalize text-brand-light">${escapeHtml(user.tier)}</p>
               </div>
               <a href="${localePrefix}/dashboard" class="block px-4 py-2 text-sm text-ink-soft transition-colors hover:bg-surface-sunken hover:text-ink-strong">${escapeHtml(lDashboard)}</a>
+              ${passkeysLink('block px-4 py-2 text-sm text-ink-soft transition-colors hover:bg-surface-sunken hover:text-ink-strong')}
               <button type="button" data-action="signout" class="block w-full px-4 py-2 text-left text-sm text-tone-err transition-colors hover:bg-surface-sunken">${escapeHtml(lSignOut)}</button>
             </div>
           </div>
@@ -124,9 +132,17 @@
         if (!group.contains(e.relatedTarget)) { panel.classList.remove('!invisible', '!opacity-0'); avatar.setAttribute('aria-expanded', 'false'); }
       });
       group.addEventListener('mouseleave', () => panel.classList.remove('!invisible', '!opacity-0'));
+      // On the dashboard the passkey link only scrolls, so it closes the panel
+      // itself (the phone menu closes on every link, nav.js). Blur first:
+      // focus leaving the group resets what setOpen() sets.
+      desktop.querySelector('[data-action="passkeys"]')?.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        setOpen(false);
+      });
       if (mobile) {
         mobile.innerHTML = `
           <a href="${localePrefix}/dashboard" class="block py-3 text-ink-muted hover:text-ink-strong transition-colors">${escapeHtml(lDashboard)}</a>
+          ${passkeysLink('block py-3 text-ink-muted hover:text-ink-strong transition-colors')}
           <button type="button" data-action="signout-mobile" class="block w-full py-3 text-left text-tone-err transition-colors hover:text-ink-strong">${escapeHtml(lSignOut)}</button>`;
         mobile.querySelector('[data-action="signout-mobile"]').addEventListener('click', () => window.FM.logout());
       }

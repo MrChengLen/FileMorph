@@ -1,0 +1,15 @@
+{{ _('New passkey for your FileMorph account') }}
+===========================================
+
+{% trans trimmed email=user_email, added_at=added_at %}
+A passkey was added to your FileMorph account {{ email }} on {{ added_at }}. It lets you sign in without your password.
+{% endtrans %}
+
+{{ _("If this wasn't you, reset your password right away. That removes every passkey and signs out all devices.") }}
+
+    {{ forgot_url }}
+
+{{ _('If it was you, there is nothing to do.') }}
+
+—
+FileMorph · {{ app_base_url }}

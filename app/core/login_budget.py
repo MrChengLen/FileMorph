@@ -16,7 +16,9 @@ an account counts the same way, so the answer never tells whether it has one.
 Past the budget, a sign-in with the address is refused even with the right
 password, until the 15 minutes from the first counted attempt are over.
 Someone else's attempts can therefore hold up a new sign-in for at most
-that long once they stop; signed-in sessions and API keys keep working.
+that long once they stop; signed-in sessions, passkeys and API keys keep
+working. Signing in with a passkey names no address and guesses nothing, so
+it neither counts here nor starts the count afresh.
 
 Each refusal is counted per day (``refused.login.address``,
 app/core/rate_limit.py), and the first refusal of an address in 15 minutes

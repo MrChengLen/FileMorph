@@ -18,7 +18,7 @@ Pins six properties:
    loggers of WeasyPrint, fontTools and pypdf and library warnings are
    silent; uvicorn's own exception line drops the text too; and the tools'
    stderr reaches an error only with APP_DEBUG — all of these can quote the
-   uploaded file.
+   uploaded file. fido2's logger, which names passkeys, is silent as well.
 """
 
 from __future__ import annotations
@@ -418,14 +418,38 @@ def test_oserror_keeps_its_errno_name():
     assert "OSError [ENOSPC]" in line and "SECRET" not in line
 
 
+def _down(left: int) -> None:
+    _further(left - 1) if left else _innermost()
+
+
+def _further(left: int) -> None:
+    _down(left - 1)
+
+
+def _innermost() -> None:
+    raise RuntimeError
+
+
+def test_a_very_deep_failure_keeps_only_its_innermost_frames():
+    """A parser that gives up on nested input would otherwise fill the log:
+    hundreds of kilobytes for a request of a few."""
+    from app.core.logging_config import _MAX_FRAMES
+
+    with pytest.raises(RuntimeError) as failure:
+        _down(2 * _MAX_FRAMES)
+    line = _text_free(failure.value)
+    assert line.count("  File ") == _MAX_FRAMES
+    assert "in _innermost" in line
+
+
 def test_app_debug_logs_the_failure_text():
     line = _logged_failure(exception_text=True)
     assert "SECRET-FRAGMENT" in line and "SECRET-CAUSE" in line
 
 
-def test_document_libraries_are_silenced(client):
+def test_libraries_that_quote_their_input_are_silenced(client):
     # configure_logging() ran at import and at startup.
-    for name in ("weasyprint", "fontTools", "pypdf", "py.warnings"):
+    for name in ("weasyprint", "fontTools", "pypdf", "py.warnings", "fido2"):
         assert logging.getLogger(name).level == logging.CRITICAL, name
 
 

@@ -7,7 +7,7 @@ Your FileMorph account {{ email }} was deleted on {{ deleted_at }}. This is a co
 
 {{ _('What was deleted') }}
 --------------------------
-  - {{ _('Login credentials (your password)') }}
+  - {{ _('All login credentials') }}
   - {{ _('All API keys') }}
 
 {{ _('What was anonymised') }}

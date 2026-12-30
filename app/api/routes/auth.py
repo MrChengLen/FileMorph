@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.core.login_budget import (
     require_login_budget,
 )
 from app.core.mail_budget import require_mail_budget, spend_mail_budget
+from app.core.passkeys import passkeys_enabled
 from app.core.tokens import (
     create_access_token,
     create_email_verify_token,
@@ -52,7 +53,7 @@ from app.core.security import find_active_api_key
 from app.db.accounts import live_user_by_email
 from app.db.base import get_db
 from app.db.email_case import fold_email
-from app.db.models import RoleEnum, User
+from app.db.models import Passkey, RoleEnum, User
 
 logger = logging.getLogger(__name__)
 
@@ -661,6 +662,8 @@ def _render_reset_emails(user_email: str, reset_url: str, locale: str) -> tuple[
         locale=locale,
         user_email=user_email,
         reset_url=reset_url,
+        # Mails render without the web pages' globals.
+        passkeys=passkeys_enabled(),
         app_base_url=settings.app_base_url.rstrip("/"),
     )
 
@@ -865,6 +868,12 @@ async def reset_password(
         )
 
     user.password_hash = await asyncio.to_thread(hash_password, body.new_password)
+    # The new hash ends every session. The passkeys go too: one could be
+    # someone else's and would outlive the password it was added with. The
+    # account's row first: it waits for a passkey being added at this moment
+    # (``_locked_account`` in passkeys.py), which is then removed as well.
+    await db.flush()
+    await db.execute(delete(Passkey).where(Passkey.user_id == user.id))
     await db.commit()
     # Whoever holds the reset link reads the account's mail: the new
     # password signs in at once, even after a run of failed sign-ins.
@@ -1081,10 +1090,10 @@ async def delete_account(
       (HGB §257, AO §147) obliges a 10-year retention of the invoice →
       customer link, permitted by DSGVO Art. 17(3)(b). The ``users`` row
       is kept in a restricted state — only ``email`` / ``stripe_customer_id``
-      / ``tier`` / ``created_at`` survive; ``api_keys`` are still removed
-      and ``file_jobs`` / ``usage`` still anonymised. Any active Stripe
-      subscription is cancelled first; a Stripe error aborts the whole
-      thing with 500 and the account is unchanged. See
+      / ``tier`` / ``created_at`` survive; ``api_keys`` and ``passkeys`` are
+      still removed and ``file_jobs`` / ``usage`` still anonymised. Any
+      active Stripe subscription is cancelled first; a Stripe error aborts
+      the whole thing with 500 and the account is unchanged. See
       ``docs/gdpr-account-deletion-design.md`` § 5.B.
 
     Auth: JWT bearer only. ``X-API-Key`` is intentionally rejected — the

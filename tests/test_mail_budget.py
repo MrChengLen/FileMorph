@@ -35,6 +35,7 @@ from app.core.tokens import create_access_token, password_hash_version
 from app.db.models import TierEnum, User
 from app.main import app
 from tests.support.db import TestSession, cloud_db
+from tests.support.passkey_device import PasskeyDevice, add, ask_to_add
 
 PER_DAY = 10  # mirrors _MAIL_BUDGET in app/core/mail_budget.py
 _PASSWORD = "budget-test-password-1"
@@ -295,6 +296,25 @@ def test_the_deletion_confirmation_does_not_count(client, rate_limiter_enabled, 
     local, domain = user.email.split("@")
     assert _register(PER_DAY + 1, f"{local}+again@{domain}").status_code == 202
     assert mail_sent.await_count == PER_DAY + 1
+
+
+def test_the_note_about_a_new_passkey_goes_out_past_the_budget_and_does_not_count(
+    client, rate_limiter_enabled, mail_sent
+):
+    """Whoever spends an address's budget must not keep its owner from hearing
+    that a passkey was added; nor does hearing it cost them a reset link."""
+    user = asyncio.run(_insert_user(_new_address("passkey")))
+    headers = _bearer_headers(user)
+    for sent_before, resets in ((0, PER_DAY - 1), (PER_DAY, 1)):
+        assert mail_sent.await_count == sent_before
+        for n in range(resets):
+            assert _forgot(sent_before + n, user.email).status_code == 200
+        asked = ask_to_add(client, headers, _PASSWORD).json()
+        assert add(client, headers, asked, PasskeyDevice()).status_code == 201
+        assert "passkey" in mail_sent.await_args.kwargs["subject"].lower()
+    assert mail_sent.await_count == PER_DAY + 2  # ten resets, two notes
+    assert _forgot(PER_DAY + 1, user.email).status_code == 200
+    assert mail_sent.await_count == PER_DAY + 2
 
 
 def test_new_verification_emails_count_toward_the_budget(client, rate_limiter_enabled, mail_sent):

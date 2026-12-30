@@ -31,6 +31,7 @@ from app.api.routes import auth as auth_route
 from app.api.routes import billing as billing_route
 from app.api.routes import cockpit as cockpit_route
 from app.api.routes import keys as keys_route
+from app.api.routes import passkeys as passkeys_route
 from app.compat import base_dir, setup_ffmpeg_path
 from app.core import operator_pages
 from app.core.assets import file_version, static_url, tailwind_css_filename
@@ -57,6 +58,7 @@ from app.core.jsonld import build_site_jsonld
 from app.core.logging_config import configure_logging
 from app.core.metrics import increment as metric_increment
 from app.core.observability import setup_metrics
+from app.core.passkeys import passkeys_offered
 from app.core.rate_limit import limiter, rate_limit_exceeded
 from app.core.request_limits import RequestLimitsMiddleware
 from app.core.templates import templates
@@ -134,6 +136,10 @@ templates.env.globals["operator_page_available"] = operator_pages.available
 # Without accounts (Community Edition) the navigation and the developer teaser
 # link no sign-in or sign-up form.
 templates.env.globals["accounts_enabled"] = accounts_enabled
+# Passkeys: accounts alone are not enough, browsers make them only for a site
+# with a domain name and https. Called per render, like accounts_enabled, with
+# the host the page was opened at.
+templates.env.globals["passkeys_offered"] = passkeys_offered
 # AI/redaction visibility: commercial EE add-on, inert (and UI-less) unless enabled.
 # Gates the /redact page, the footer/homepage/pricing/enterprise links, and the
 # client-hydrated eligible-only nav link — so an inert build advertises nothing.
@@ -305,7 +311,8 @@ app = FastAPI(
         "(otherwise 401; 429 once an IP has sent 30 rejected keys in a minute). Keys "
         "come from the dashboard (Cloud Edition) or from "
         "`python scripts/generate_api_key.py` (self-hosted). The account endpoints take "
-        "`Authorization: Bearer <token>` from `/api/v1/auth/login`."
+        "`Authorization: Bearer <token>` from `/api/v1/auth/login` or "
+        "`/api/v1/auth/passkey-login`."
     ),
     version=settings.app_version,
     lifespan=lifespan,
@@ -510,8 +517,8 @@ async def page_view_counter(request: Request, call_next):
     """Count one page-view per successful GET to a user-facing HTML page.
 
     Runs *after* the response so we only count successes (status 200-399).
-    ``metric_increment`` owns its own session via ``AsyncSessionLocal``; the
-    middleware merely checks the toggle + path filter and never raises.
+    ``metric_increment`` opens its own session; the middleware merely checks
+    the toggle + path filter and never raises.
     """
     response = await call_next(request)
     if (
@@ -667,6 +674,7 @@ app.include_router(pdf_pages_route.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(contact.router, prefix="/api/v1")  # POST /api/v1/contact
 app.include_router(auth_route.router, prefix="/api/v1")
+app.include_router(passkeys_route.router, prefix="/api/v1")
 app.include_router(keys_route.router, prefix="/api/v1")
 app.include_router(billing_route.router, prefix="/api/v1")
 app.include_router(cockpit_route.router, prefix="/api/v1")

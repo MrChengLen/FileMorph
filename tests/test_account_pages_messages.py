@@ -36,12 +36,15 @@ JS = ROOT / "app" / "static" / "js"
 # The account scripts these checks cover.
 _SCRIPTS = [
     "complete-registration.js",
+    "dashboard-passkeys.js",
     "dashboard.js",
     "forgot-password.js",
+    "login-passkey.js",
     "login.js",
     "register.js",
     "reset-password.js",
     "verify-email.js",
+    "webauthn.js",
 ]
 
 # Ways a script shows a text that no page translated.

@@ -7,8 +7,8 @@ Free path (slice c.1):
 
 1. Happy path — free account: ``DELETE /api/v1/auth/account`` with the
    right password, the right ``confirm_email``, ``confirm_word="DELETE"``,
-   and a valid bearer JWT returns 204. The user row, related ApiKey rows,
-   and any related FileJob/UsageRecord rows are removed (SET NULL
+   and a valid bearer JWT returns 204. The user row, related ApiKey and
+   Passkey rows, and any related FileJob/UsageRecord rows are removed (SET NULL
    anonymisation is exercised at the schema level by the migration; only
    the User row is checked here on the free path).
 2. Confirmation gate uniformity — wrong password / wrong confirm_email
@@ -31,8 +31,8 @@ Paid path (slice c.2):
     ``stripe_customer_id`` / ``tier`` / ``created_at`` survive; ``is_active``
     False; ``password_hash`` is the ``DELETED:`` sentinel; ``deleted_at``
     stamped; ``email_verified_at`` / ``preferred_lang`` / ``subscription_status``
-    nulled). ApiKey rows are removed; FileJob/UsageRecord/AiUsageRecord
-    ``user_id`` nulled.
+    nulled). ApiKey and Passkey rows are removed; FileJob/UsageRecord/
+    AiUsageRecord ``user_id`` nulled.
     ``cancel_active_subscriptions`` is called once with the customer id.
 9.  Role reset — a paid admin with a peer admin: row retained with
     ``role='user'``.
@@ -66,7 +66,7 @@ from app.api.routes import auth as auth_route
 from app.core import email as email_mod
 from app.core.account_deletion import TAX_RETAINED, perform_account_deletion
 from app.core.auth import deleted_password_sentinel, hash_password, verify_password
-from app.db.models import AiUsageRecord, ApiKey, FileJob, RoleEnum, TierEnum, User
+from app.db.models import AiUsageRecord, ApiKey, FileJob, Passkey, RoleEnum, TierEnum, User
 
 from tests.support.db import TestSession, cloud_db, insert_deleted_user
 
@@ -132,6 +132,12 @@ async def _insert_api_key(user_id: uuid.UUID, key_hash: str = "a" * 64) -> ApiKe
         await s.commit()
         await s.refresh(key)
         return key
+
+
+async def _insert_passkey(user_id: uuid.UUID) -> None:
+    async with TestSession() as s:
+        s.add(Passkey(user_id=user_id, credential_id=user_id.bytes, public_key=b"key"))
+        await s.commit()
 
 
 async def _insert_file_job(user_id: uuid.UUID) -> FileJob:
@@ -217,6 +223,11 @@ async def _count_api_keys(user_id: uuid.UUID) -> int:
         return len(r.scalars().all())
 
 
+async def _passkey_owners() -> list[uuid.UUID]:
+    async with TestSession() as s:
+        return list(await s.scalars(select(Passkey.user_id)))
+
+
 async def _linked_user_id(
     model: type[FileJob] | type[AiUsageRecord], row_id: uuid.UUID
 ) -> uuid.UUID | None:
@@ -246,6 +257,16 @@ def test_delete_account_checks_the_password_in_a_worker_thread(
     monkeypatch.setattr(auth_route, "verify_password", spy)
     assert _delete(client, "alice@example.com", token).status_code == 204
     assert where == ["worker thread"]
+
+
+def test_free_path_removes_only_the_accounts_own_passkeys(client, mock_send_email):
+    user = asyncio.run(_insert_user(email="alice@example.com"))
+    other = asyncio.run(_insert_user(email="bob@example.com"))
+    for owner in (user, other):
+        asyncio.run(_insert_passkey(owner.id))
+    token = _login(client, "alice@example.com")
+    assert _delete(client, "alice@example.com", token).status_code == 204
+    assert asyncio.run(_passkey_owners()) == [other.id]
 
 
 # ── Free path: re-confirmation gate uniformity ────────────────────────────────
@@ -567,6 +588,9 @@ def test_paid_path_retains_restricted_row(client, mock_send_email, mock_cancel_s
         )
     )
     api_key = asyncio.run(_insert_api_key(user.id))
+    other = asyncio.run(_insert_user(email="other@example.com"))
+    for owner in (user, other):
+        asyncio.run(_insert_passkey(owner.id))
     job = asyncio.run(_insert_file_job(user.id))
     ai_row = asyncio.run(_insert_ai_usage(user.id))
     token = _login(client, "paid@example.com")
@@ -594,8 +618,9 @@ def test_paid_path_retains_restricted_row(client, mock_send_email, mock_cancel_s
     assert retained.preferred_lang is None
     assert retained.subscription_status is None
 
-    # ApiKeys removed; FileJob and AI usage anonymised.
+    # ApiKeys and passkeys removed; FileJob and AI usage anonymised.
     assert asyncio.run(_count_api_keys(user.id)) == 0
+    assert asyncio.run(_passkey_owners()) == [other.id]
     assert asyncio.run(_linked_user_id(FileJob, job.id)) is None
     assert asyncio.run(_linked_user_id(AiUsageRecord, ai_row.id)) is None
     # ApiKey row itself is gone (CASCADE equivalent done explicitly).

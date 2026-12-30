@@ -25,11 +25,16 @@ from app.core import audit as audit_module
 from app.core.auth import hash_password
 from app.core.login_budget import login_attempt_key
 from app.core.rate_limit import limiter
-from app.core.tokens import create_password_reset_token, password_hash_version
+from app.core.tokens import (
+    create_access_token,
+    create_password_reset_token,
+    password_hash_version,
+)
 from app.db.models import TierEnum, User
 from app.main import app
 from tests.support.db import TestSession, cloud_db
 from tests.support.email_case import FOLDED_ADDRESSES
+from tests.support.passkey_device import PasskeyDevice, add, ask_to_add, sign_in
 
 PER_WINDOW = 10  # mirrors _LOGIN_BUDGET in app/core/login_budget.py
 _MINUTE = 60
@@ -164,6 +169,24 @@ def test_a_successful_sign_in_starts_the_count_afresh(client, rate_limiter_enabl
     for n in range(PER_WINDOW, 2 * PER_WINDOW):
         assert _login(n, user.email, _WRONG_PASSWORD).status_code == 401
     assert _login(2 * PER_WINDOW, user.email, _PASSWORD).status_code == 429
+
+
+def test_a_passkey_signs_in_past_the_budget(client, rate_limiter_enabled):
+    """Someone else's wrong passwords hold up the owner's password, not the
+    owner's passkey, which nobody can guess. Signing in with it does not start
+    the count afresh: it proves nothing about the password."""
+    user = asyncio.run(_insert_user(_new_address("passkey")))
+    token = create_access_token(str(user.id), phv=password_hash_version(user.password_hash))
+    headers = {"Authorization": f"Bearer {token}"}
+    device = PasskeyDevice()
+    asked = ask_to_add(client, headers, _PASSWORD).json()
+    assert add(client, headers, asked, device).status_code == 201
+
+    for n in range(PER_WINDOW):
+        assert _login(n, user.email, _WRONG_PASSWORD).status_code == 401
+    assert _login(PER_WINDOW, user.email, _PASSWORD).status_code == 429
+    assert sign_in(client, device).status_code == 200
+    assert _login(PER_WINDOW + 1, user.email, _PASSWORD).status_code == 429
 
 
 def test_every_case_of_the_address_counts_toward_one_budget(client, rate_limiter_enabled):

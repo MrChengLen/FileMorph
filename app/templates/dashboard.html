@@ -6,6 +6,7 @@
 {% import "_components/page.html" as up %}
 {% block title %}{{ _('Dashboard') }} — FileMorph{% endblock %}
 {% block content %}
+{% set passkeys = passkeys_offered(request.url.hostname) %}
 {% call up.page(max_w='prose-narrow') %}
 <div class="space-y-6">
 
@@ -49,6 +50,102 @@
     {% endif %}
   </div>
   {% endcall %}
+
+  {# Passkeys (dashboard-passkeys.js): add, list, rename, remove. The script
+     shows and hides the parts and fills the rows from the template below; a
+     flex column, so a hidden part leaves no gap. data-site: the one address
+     passkeys work at. #}
+  {% if passkeys %}
+  {% call uc.card(id='passkeys') %}
+  <div class="flex flex-col gap-4">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="space-y-1">
+        <h2 id="passkeys-title" class="text-h-card text-ink">{{ _('Passkeys') }}</h2>
+        <p class="text-sm text-ink-faint">{{ _('Sign in with your fingerprint, face or device PIN. Your password keeps working.') }}</p>
+      </div>
+      {{ ub.button(_('Add'), id='add-passkey-btn', size='sm', touch=True, attrs={'data-site': app_base_url}) }}
+    </div>
+
+    {# Adding takes the password. The hidden field names the account to a
+       password manager; dashboard.js fills it. #}
+    <div id="passkey-form" class="hidden space-y-4">
+      <input type="email" id="passkey-username" name="username" autocomplete="username" hidden>
+      {{ ut.text_input('password', type='password', label=_('Enter your password:'), id='passkey-password', autocomplete='current-password') }}
+      <span id="passkey-form-status" class="block text-sm text-tone-err" aria-live="polite"
+        data-err-400="{{ _('That password is wrong.') }}"
+        data-err-422="{{ _('That password is wrong.') }}"
+        data-err-429="{{ _('Too many attempts. Please try again in a minute — or tomorrow, if this account has already had many attempts today.') }}"
+        data-err="{{ _('Something went wrong. Please try again.') }}"></span>
+      <div class="flex flex-wrap items-center gap-3">
+        {{ ub.button(_('Continue'), id='passkey-continue-btn', size='sm', touch=True) }}
+        {{ ub.button(_('Cancel'), id='passkey-cancel-btn', size='sm', variant='ghost', touch=True) }}
+      </div>
+      {% if email_enabled() %}
+      <p class="text-sm"><a href="{{ localized_url('/forgot-password', current_prefix) }}" class="text-ink-muted hover:underline">{{ _('Forgot password?') }}</a></p>
+      {% endif %}
+    </div>
+
+    {% call un.notice(id='passkey-msg', hidden=True, attrs={
+         'data-waiting': _('Follow the prompt on your device.'),
+         'data-added': _('“{name}” is saved. You can now sign in with it.'),
+         'data-cancelled': _('No passkey was created. You can try again at any time.'),
+         'data-exists': _('Your device or password manager already has a passkey for this account. You can sign in with it.'),
+         'data-limit': _('You can have up to {max} passkeys. Remove one you no longer need, then add a new one.'),
+         'data-refused': _("The passkey couldn't be saved. Delete it in your password manager and try again."),
+         'data-interrupted': _("Saving was interrupted. Reload the page: if the passkey isn't in the list, delete it in your password manager and add it again."),
+         'data-wrong-address': _('Passkeys only work at {address}. Open this page at that address.'),
+         'data-unsupported': _("This browser can't create passkeys. Open this page in an up-to-date Safari, Chrome, Edge or Firefox, not inside another app."),
+         'data-removed': _("“{name}” is removed. Delete it in your password manager too if it's still there."),
+         'data-outdated': _('The list has changed in the meantime. Check it and try again if needed.'),
+         'data-err-429': _('Too many attempts. Please try again in a minute.'),
+         'data-err': _('Something went wrong. Please try again.'),
+         'data-err-422': _('Enter a name.')}) %}{% endcall %}
+
+    <ul id="passkeys-list" class="space-y-2"
+      data-empty="{{ _('No passkeys yet. When you add one, your device asks where to save it.') }}"
+      data-load-failed="{{ _("Your passkeys couldn't be loaded. Reload the page.") }}"
+      data-created="{{ _('Created') }}"
+      data-last-used="{{ _('Last used') }}"
+      data-never-used="{{ _('Never used') }}"
+      data-unnamed="{{ _('Passkey from {date}') }}"
+      data-remove-confirm="{{ _('Remove “{name}”? You can then no longer sign in with it, but your password keeps working.') }}">
+      <li class="text-sm text-ink-faint">{{ _('Loading…') }}</li>
+    </ul>
+    <template id="passkey-row">
+      <li class="rounded-control border border-hairline bg-surface-sunken px-4 py-3">
+        <div data-part="view" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <p data-part="name" class="break-words text-sm font-medium"></p>
+            <p data-part="meta" class="text-xs text-ink-faint"></p>
+          </div>
+          <div class="flex shrink-0 flex-wrap gap-2">
+            {{ ub.button(_('Rename'), size='sm', variant='secondary', touch=True, attrs={'data-part': 'rename'}) }}
+            {{ ub.button(_('Remove'), size='sm', variant='danger', touch=True, attrs={'data-part': 'remove'}) }}
+          </div>
+        </div>
+        <div data-part="edit" class="hidden space-y-3">
+          {{ ut.text_input('passkey-name', label=_('Name'), autocomplete='off', maxlength=100) }}
+          <span data-part="status" class="block text-sm text-tone-err" aria-live="polite"></span>
+          <div class="flex flex-wrap gap-2">
+            {{ ub.button(_('Save'), size='sm', touch=True, attrs={'data-part': 'save'}) }}
+            {{ ub.button(_('Cancel'), size='sm', variant='ghost', touch=True, attrs={'data-part': 'cancel'}) }}
+          </div>
+        </div>
+      </li>
+    </template>
+
+    {# Resetting the password takes an email. #}
+    <p id="passkeys-lost" class="hidden text-sm text-ink-faint">
+      {% if email_enabled() %}
+      {{ _("Lost a device? Removing its passkey doesn't sign it out. Reset your password: that signs out every device and removes every passkey.") }}
+      <a href="{{ localized_url('/forgot-password', current_prefix) }}" class="text-brand-light underline hover:text-ink-strong">{{ _('Reset password') }}</a>
+      {% else %}
+      {{ _("Lost a device? Remove its passkey and ask whoever runs this site to sign the device out: removing alone doesn't do that.") }}
+      {% endif %}
+    </p>
+  </div>
+  {% endcall %}
+  {% endif %}
 
   {# Subscription card — Stripe deployments only. The macro's hidden=True keeps
      the WHOLE card (box included) invisible; dashboard.js reveals it once
@@ -164,4 +261,8 @@
 </div>
 {% endcall %}
 <script src="{{ static_url('js/dashboard.js') }}"></script>
+{% if passkeys %}
+<script src="{{ static_url('js/webauthn.js') }}"></script>
+<script src="{{ static_url('js/dashboard-passkeys.js') }}"></script>
+{% endif %}
 {% endblock %}

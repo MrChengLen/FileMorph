@@ -1,7 +1,8 @@
 # Email Setup (Cloud Edition)
 
 FileMorph's Cloud-overlay features — user registration with email verification,
-password reset, account-deletion confirmation, and (optionally) Stripe billing
+password reset, notes about new passkeys, account-deletion confirmation, and
+(optionally) Stripe billing
 receipts — depend on outbound SMTP. This guide walks through configuring it for
 a self-hosted deployment.
 
@@ -18,6 +19,7 @@ needs none of this. If you don't run the user-account features, leave the
 | Registration | `POST /api/v1/auth/register` | For a new address, a link to `/complete-registration`, where the user chooses a password and the account is created with its address confirmed. **24-hour TTL.** For an address that has an account, a note to its owner instead, with links to sign in and to choose a new password (a deactivated account gets nothing). Every address gets the same `202`, so the answer doesn't tell which mail went out. Counts toward the address's 10 account emails a day. |
 | Email verification | `POST /api/v1/auth/resend-verification` | For an account whose address is unconfirmed (it was registered while the server sent no mail): one-time link binding the verify-token to the user's email-at-issuance. **7-day TTL.** A signed-in user can ask for a new one at most 3 times a minute and 5 times a day, counted per account; a request that fails because the mail server did not take the mail counts too. Each address also gets at most 10 account emails in 24 hours — sign-up, verification and password-reset emails together, counted from the first; see [Account emails per address](./api-reference.md#account-emails-per-address). |
 | Password reset | `POST /api/v1/auth/forgot-password` | Single-use reset link. **30-minute TTL**, invalidated by the next password change (hash-version pin). Counts toward the address's 10 account emails a day; past them the endpoint still answers `200` but sends nothing. |
+| New passkey | `POST /api/v1/auth/passkeys` | A note to the account's owner that a passkey was added and when, with a link to `/forgot-password` in case it wasn't them. Always sent; it does not count toward the 10 account emails a day. |
 | Account-deletion confirmation | `DELETE /api/v1/auth/account` | Post-commit notification with the user-facing support contact. Always sent; it does not count toward the 10 account emails a day. |
 | Dunning / payment-failed | Stripe `invoice.payment_failed` webhook | "Update your card" notice, sent once per dunning cycle while Stripe retries the charge. |
 | Cancellation confirmation | `POST /api/v1/billing/cancellation` | The § 312k BGB confirmation of an online cancellation — what was declared, when it arrived, and when the contract is to end — sent at once: to the account's own address when the entered one belongs to an account, otherwise to the address entered, then without repeating a free-text reason. Cancellations that need manual handling, and any confirmation that could not be sent, also go to the operator inbox (`CONTACT_FORM_RECIPIENT_EMAIL`, else `SMTP_REPLY_TO`, else `SMTP_FROM_EMAIL`). |
@@ -57,6 +59,7 @@ status regardless, and the outbound send is silently skipped:
   mail, so the route never reports one that did not go out (a failed delivery
   is a `503` as well). The dashboard offers the button only when `SMTP_HOST`
   is set.
+- `/auth/passkeys` adds the passkey even if the note about it cannot be sent.
 - `/auth/account` deletes the user even if the confirmation email cannot be sent;
   the deletion itself is the legally-binding action.
 - `/billing/cancellation` still records the cancellation and returns `200`, but with

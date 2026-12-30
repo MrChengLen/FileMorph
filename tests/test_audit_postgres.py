@@ -24,6 +24,12 @@ An admin change in the cockpit writes its audit entries while it holds the
 changed account's row lock; the lock must let the entries' foreign-key
 checks through and still keep out a deletion and another change.
 
+Adding a passkey holds the same lock and writes its entry the same way. Of
+two requests at once, the one that waits for the lock has to see what the
+other did: a password reset or a deletion removes the passkey just added, and
+one to be added is refused after a reset, a deletion or the tenth passkey. A
+sign-in waits in the same way for the passkey's row.
+
 These tests run ``alembic upgrade head`` against the database in
 ``FILEMORPH_TEST_POSTGRES_URL`` (an asyncpg URL) and skip without it. Every
 test empties the tables, so the database name must contain ``test``. CI's
@@ -41,13 +47,15 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 import yaml
-from sqlalchemy import delete, func, literal, select, text
+from httpx import Response
+from sqlalchemy import delete, func, literal, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -56,6 +64,7 @@ from sqlalchemy.pool import NullPool
 from app.api.routes import convert as convert_route
 from app.api.routes.auth import get_current_user
 from app.api.routes.cockpit import _changeable_user
+from app.api.routes.passkeys import MAX_PASSKEYS, _locked_account
 from app.core import audit as audit_module
 from app.core import email as email_mod
 from app.core.audit import (
@@ -67,13 +76,25 @@ from app.core.audit import (
     verify_chain,
 )
 from app.core.auth import hash_password
+from app.core.tokens import (
+    create_access_token,
+    create_password_reset_token,
+    password_hash_version,
+)
 from app.db.accounts import live_user_by_email
 from app.db.base import get_db
 from app.db.email_case import email_key, fold_email
-from app.db.models import AuditEvent, RoleEnum, User
+from app.db.models import AuditEvent, Passkey, RoleEnum, User
 from app.main import app
 from tests.support.audit_records import RECORD_CASES, record_payload
 from tests.support.email_case import FOLDED_ADDRESSES
+from tests.support.passkey_device import (
+    PasskeyDevice,
+    add,
+    ask_to_add,
+    sign_in,
+    sign_in_body,
+)
 
 _ROOT = Path(__file__).resolve().parent.parent
 _ENV = "FILEMORPH_TEST_POSTGRES_URL"
@@ -136,6 +157,15 @@ def pg(pg_factory):
     return pg_factory
 
 
+def _waiting_at_most(lock_timeout: str) -> async_sessionmaker[AsyncSession]:
+    """Sessions in which a statement fails once it has waited this long for a
+    lock, instead of hanging."""
+    engine = create_async_engine(
+        _URL, poolclass=NullPool, connect_args={"server_settings": {"lock_timeout": lock_timeout}}
+    )
+    return async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+
 @needs_postgres
 def test_deleting_a_free_account_nulls_its_audit_actor(client, pg, monkeypatch):
     """Registration, login and the deletion request all name the account in
@@ -195,14 +225,7 @@ def test_a_cockpit_change_records_its_entries_while_holding_the_row(client, pg, 
     so its insert checks that the row exists (FOR KEY SHARE); behind FOR
     UPDATE that check would wait for a commit that waits for the entry.
     lock_timeout makes such a wait a failed entry instead of a hang."""
-    engine = create_async_engine(
-        _URL, poolclass=NullPool, connect_args={"server_settings": {"lock_timeout": "5s"}}
-    )
-    monkeypatch.setattr(
-        audit_module,
-        "AsyncSessionLocal",
-        async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession),
-    )
+    monkeypatch.setattr(audit_module, "AsyncSessionLocal", _waiting_at_most("5s"))
 
     async def _accounts() -> tuple[User, User]:
         async with pg() as s:
@@ -245,12 +268,7 @@ def test_the_cockpit_row_lock_keeps_out_a_deletion_and_another_change(pg):
     test above), but until the change commits it must still keep out an
     account deletion (the DELETE, or the UPDATE that keeps a paid account
     for the tax records) and a second change of the same account."""
-    waiting = async_sessionmaker(
-        create_async_engine(
-            _URL, poolclass=NullPool, connect_args={"server_settings": {"lock_timeout": "1s"}}
-        ),
-        class_=AsyncSession,
-    )
+    waiting = _waiting_at_most("1s")
 
     async def _refusal(attempt) -> str:
         async with waiting() as s:
@@ -280,6 +298,188 @@ def test_the_cockpit_row_lock_keeps_out_a_deletion_and_another_change(pg):
 
     for refusal in asyncio.run(_while_held()):
         assert "lock timeout" in refusal
+
+
+# ── Passkeys: what two requests at once make of each other ────────────────────
+
+
+async def _add_owner(
+    factory: async_sessionmaker[AsyncSession], passkeys: int = 0, **fields: str
+) -> User:
+    async with factory() as s:
+        owner = User(email="owner@example.com", password_hash=hash_password(_PASSWORD), **fields)
+        s.add(owner)
+        await s.flush()
+        s.add_all(_passkey(owner, i) for i in range(passkeys))
+        await s.commit()
+        return owner
+
+
+def _passkey(owner: User, n: int) -> Passkey:
+    return Passkey(user_id=owner.id, credential_id=f"passkey {n}".encode(), public_key=b"key")
+
+
+def _signed_in(user: User) -> dict[str, str]:
+    token = create_access_token(str(user.id), phv=password_hash_version(user.password_hash))
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _answer_after(
+    factory: async_sessionmaker[AsyncSession], first: AsyncSession, send: Callable[[], Response]
+) -> tuple[Response, int]:
+    """Send a request while ``first`` holds the account's row, commit ``first``
+    once the request waits for it. The answer, and the passkeys left."""
+    request = asyncio.create_task(asyncio.to_thread(send))
+    async with factory() as s:
+        while not await s.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted")):
+            assert not request.done(), f"it did not wait: {request.result().text}"
+            await asyncio.sleep(0.02)
+    await first.commit()
+    answer = await request
+    async with factory() as s:
+        return answer, await s.scalar(select(func.count()).select_from(Passkey))
+
+
+@needs_postgres
+def test_a_passkey_from_adding_to_removing(client, pg, monkeypatch):
+    """Adding and removing write their entries from a session of their own,
+    each before its commit; lock_timeout makes an entry that has to wait for
+    that commit a missing one instead of a hang. The migration's columns hold
+    what the routes store, and its unique index refuses the same passkey twice."""
+    monkeypatch.setattr(email_mod, "send_email", AsyncMock())
+    monkeypatch.setattr(audit_module, "AsyncSessionLocal", _waiting_at_most("5s"))
+    owner = asyncio.run(_add_owner(pg))
+    headers = _signed_in(owner)
+    device = PasskeyDevice(credential_id=b"x" * 1023)
+    asked = ask_to_add(client, headers, _PASSWORD).json()
+    added = add(client, headers, asked, device)
+    assert added.status_code == 201, added.text
+    assert added.json()["created_at"]
+    assert add(client, headers, asked, device).status_code == 409
+    assert sign_in(client, device).status_code == 200
+    url = f"/api/v1/auth/passkeys/{added.json()['id']}"
+    renamed = client.patch(url, json={"label": "\u00e4" * 100}, headers=headers)
+    assert renamed.status_code == 200, renamed.text
+    assert client.get("/api/v1/auth/passkeys", headers=headers).json() == [renamed.json()]
+    assert client.delete(url, headers=headers).status_code == 204
+
+    async def _state():
+        async with pg() as s:
+            events = (await s.execute(select(AuditEvent).order_by(AuditEvent.id))).scalars().all()
+            return events, await verify_chain(s)
+
+    events, broken_at = asyncio.run(_state())
+    assert [(e.event_type, e.actor_user_id) for e in events] == [
+        ("auth.passkey.added", owner.id),
+        ("auth.login.success", owner.id),
+        ("auth.passkey.removed", owner.id),
+    ]
+    assert broken_at is None
+
+
+@needs_postgres
+@pytest.mark.parametrize("ending", ["reset", "deletion", "deletion of a paid account"])
+def test_a_passkey_being_added_goes_with_the_others(client, pg, monkeypatch, ending):
+    """The reset or the deletion waits until the passkey is stored, and then
+    removes it too."""
+    monkeypatch.setattr(email_mod, "send_email", AsyncMock())
+    monkeypatch.setattr("app.core.account_deletion.cancel_active_subscriptions", AsyncMock())
+    paid = {"stripe_customer_id": "cus_test"} if ending == "deletion of a paid account" else {}
+    owner = asyncio.run(_add_owner(pg, passkeys=1, **paid))
+
+    def _send() -> Response:
+        if ending == "reset":
+            token = create_password_reset_token(
+                str(owner.id), password_hash_version(owner.password_hash)
+            )
+            return client.post(
+                "/api/v1/auth/reset-password",
+                json={"token": token, "new_password": "a-new-password"},
+            )
+        return client.request(
+            "DELETE",
+            "/api/v1/auth/account",
+            json={"password": _PASSWORD, "confirm_email": owner.email, "confirm_word": "DELETE"},
+            headers=_signed_in(owner),
+        )
+
+    async def _while_adding() -> tuple[Response, int]:
+        async with pg() as adding:
+            adding.add(_passkey(await _locked_account(adding, owner.id), 2))
+            await adding.flush()
+            return await _answer_after(pg, adding, _send)
+
+    answer, left = asyncio.run(_while_adding())
+    assert answer.status_code == (200 if ending == "reset" else 204), answer.text
+    assert left == 0
+
+
+async def _reset(first: AsyncSession, owner: User) -> None:
+    (await first.get_one(User, owner.id)).password_hash = hash_password("a-new-password")
+
+
+async def _deletion(first: AsyncSession, owner: User) -> None:
+    await first.execute(delete(User).where(User.id == owner.id))
+
+
+async def _the_last_that_fits(first: AsyncSession, owner: User) -> None:
+    first.add(_passkey(await _locked_account(first, owner.id), MAX_PASSKEYS))
+
+
+@needs_postgres
+@pytest.mark.parametrize(
+    ("change", "before", "status", "left"),
+    [
+        (_reset, 0, 400, 0),
+        (_deletion, 0, 401, 0),
+        (_the_last_that_fits, MAX_PASSKEYS - 1, 409, MAX_PASSKEYS),
+    ],
+)
+def test_a_passkey_to_be_added_sees_what_it_waited_for(client, pg, change, before, status, left):
+    """Asked for and answered before the change: the check that counts is the
+    one made once the account's row is free."""
+    owner = asyncio.run(_add_owner(pg, passkeys=before))
+    headers = _signed_in(owner)
+    asked = ask_to_add(client, headers, _PASSWORD).json()
+
+    async def _while_changing() -> tuple[Response, int]:
+        async with pg() as first:
+            await change(first, owner)
+            await first.flush()
+            return await _answer_after(
+                pg, first, lambda: add(client, headers, asked, PasskeyDevice())
+            )
+
+    answer, stored = asyncio.run(_while_changing())
+    assert (answer.status_code, stored) == (status, left), answer.text
+
+
+@needs_postgres
+@pytest.mark.parametrize(
+    ("change", "left"),
+    [
+        pytest.param(update(Passkey).values(last_used_at=func.now()), 1, id="signed-in-with"),
+        pytest.param(delete(Passkey), 0, id="removed"),
+    ],
+)
+def test_a_sign_in_sees_what_it_waited_for(client, pg, change, left):
+    """An answer sent twice at once signs in once, and a passkey that a reset
+    removes meanwhile does not sign in at all."""
+    headers = _signed_in(asyncio.run(_add_owner(pg)))
+    device = PasskeyDevice()
+    asked = ask_to_add(client, headers, _PASSWORD).json()
+    assert add(client, headers, asked, device).status_code == 201
+    body = sign_in_body(client, device)
+
+    async def _while_changing() -> tuple[Response, int]:
+        async with pg() as first:
+            await first.execute(change)
+            return await _answer_after(
+                pg, first, lambda: client.post("/api/v1/auth/passkey-login", json=body)
+            )
+
+    answer, stored = asyncio.run(_while_changing())
+    assert (answer.status_code, stored) == (401, left), answer.text
 
 
 @needs_postgres

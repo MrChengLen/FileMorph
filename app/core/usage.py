@@ -19,7 +19,8 @@ Two responsibilities:
 
 Session ownership mirrors :mod:`app.core.audit` and
 :mod:`app.core.metrics`: each helper opens its own
-``AsyncSession`` from ``AsyncSessionLocal``. The route does not need
+``AsyncSession``, here from the requests' pool (``AsyncSessionLocal``),
+there from the side pool (``app/db/base.py``). The route does not need
 to thread a ``db=`` parameter through. Tests pass an explicit
 ``db=`` for the in-memory SQLite engine.
 

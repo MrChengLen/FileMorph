@@ -73,9 +73,11 @@ Every conversion or compression request follows the same path:
    `find_active_api_key()`, a lookup by SHA-256 hash). Both live in
    `app/core/security.py`. Any other key gets `401`, and `429` once the IP
    has sent 30 rejected keys in a minute. Web-UI flows
-   use JWT bearer tokens issued by the auth router and carried in the
-   `Authorization: Bearer` header; the browser keeps them in `localStorage`,
-   not a cookie — FileMorph sets **no cookies** (see § 6 of filemorph.io's privacy policy).
+   use JWT bearer tokens, issued after a sign-in with the password
+   (`app/api/routes/auth.py`) or a passkey (`app/api/routes/passkeys.py`)
+   and carried in the `Authorization: Bearer` header; the browser keeps
+   them in `localStorage`, not a cookie — FileMorph sets **no cookies**
+   (see § 6 of filemorph.io's privacy policy).
    `get_optional_user` (`app/api/routes/auth.py`) resolves a bearer token or
    a dashboard key to the account whose tier limits apply; a key from the
    key file runs on `API_KEYS_FILE_TIER` (default: anonymous), and
@@ -150,6 +152,7 @@ Every conversion or compression request follows the same path:
 | Middleware (data classification, page-view counter, security headers, locale, GZip, CORS, request-body limits) | `app/main.py`; request metrics in `app/core/observability.py`; request-body limits in `app/core/request_limits.py` |
 | API routes | `app/api/routes/` |
 | Auth (API-key check, JWT issue/verify, password hashing) | `app/api/deps.py`, `app/core/security.py`, `app/core/tokens.py`, `app/core/auth.py`, `app/api/routes/auth.py` |
+| Passkeys (WebAuthn, Cloud Edition) | `app/core/passkeys.py`, `app/api/routes/passkeys.py`; in the browser `app/static/js/webauthn.js`, `login-passkey.js`, `dashboard-passkeys.js` |
 | Converter plugins | `app/converters/` |
 | ORM models (Cloud Edition) | `app/db/models.py` |
 | Migrations | `alembic/versions/` |
