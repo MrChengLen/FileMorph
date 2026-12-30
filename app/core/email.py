@@ -62,6 +62,7 @@ EMAIL_SUBJECTS: dict[str, str] = {
     "registration_account_exists": N_("You already have a FileMorph account"),
     "verify_email": N_("Confirm your FileMorph email"),
     "password_reset": N_("Reset your FileMorph password"),
+    "passkey_added": N_("New passkey for your FileMorph account"),
     "account_deleted": N_("Your FileMorph account has been deleted"),
     "dunning": N_("Action needed: your FileMorph payment failed"),
     "cancellation_confirmation": N_("We have received your FileMorph cancellation"),

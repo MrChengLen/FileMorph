@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
 )
@@ -175,6 +176,41 @@ class ApiKey(Base):
     usage_records: Mapped[list[UsageRecord]] = relationship("UsageRecord", back_populates="api_key")
 
     __table_args__ = (Index("ix_api_keys_key_hash", "key_hash"),)
+
+
+class Passkey(Base):
+    """A passkey (WebAuthn credential) an account can sign in with besides its
+    password: the credential id and the public key the device handed over. The
+    private key stays on the device or in its password manager.
+
+    Has no relationship to :class:`User` on purpose: deleting an account would
+    load it lazily, which an async session cannot do. Whoever ends an account
+    or its password deletes these rows by name.
+    """
+
+    __tablename__ = "passkeys"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # The COSE key as CBOR, the form the authenticator sends it in.
+    public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # "" until the owner names it, unless the app that keeps it is known by name.
+    label: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # Also what makes a sign-in work only once, see ``passkey_login``.
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_passkeys_credential_id", "credential_id", unique=True),
+        Index("ix_passkeys_user_id", "user_id"),
+    )
 
 
 class FileJob(Base):

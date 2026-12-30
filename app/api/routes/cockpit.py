@@ -31,10 +31,17 @@ from app.db.models import DailyMetric, FileJob, JobStatusEnum, RoleEnum, TierEnu
 # converters/compressors flow in via the prefix match; failure counters are
 # explicit so renames stay caught at static analysis.
 _FAILURE_KEYS = ("failures.convert", "failures.compress")
-# The sign-in route's refusals, by the budget that refused them.
+# The refusals of the two sign-in routes, by the budget that refused them.
+# Only a sign-in with a password names an address.
 _SIGN_IN_REFUSAL_KEYS = {
-    refusal_metric_key("login", budget): budget.value
-    for budget in (RefusalBudget.ADDRESS, RefusalBudget.IP, RefusalBudget.IPV6_NETWORK)
+    refusal_metric_key(route, budget): budget.value
+    for route, budget in (
+        ("login", RefusalBudget.ADDRESS),
+        ("login", RefusalBudget.IP),
+        ("login", RefusalBudget.IPV6_NETWORK),
+        ("passkey_login", RefusalBudget.IP),
+        ("passkey_login", RefusalBudget.IPV6_NETWORK),
+    )
 }
 
 # A paid account's row outlives its deletion for the tax records
@@ -449,8 +456,8 @@ async def cockpit_usage_summary(
       emailed link, counted once the link is sent, over the window
       (``registrations_started``); those finished count in
       ``registrations`` as well.
-    - ``refused_sign_ins_series``: sign-ins refused per day, by any of the
-      sign-in route's budgets (``refused.login.*``).
+    - ``refused_sign_ins_series``: sign-ins refused per day, by any budget of
+      the two sign-in routes (``refused.login.*``, ``refused.passkey_login.*``).
     - ``refused_sign_ins_by_budget``: the same over the window, per budget
       (``address``, ``ip``, ``ipv6-48``).
     - ``top_format_pairs``: top-10 ``(src, tgt)`` pairs over the window.

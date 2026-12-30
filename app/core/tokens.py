@@ -2,7 +2,7 @@
 """JWT token primitives — issuance, decoding, and the password-hash-version
 fingerprint that binds session and reset tokens to a specific stored password.
 
-Five token types share the JWT secret and are discriminated only by the
+Seven token types share the JWT secret and are discriminated only by the
 ``type`` claim:
 
 - ``access``  — short-lived bearer credential (15 min, bound to ``phv``)
@@ -10,6 +10,8 @@ Five token types share the JWT secret and are discriminated only by the
 - ``reset``   — single-use password-reset link (30 min, bound to ``phv``)
 - ``verify``  — email-verification link (7 d, bound to ``eat``)
 - ``signup``  — link that finishes a registration (24 h, carries ``eml``)
+- ``passkey_add``   — challenge for a new passkey (5 min, bound to ``phv``)
+- ``passkey_login`` — challenge for signing in with one (5 min)
 
 Every token also carries the RFC 7519 ``iss`` (issuer) and ``aud``
 (audience) claims (PR-J). They are minted from ``settings.jwt_issuer`` /
@@ -35,6 +37,7 @@ import jwt
 from fastapi import HTTPException, status
 
 from app.core.config import settings
+from app.core.errors import CodedHTTPException
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 15
@@ -42,6 +45,7 @@ REFRESH_TOKEN_EXPIRE_DAYS = 30
 PASSWORD_RESET_TOKEN_EXPIRE_MINUTES = 30
 EMAIL_VERIFY_TOKEN_EXPIRE_DAYS = 7
 SIGNUP_TOKEN_EXPIRE_HOURS = 24
+PASSKEY_TOKEN_EXPIRE_MINUTES = 5
 MAX_TOKEN_LENGTH = 4096
 
 
@@ -312,3 +316,74 @@ def decode_signup_token(token: str) -> tuple[str, str]:
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_SIGNUP_LINK_INVALID)
     return email, locale
+
+
+# ── Passkey challenges ────────────────────────────────────────────────────────
+#
+# The device signs a random challenge that the server has to recognise in the
+# answer. The page keeps it in one of these tokens in between and sends the
+# token back with the answer, so nothing is stored for a request nobody
+# finishes. The two types keep a challenge to its purpose. One for signing in
+# works once: ``passkey_login`` in ``app/api/routes/passkeys.py`` refuses a
+# challenge older than the passkey's last sign-in. One for adding is tied to
+# the account and its password. It takes more than one passkey while it is
+# valid; how many is up to the limits of the route.
+
+
+def _invalid_passkey_state() -> CodedHTTPException:
+    return CodedHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "This passkey request is invalid or has expired. Start again.",
+        "passkey_state_invalid",
+    )
+
+
+def _create_passkey_token(token_type: str, claims: dict[str, Any]) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=PASSKEY_TOKEN_EXPIRE_MINUTES)
+    return jwt.encode(
+        _encode_claims({"exp": expire, "type": token_type, **claims}),
+        settings.jwt_secret,
+        algorithm=ALGORITHM,
+    )
+
+
+def _decode_passkey_token(token: str, expected_type: str) -> dict[str, Any]:
+    try:
+        payload = _decode(token)
+    except jwt.InvalidTokenError:
+        raise _invalid_passkey_state()
+    if payload.get("type") != expected_type or not isinstance(payload.get("chl"), str):
+        raise _invalid_passkey_state()
+    return payload
+
+
+def create_passkey_add_token(subject: str, phv: str, challenge: str) -> str:
+    return _create_passkey_token("passkey_add", {"sub": subject, "phv": phv, "chl": challenge})
+
+
+def decode_passkey_add_token(token: str, *, subject: str, phv: str) -> str:
+    """Return the challenge of a token minted for this account under its
+    current password. Raises HTTP 400 on any issue, another account's token
+    included, with one message for every cause."""
+    payload = _decode_passkey_token(token, "passkey_add")
+    if payload.get("sub") != subject or payload.get("phv") != phv:
+        raise _invalid_passkey_state()
+    return payload["chl"]
+
+
+def create_passkey_login_token(challenge: str) -> str:
+    # ``iat`` with its fraction, not the whole seconds PyJWT makes of a
+    # ``datetime``: it is compared with the time of the last sign-in.
+    return _create_passkey_token(
+        "passkey_login", {"chl": challenge, "iat": datetime.now(timezone.utc).timestamp()}
+    )
+
+
+def decode_passkey_login_token(token: str) -> tuple[str, datetime]:
+    """Return ``(challenge, issued_at)``. Raises HTTP 400 on any issue, with
+    one message for every cause."""
+    payload = _decode_passkey_token(token, "passkey_login")
+    issued_at = payload.get("iat")
+    if not isinstance(issued_at, (int, float)):
+        raise _invalid_passkey_state()
+    return payload["chl"], datetime.fromtimestamp(issued_at, timezone.utc)

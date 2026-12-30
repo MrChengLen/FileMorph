@@ -41,9 +41,11 @@ Three properties hold:
    convert/compress route can refuse to serve a result it cannot log.
 
 Session ownership mirrors ``app/core/metrics.py``: ``record_event``
-opens its own ``AsyncSession`` from ``AsyncSessionLocal`` and commits
-in isolation, so an audit-write failure can never clobber a partially
-built request transaction. Tests pass an explicit session via
+opens its own ``AsyncSession`` and commits in isolation, so an
+audit-write failure can never clobber a partially built request
+transaction. Its connection comes from a separate pool
+(``SideSessionLocal`` in ``app/db/base.py``), because the request may
+still hold one. Tests pass an explicit session via
 ``db=`` for the in-memory SQLite engine.
 
 The verification routine ``verify_chain`` walks the table in id-order
@@ -67,7 +69,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.db.base import AsyncSessionLocal
+from app.db.base import SideSessionLocal as AsyncSessionLocal
 from app.db.models import AuditEvent
 
 logger = logging.getLogger(__name__)

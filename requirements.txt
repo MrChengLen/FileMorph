@@ -94,6 +94,10 @@ mako>=1.4.3
 asyncpg>=0.32.0
 PyJWT>=2.15.1
 bcrypt>=5.1.0
+# Checks passkey (WebAuthn) registrations and sign-ins; app/core/passkeys.py is
+# the only module that imports it. 2.3 is the first version whose server can
+# refuse a response from inside another site's frame (`verify_top_origin`).
+fido2>=2.3.0
 email-validator>=2.4.0
 # email-validator pulls in dnspython. Before 2.9.0 a crafted DNS message can
 # make its name decompression take excessive CPU (CVE-2026-114605 /

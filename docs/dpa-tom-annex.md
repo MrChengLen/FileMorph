@@ -51,6 +51,10 @@ physical assets of its own.
   `app/core/security.py`.
 - Password authentication (Cloud features): bcrypt with an adaptive cost
   factor — `app/core/auth.py`.
+- Passkeys (Cloud features, if a user adds one): WebAuthn with the owner
+  verified by the device; the server has the public key, never the
+  private one, and adding a passkey takes the password —
+  `app/core/passkeys.py`.
 - Session tokens: short-lived JWTs, 15-minute access / 30-day refresh —
   `app/core/tokens.py`.
 - Administrative interface (`/cockpit`): requires a valid JWT *and*
@@ -180,7 +184,8 @@ physical assets of its own.
   detects retroactive edits
   to the hashed fields from a SQL dump alone. Compatible with ISO/IEC
   27001:2022 A.8.15 (logging). It records registration,
-  login, email verification, password reset and account deletion;
+  login, email verification, password reset, passkeys added or
+  removed, and account deletion;
   subscription and payment events, including the withdrawal waiver at
   checkout; admin changes in the cockpit (the old and new tier, role or
   active status; the admin and the changed account are each named in an
@@ -208,12 +213,13 @@ physical assets of its own.
   WeasyPrint, Pillow, pypdf) runs in a worker thread, never on the event
   loop.
 - Rate limiting: explicit slowapi limits per API endpoint, from 1 to
-  120 requests per minute (the contact form: 5 per hour; a new
-  verification email: also 5 per day; deleting an account: also 5 per
+  120 requests per minute (the contact form: 5 per hour; an online
+  cancellation: 10 per hour; a new verification email: also 5 per day;
+  adding a passkey: also 20 per day; deleting an account: also 5 per
   hour per account), counted per client IP — per
-  signed-in account on the account endpoints (API keys, billing, email
-  language, a new verification email); every limit, and the four
-  endpoints exempt on purpose, are listed in
+  signed-in account on the account endpoints (API keys, passkeys,
+  billing, email language, a new verification email); every limit, and
+  the five endpoints exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](api-reference.md#rate-limiting).
   Rejected `X-API-Key` attempts have their own budget of 30 per minute
   per IP, then get `429`; a valid key is never refused. Emails with an
@@ -222,10 +228,10 @@ physical assets of its own.
   (HMAC) of the address, never the address itself
   (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
   address in 15 minutes, counted the same way
-  (`app/core/login_budget.py`); sign-in, registration, finishing a
-  registration from its link, a password reset request and the
-  contact and cancellation forms also count an IPv6 client per /48
-  network. The limiter's
+  (`app/core/login_budget.py`); sign-in (with a password or a
+  passkey), registration, finishing a registration from its link, a
+  password reset request and the contact and cancellation forms also
+  count an IPv6 client per /48 network. The limiter's
   own log lines, which carry the client IP or account ID, are
   suppressed — `app/core/rate_limit.py` (in-memory; effective for a
   single instance — a multi-instance deployment needs an external store,

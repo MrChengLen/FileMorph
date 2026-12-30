@@ -392,6 +392,27 @@ def test_button_external_link_opens_a_new_tab(env: Environment) -> None:
     assert not internal.has_attr("target") and not internal.has_attr("rel")
 
 
+def test_button_touch_is_44_px_high_on_a_phone(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/button.html" as btn %}'
+        "{{ btn.button('Add', size='sm', touch=True) }}{{ btn.button('Add', size='sm') }}",
+    )
+    touch, plain = soup.find_all("button")
+    assert set(touch["class"]) - set(plain["class"]) == {"min-h-11", "sm:min-h-9"}
+
+
+def test_button_carries_data_attributes_as_button_and_as_link(env: Environment) -> None:
+    soup = _render(
+        env,
+        '{% import "_components/button.html" as btn %}'
+        "{{ btn.button('Remove', attrs={'data-part': 'remove'}) }}"
+        "{{ btn.button('Home', href='/', attrs={'data-part': 'home'}) }}",
+    )
+    assert soup.find("button")["data-part"] == "remove"
+    assert soup.find("a")["data-part"] == "home"
+
+
 # ── eyebrow ────────────────────────────────────────────────────────────────────
 
 

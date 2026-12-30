@@ -80,6 +80,7 @@ MESSAGE_BOX_SCRIPTS = [
     "pricing-segment.js",
     "format-filter.js",
     "login.js",
+    "login-passkey.js",
     "register.js",
     "complete-registration.js",
     "forgot-password.js",

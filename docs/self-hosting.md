@@ -328,8 +328,8 @@ pages (`/login`, `/register`, `/dashboard`, …) answer 404, and the home
 page's developer section links [API Key management](#api-key-management)
 instead of a sign-up form. Layering `docker-compose.cloud.yml` on top adds a
 Postgres service and switches the app into Cloud-Edition mode
-(registration, JWT login, the admin cockpit, and — with `STRIPE_*`
-set — billing):
+(registration, JWT login, [passkeys](#passkeys), the admin cockpit, and —
+with `STRIPE_*` set — billing):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d
@@ -813,13 +813,13 @@ client per /64 network, the block one internet connection usually gets
 network one /64 often spans a whole office segment, so its devices share
 one budget, as they would behind one IPv4 address. That includes the cap
 on simultaneous conversions for everyone who is not signed in; signed-in
-users count per account there (see *Capacity tuning* below). Signing in,
-registering, finishing a registration from its link, a password reset
-request and the contact and cancellation forms also count per /48, on an
-internal network usually the whole site (a ULA prefix such as
-`fd12:3456:789a::/48` is one), so everyone there shares those six budgets
-— 20 sign-ins a minute, for example. If that is too
-tight, let people reach the instance over IPv4, where each device
+users count per account there (see *Capacity tuning* below). Signing in
+with a password, signing in with a passkey, registering, finishing a
+registration from its link, a password reset request and the contact and
+cancellation forms also count per /48, on an internal network usually the
+whole site (a ULA prefix such as `fd12:3456:789a::/48` is one), so everyone
+there shares those seven budgets — 20 sign-ins a minute, for example. If
+that is too tight, let people reach the instance over IPv4, where each device
 keeps its own address, or raise the limits: the per-minute ones in the
 route decorators (`@limiter.limit(...)` in `app/api/routes/*.py`), the
 simultaneous conversions per tier in `app/core/quotas.py`. A refusal by
@@ -1280,6 +1280,43 @@ identity. See [`docs/email-setup.md`](email-setup.md) for the SMTP
 walkthrough (provider options, port/TLS choice, sandbox-mode pitfalls,
 DSGVO sub-processor disclosure).
 
+### Passkeys
+
+Signed-in users can add passkeys under **Passkeys** in the account menu
+and then sign in with a fingerprint, a face or the device's PIN. The
+password keeps working. There is no switch: FileMorph offers passkeys as
+soon as the instance has accounts and `APP_BASE_URL` is an `https://`
+address with a domain name. Browsers make no passkeys for a site without
+https or at an IP address, so there FileMorph offers none. A domain with
+umlauts or other special characters counts only in its `xn--` form.
+`http://localhost`, the default, is for trying passkeys out: they show only
+where the page is opened on the server itself.
+
+- **Set `APP_BASE_URL` to the address people open.** Passkeys work only
+  there. At any other address of the same instance (a second domain,
+  `www.` in front, another port) the sign-in page offers none and the
+  account names the right address, so redirect the others to this one.
+- **A new domain makes the existing passkeys useless.** Each belongs to
+  the domain it was made for, and nothing can move it. After such a change
+  users sign in with their password and add new ones; the old ones can be
+  removed in the account.
+- **A lost device locks nobody out.** The password still signs in. A
+  password reset removes all passkeys of the account and ends every
+  session, which is also what to do when a device is gone: removing its
+  passkey alone does not sign it out. The password managers keep their
+  copies, which no longer work; the reset page and its email ask the user
+  to delete them there.
+- **Without SMTP** nobody can reset a password, so the account page asks
+  the user to remove the lost device's passkey and to turn to you.
+  [Changing `JWT_SECRET`](#jwt-secret-cloud-edition) signs the device
+  out, and everyone else with it; otherwise its session runs out 30 days
+  after the sign-in. Adding a passkey works the same, but the owner gets
+  no email about it.
+
+What is stored and checked is in
+[`security-overview.md` § Passkeys](security-overview.md#passkeys-cloud-edition),
+the endpoints are in the [API reference](api-reference.md#endpoints).
+
 ### Promoting an admin
 
 Phase 1 has no cockpit UI for promoting the first admin — registration
@@ -1430,6 +1467,7 @@ sudo systemctl status filemorph
 - [ ] Cloud Edition: set `JWT_SECRET` to a generated value of at least 32 characters (see [JWT secret](#jwt-secret-cloud-edition))
 - [ ] Keep `data/api_keys.json` out of version control (it is in `.gitignore`)
 - [ ] Use HTTPS (see Caddy or nginx above)
+- [ ] Cloud Edition: set `APP_BASE_URL` to the address people open; [passkeys](#passkeys) and the links in emails depend on it
 - [ ] Bind the published port to loopback (`ports: ["127.0.0.1:8000:8000"]`) once a reverse proxy is in front of it
 - [ ] Set `FORWARDED_ALLOW_IPS` to your proxy's actual address, never `*` (see "HSTS behind Docker" above)
 - [ ] Set `MAX_UPLOAD_SIZE_MB` to a sensible limit for your use case

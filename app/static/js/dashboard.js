@@ -8,6 +8,9 @@ async function loadUser() {
   const u = await res.json();
   document.getElementById('user-avatar').textContent = u.email[0].toUpperCase();
   document.getElementById('user-email').textContent = u.email;
+  // Names the account to a password manager when adding a passkey.
+  const passkeyUser = document.getElementById('passkey-username');
+  if (passkeyUser) passkeyUser.value = u.email;
   document.getElementById('user-tier').textContent = u.tier;
   document.getElementById('user-since').textContent =
     new Date(u.created_at).toLocaleDateString(DATE_LOCALE, { year: 'numeric', month: 'long', day: 'numeric' });

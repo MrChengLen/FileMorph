@@ -75,10 +75,10 @@ repository so that:
 |---|---|
 | Purpose | Authenticate users; issue and manage API keys; enforce per-tier quotas; administer the service via the admin cockpit |
 | Data subjects | Registered users; administrators |
-| Personal data | Email address; bcrypt password hash; API-key SHA-256 hashes; tier; `stripe_customer_id` (created when the account first starts a Stripe checkout); admin-role flag; usage records (operation type, byte counts, timestamp — no file content) |
+| Personal data | Email address; bcrypt password hash; for each passkey a user adds its credential ID, public key and name and when it was added and last used (never the fingerprint, the face or the private key); API-key SHA-256 hashes; tier; `stripe_customer_id` (created when the account first starts a Stripe checkout); admin-role flag; usage records (operation type, byte counts, timestamp — no file content) |
 | Recipients | Hosting provider (the server and database run there); an edge proxy in front of the service, if one is used, in transit (see A1). Payment and email: A3, A4 |
 | Third-country transfers | None — the database is hosted in the EU. `[operator: your host's country — for filemorph.io: Germany; an edge proxy outside the EU — as in A1]` |
-| Retention / erasure | Until the user deletes the account (`DELETE /api/v1/auth/account`, Art. 17 — actor identifiers in `file_jobs` / `usage` are nulled, and in audit events on a hard delete (accounts without a Stripe customer id); `api_keys` rows removed), subject to statutory retention of tax-relevant records (HGB §257 / AO §147 — typically 10 years) for accounts that have had a billing relationship |
+| Retention / erasure | Until the user deletes the account (`DELETE /api/v1/auth/account`, Art. 17 — actor identifiers in `file_jobs` / `usage` are nulled, and in audit events on a hard delete (accounts without a Stripe customer id); `api_keys` and `passkeys` rows removed), a passkey also when the user removes it or resets the password; subject to statutory retention of tax-relevant records (HGB §257 / AO §147 — typically 10 years) for accounts that have had a billing relationship |
 | TOMs | See [`dpa-tom-annex.md`](dpa-tom-annex.md) |
 
 ### A3 — Subscription billing (Cloud, paid tiers)
@@ -97,7 +97,7 @@ repository so that:
 
 | Field | |
 |---|---|
-| Purpose | Deliver authentication / account / billing emails: the sign-up link (or, for an address that has an account, a note to its owner), email verification, password reset, payment-failure (dunning) notices, account-deletion confirmation. FileMorph sends no payment receipts |
+| Purpose | Deliver authentication / account / billing emails: the sign-up link (or, for an address that has an account, a note to its owner), email verification, password reset, notes about new passkeys, payment-failure (dunning) notices, account-deletion confirmation. FileMorph sends no payment receipts |
 | Data subjects | Registered users; the owners of addresses entered at sign-up, who need not have asked for the email themselves (until the account is created from the link, FileMorph keeps the address only in the signed link and, as a keyed hash, in the in-memory per-address mail budget for up to 24 hours) |
 | Personal data | Recipient email address; email body (e.g. the reset link) |
 | Recipients | Zoho Corporation GmbH (SMTP relay; contracting entity for Germany) |
@@ -109,7 +109,7 @@ repository so that:
 
 | Field | |
 |---|---|
-| Purpose | Maintain a tamper-evident record of account and billing events (registration, login, email verification, password reset, account deletion, subscription and payment changes, online cancellations), of admin changes in the cockpit, of single-file conversion / compression operations, of contact-form messages and of PII redactions, for security and compliance evidence. API-key management, batch jobs and the `/pdf/*` tools are not recorded |
+| Purpose | Maintain a tamper-evident record of account and billing events (registration, login, email verification, password reset, passkeys added or removed, account deletion, subscription and payment changes, online cancellations), of admin changes in the cockpit, of single-file conversion / compression operations, of contact-form messages and of PII redactions, for security and compliance evidence. API-key management, batch jobs and the `/pdf/*` tools are not recorded |
 | Data subjects | Registered users (an account is also named by a failed login, a duplicate registration, a password-reset request or an online cancellation that someone else made for its address, and by an admin's change to it in the cockpit). Entries written before this change (on filemorph.io: up to and including 12 October 2026; on a self-hosted instance: before it ran a release with this change) also concern people whose email address is recorded there as a hash (senders of contact-form messages and online cancellations, failed logins, duplicate registrations, password-reset requests) |
 | Personal data | Account ID of the actor or, for a failed login, a duplicate registration, a password-reset request or an online cancellation, of the account the entered address belongs to, where there is one; for an admin change in the cockpit, the admin's and the changed account's, each in an entry of its own; nothing derived from an email address (older entries, see Data subjects, may hold a SHA-256 hash of an email address or, for account deletions, its domain); event type; event payload (operation metadata such as format pair, byte counts, output hash — no file content; for an admin change the old and new tier, role or active status); timestamp; hash of the previous event (chain integrity). No IP address is recorded |
 | Recipients | None |

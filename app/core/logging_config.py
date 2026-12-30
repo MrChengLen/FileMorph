@@ -35,6 +35,10 @@ _RESERVED_LOG_FIELDS: set[str] = {
     "taskName",
 }
 
+# The innermost frames of a logged exception. An ordinary one has about 50; a
+# parser that gives up on deeply nested input leaves about 1000.
+_MAX_FRAMES = 100
+
 
 def _type_name(exc: BaseException) -> str:
     kind = type(exc)
@@ -59,7 +63,7 @@ def _exception_without_text(exc: BaseException | None) -> str:
     seen: set[int] = set()
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
-        frames = "".join(traceback.format_tb(exc.__traceback__))
+        frames = "".join(traceback.format_tb(exc.__traceback__, limit=-_MAX_FRAMES))
         parts.append(f"Traceback (most recent call last):\n{frames}{_type_name(exc)}")
         if exc.__cause__ is not None:
             parts.append("The above exception was the direct cause of the following exception:")
@@ -163,10 +167,10 @@ def configure_logging(debug: bool = False) -> None:
     # These loggers quote the uploaded document: WeasyPrint the URLs it
     # refuses to fetch, fontTools the fonts it subsets, pypdf raw bytes of a
     # malformed object, and library warnings (routed to "py.warnings") sheet
-    # titles and the like. Real failures reach the converter as exceptions.
-    # APP_DEBUG lets them through.
+    # titles and the like. fido2 names every passkey it accepts by its id.
+    # Real failures reach the caller as exceptions. APP_DEBUG lets them through.
     logging.captureWarnings(True)
-    for name in ("weasyprint", "fontTools", "pypdf", "py.warnings"):
+    for name in ("weasyprint", "fontTools", "pypdf", "py.warnings", "fido2"):
         logging.getLogger(name).setLevel(logging.NOTSET if debug else logging.CRITICAL)
     # addFilter skips an instance that is already attached, so the second
     # call at startup does not stack it.

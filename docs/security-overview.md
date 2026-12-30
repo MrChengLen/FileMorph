@@ -69,6 +69,8 @@ those defenses effective.
   with an adaptive cost factor before persistence. Authentication
   artefacts on the wire are short-lived JWTs (15-minute access /
   30-day refresh).
+- **Passkeys (Cloud Edition).** Only the public key is stored, which
+  signs nobody in; the private key stays with the user.
 - **API keys (Cloud Edition).** Stored as SHA-256 hashes; raw keys
   are revealed once at creation and never logged.
 
@@ -137,6 +139,30 @@ bcrypt is the standard choice for memorised-secret hashing per
 OWASP's Password Storage Cheat Sheet, and is accepted under
 NIST SP 800-63B §5.1.1.2 as a "memorized secret" hashing primitive.
 
+### Passkeys (Cloud Edition)
+
+Users can add passkeys (WebAuthn) to their account and then sign in with
+a fingerprint, a face or the device's PIN. The password keeps working: a
+passkey is a second way in, not a second factor.
+
+| Property | Implementation | Code anchor |
+|---|---|---|
+| Stored | Credential ID, public key, a name, when it was added and last used. The private key, the fingerprint and the face never reach FileMorph. | `app/db/models.py::Passkey` |
+| Where it works | Only at the domain in `APP_BASE_URL`. An answer counts only from exactly that address, and never from a frame in another site's page. | `app/core/passkeys.py::relying_party`, `::_server` |
+| User verification | Required, when adding and when signing in. | `app/core/passkeys.py::_state` |
+| Challenge | Random, signed by the server, valid for 5 minutes and for one purpose. One for adding is also bound to the account and its current password. | `app/core/tokens.py::create_passkey_add_token`, `::create_passkey_login_token` |
+| Replay | An answer signs in once: a passkey used since its challenge was made is refused. | `app/api/routes/passkeys.py::_mark_used` |
+| Adding one | Takes the account's password, so a stolen session is not enough. At most 10 per account; the owner gets an email about each. | `app/api/routes/passkeys.py` |
+| Removing | One by one from any signed-in session, without the password. All of them with a password reset, together with every session, and with the account. | `app/api/routes/passkeys.py`, `app/api/routes/auth.py::reset_password`, `app/core/account_deletion.py` |
+
+Adding and removing one, and a wrong password when adding, go to the
+audit log (`auth.passkey.added`, `auth.passkey.removed`,
+`auth.passkey.failure`); a sign-in is recorded like one with the password.
+FileMorph asks for no attestation: which app keeps a passkey is the
+device's own claim and serves as its first name only. The signature
+counter is not looked at, because a passkey that is synced between
+devices always reports 0.
+
 ### Why two hashing schemes
 
 API keys are high-entropy (32 random bytes) and are checked on
@@ -172,8 +198,8 @@ regression guard in
   Hardening" below covers both that case and the opposite
   failure mode — the shipped default, where all traffic shares a
   single bucket per endpoint. The account endpoints (API keys,
-  billing, email language, a new verification email) count per
-  signed-in account, so they stay per user either way; deleting an
+  passkeys, billing, email language, a new verification email) count
+  per signed-in account, so they stay per user either way; deleting an
   account counts per account on top of its limit per IP, at five
   requests an hour. Rejected
   `X-API-Key` attempts have their own budget: past 30 per minute
@@ -183,9 +209,10 @@ regression guard in
   address a day across the three routes, whatever the IP or
   account; the count is kept under a keyed hash of the address.
   Failed sign-ins are capped the same way, at 10 per address in
-  15 minutes, and sign-in, registration, finishing a registration
-  from its link, a password reset request and the contact and
-  cancellation forms also count an IPv6 client per /48 network.
+  15 minutes, and sign-in (with a password or a passkey),
+  registration, finishing a registration from its link, a password
+  reset request and the contact and cancellation forms also count an
+  IPv6 client per /48 network.
   Every request a route's limit or the
   failed-sign-in budget refuses adds one to a daily counter named
   after the route and the limit (`refused.login.address`,
@@ -201,9 +228,10 @@ regression guard in
 ### What is not provided
 
 FileMorph does not bundle an OAuth provider, SAML SSO, or built-in
-multi-factor authentication. Operators who require those should
-front the deployment with a reverse-proxy authenticator such as
-Authelia or oauth2-proxy.
+multi-factor authentication (a passkey does not add to the password, it
+stands beside it). Operators who require those should front the
+deployment with a reverse-proxy authenticator such as Authelia or
+oauth2-proxy.
 
 ---
 
@@ -814,6 +842,8 @@ mechanically.
 
 - Email and bcrypt-hashed password live in Postgres (`users`
   table).
+- Passkeys live in `passkeys`: credential ID, public key, name, when
+  added and last used.
 - API keys live as SHA-256 hashes in `api_keys`.
 - Original filenames are not persisted. The `usage_records` table
   records only an operation type, byte counts, and a timestamp. The
@@ -830,9 +860,9 @@ mechanically.
   `confirm_word="DELETE"`) with every refusal for the password or the
   address in the audit log (`auth.account_deletion.failure`),
   and a confirmation email after commit (204 on success). Free /
-  never-paid accounts get a full hard-delete: `api_keys` rows are
-  removed, and `file_jobs` and `usage_records` actor IDs are nulled
-  (analytics integrity preserved).
+  never-paid accounts get a full hard-delete: `api_keys` and
+  `passkeys` rows are removed, and `file_jobs` and `usage_records`
+  actor IDs are nulled (analytics integrity preserved).
   Accounts that have ever touched Stripe take the restricted
   **tax-retained** path instead: any active subscription is
   cancelled first (a Stripe error aborts the whole request with 500
@@ -892,13 +922,14 @@ to be effective. The following list is grouped by importance.
    `app/core/rate_limit.py`), the block one connection usually
    gets, so switching addresses inside it keeps the same budget;
    a connection with a larger block (/56, /48) still gets one
-   budget per /64 in it, except on sign-in, registration,
-   finishing a registration from its link, a password reset
-   request and the contact and cancellation forms, which also
-   count per /48 (and sign-in per email address). IPv4
-   visitors who reach the app through an inbound IPv4-to-IPv6
-   translator (SIIT-DC, NAT46) arrive from one /64 and share one
-   budget, unless a proxy in front passes on their own address.
+   budget per /64 in it, except on sign-in (with a password or a
+   passkey), registration, finishing a registration from its link,
+   a password reset request and the contact and cancellation forms,
+   which also count per /48 (and sign-in with a password per email
+   address). IPv4 visitors who reach the app through an inbound
+   IPv4-to-IPv6 translator (SIIT-DC, NAT46) arrive from one /64 and
+   share one budget, unless a proxy in front passes on their own
+   address.
 4. **Use a strong `JWT_SECRET` (Cloud Edition).** Minimum 32
    bytes of cryptographic randomness. Rotation invalidates all
    active sessions, which is the desired behaviour after a
@@ -956,14 +987,16 @@ to be effective. The following list is grouped by importance.
    `request_body { max_size 100MB }`) trims malicious requests
    earlier and avoids the application even decoding them.
 8. **Throttle authentication endpoints.** The app limits
-   `/auth/login` per IP, per IPv6 /48 and per email address, each
-   instance in its own memory; fail2ban, Caddy's rate-limit module,
-   or nginx's `limit_req` against `/auth/login` add a layer in front
-   of it that also spans several instances. How often the app refuses
-   a sign-in is counted per day and shown in the cockpit.
+   `/auth/login` per IP, per IPv6 /48 and per email address, and
+   `/auth/passkey-login` per IP and per IPv6 /48, each instance in
+   its own memory; fail2ban, Caddy's rate-limit module, or nginx's
+   `limit_req` against both add a layer in front of it that also
+   spans several instances. How often the app refuses a sign-in is
+   counted per day and shown in the cockpit.
 9. **Encrypt Postgres backups at rest** (Cloud Edition).
    Backups contain bcrypt-hashed passwords and API-key hashes;
-   neither is reversible, but both are sensitive in aggregate.
+   neither is reversible, but both are sensitive in aggregate. The
+   public keys of passkeys in them sign nobody in.
 
 ### Cloud Edition specific
 
@@ -999,9 +1032,10 @@ starts every count afresh.
 Failed sign-ins count per email address
 (`app/core/login_budget.py`), so whoever keeps guessing at an
 address holds up its owner's new sign-ins while they go on and for
-up to 15 minutes after. API keys and sessions already signed in
-keep working. A password reset ends the wait unless the guessing
-goes on, and it also ends every existing sign-in. The trade-off is
+up to 15 minutes after. Passkeys, API keys and sessions already
+signed in keep working. A password reset ends the wait unless the
+guessing goes on, and it also ends every existing sign-in and removes
+the account's passkeys. The trade-off is
 intentional: telling the owner's browser apart from a guesser's
 would take a sign-in marker that stays in the browser after
 sign-out, and FileMorph keeps none.
@@ -1233,6 +1267,7 @@ For readers who want to jump directly to the code:
 |---|---|
 | API-key hashing and verification | `app/core/security.py` |
 | Password hashing and JWT issuance | `app/core/auth.py` |
+| Passkeys: the checks, the routes, the challenges | `app/core/passkeys.py`, `app/api/routes/passkeys.py`, `app/core/tokens.py` |
 | Rate limiter | `app/core/rate_limit.py` |
 | Account emails per address | `app/core/mail_budget.py` |
 | Failed sign-ins per address | `app/core/login_budget.py` |

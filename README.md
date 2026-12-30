@@ -74,7 +74,7 @@ FileMorph runs in three editions, all built from this repository:
 | Edition | Where | What you get |
 |---|---|---|
 | **Community** | Self-hosted (Docker, source) | File conversion + compression, REST API, single-user API-key auth |
-| **Cloud SaaS** | [filemorph.io](https://filemorph.io) | Community features + user accounts (JWT), tier quotas, admin cockpit; Stripe billing ships too, but filemorph.io has no paid plans |
+| **Cloud SaaS** | [filemorph.io](https://filemorph.io) | Community features + user accounts (JWT, sign-in with password or passkey), tier quotas, admin cockpit; Stripe billing ships too, but filemorph.io has no paid plans |
 | **Compliance** | Self-hosted with commercial licence | Cloud-Edition features + tamper-evident audit log (SHA-256 hash chain), `X-Output-SHA256` integrity header, PDF/A-2b output (CI gate validated against veraPDF for a worst-case fixture), default-on metadata strip (EXIF/XMP/IPTC in images, tags and chapters in video, all but the music tags in audio), `X-Data-Classification` header, self-service account deletion, signed images (cosign) + cryptographically signed releases. For DACH Behörden, Krankenhäuser, and Anwaltskanzleien. |
 
 > **PII redaction** (commercial add-on, `app/ee/`, inert unless
@@ -231,9 +231,9 @@ only complex documents to LibreOffice, `libreoffice` sends every DOCX,
 
 ### Option B — Docker, Cloud Edition (user accounts + Stripe + cockpit)
 
-The Cloud-Edition features (registration, JWT login, billing, admin
-cockpit, audit log, daily metrics) need a Postgres database. Layer on
-the Cloud overlay:
+The Cloud-Edition features (registration, JWT login, passkeys, billing,
+admin cockpit, audit log, daily metrics) need a Postgres database. Layer
+on the Cloud overlay:
 
 ```bash
 cp .env.example .env                      # then set POSTGRES_PASSWORD + JWT_SECRET

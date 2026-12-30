@@ -26,13 +26,14 @@ docs/api-reference.md's table matches what the app actually enforces.
 Most budgets are per client IP (``client_ip_key``, an IPv6 client per /64
 network — section 9); sign-in, registration, a password reset request and the
 contact and cancellation forms also count an IPv6 client per /48 network.
-Seven account-scoped routes (API keys, billing, the email-language setting, a
-new verification email) use ``key_func=account_or_ip`` instead, so colleagues
-behind one office IP don't share a budget — a couple of tests below pin that
+Twelve account-scoped routes (API keys, passkeys, billing, the email-language
+setting, a new verification email) use ``key_func=account_or_ip`` instead, so
+colleagues behind one office IP don't share a budget — a couple of tests below pin that
 two different signed-in users on the same ``TestClient`` (same IP) do NOT
 share one. Deleting the account counts per IP and per account on top (section
-10). The new verification email also has a daily cap; its test moves the
-limiter's clock instead of waiting a day, as section 10 does for its hour.
+10). The new verification email and the two steps of adding a passkey also have
+a daily cap; their tests move the limiter's clock instead of waiting a day, as
+section 10 does for its hour.
 """
 
 from __future__ import annotations
@@ -81,7 +82,7 @@ from app.db.models import ApiKey, AuditEvent, TierEnum, User
 from app.main import app
 from tests.support.db import TestSession, cloud_db
 
-# Budgets under test (app/api/routes/{keys,billing,auth}.py) — one source of
+# Budgets under test (app/api/routes/{keys,billing,auth,passkeys}.py) — one source of
 # truth for the parametrized test below and the routes that need dedicated
 # setup (delete_key: pre-existing SQLite bug; checkout/portal: Stripe mocks +
 # extra assertions). POST /api/v1/auth/refresh is `@limiter.exempt`, not
@@ -94,9 +95,15 @@ N_PER_ROUTE = {
     "portal": 5,  # POST /api/v1/billing/portal (account)
     "set_language": 10,  # PUT /api/v1/auth/account/language (account)
     "resend_verification": 3,  # POST /api/v1/auth/resend-verification (account)
+    "list_passkeys": 120,  # GET /api/v1/auth/passkeys (account)
+    "new_passkey_options": 5,  # POST /api/v1/auth/passkeys/options (account)
+    "add_passkey": 10,  # POST /api/v1/auth/passkeys (account)
+    "rename_passkey": 30,  # PATCH /api/v1/auth/passkeys/{passkey_id} (account)
+    "remove_passkey": 30,  # DELETE /api/v1/auth/passkeys/{passkey_id} (account)
 }
-# ...which also has a daily cap, the only one so far.
+# Three of them also have a longer window.
 RESEND_VERIFICATION_PER_DAY = 5
+PASSKEYS_PER_DAY = 20  # new_passkey_options and add_passkey, each on its own
 
 
 @pytest.fixture
@@ -240,6 +247,25 @@ def _assert_not_lockout_429(res) -> None:
 # ══ 1. Per-route N+1 boundaries ═══════════════════════════════════════════════
 
 
+_PASSKEY_REQUESTS = {
+    "list_passkeys": ("GET", "", None),
+    "new_passkey_options": ("POST", "/options", {"password": "not-the-password-1"}),
+    "add_passkey": (
+        "POST",
+        "",
+        {
+            "state": "junk",
+            "credential": {
+                "rawId": "",
+                "response": {"clientDataJSON": "", "attestationObject": ""},
+            },
+        },
+    ),
+    "rename_passkey": ("PATCH", f"/{uuid4()}", {"label": "Phone"}),
+    "remove_passkey": ("DELETE", f"/{uuid4()}", None),
+}
+
+
 def _request_factory(client, route_id: str):
     """One request-maker per "simple" route (single Bearer user, one call
     shape, reused across the whole N+1 sequence). checkout/portal/delete_key/
@@ -253,6 +279,11 @@ def _request_factory(client, route_id: str):
         return lambda i: client.put(
             "/api/v1/auth/account/language", json={"preferred_lang": "de"}, headers=headers
         )
+    if route_id in _PASSKEY_REQUESTS:
+        method, path, body = _PASSKEY_REQUESTS[route_id]
+        return lambda i: client.request(
+            method, f"/api/v1/auth/passkeys{path}", json=body, headers=headers
+        )
     raise ValueError(f"unknown route_id {route_id!r}")
 
 
@@ -262,6 +293,11 @@ def _request_factory(client, route_id: str):
         # create_key: test_create_key_rate_limit_is_per_account_not_per_ip.
         ("list_keys", 200),
         ("set_language", 200),
+        ("list_passkeys", 200),
+        ("new_passkey_options", 400),  # a wrong password counts as well
+        ("add_passkey", 400),
+        ("rename_passkey", 404),
+        ("remove_passkey", 404),
     ],
 )
 def test_route_rate_limit_trips_after_n_requests(
@@ -535,6 +571,23 @@ def test_resend_verification_is_capped_per_day(
     limiter_clock.advance(24 * 60 * 60)
     res = client.post(_RESEND, headers=headers)
     assert res.status_code == 200, res.text
+
+
+@pytest.mark.parametrize("route_id", ["new_passkey_options", "add_passkey"])
+def test_adding_passkeys_is_capped_per_day(client, rate_limiter_enabled, limiter_clock, route_id):
+    """The route that asks for the password is a place to try some, and each
+    passkey stored sends a mail: twenty a day per account, however they are
+    spread over it."""
+    ask = _request_factory(client, route_id)
+    burst = N_PER_ROUTE[route_id]
+    for _ in range(PASSKEYS_PER_DAY // burst):
+        assert [ask(i).status_code for i in range(burst)] == [400] * burst
+        limiter_clock.advance(61)
+    for hours in (0, 1):
+        limiter_clock.advance(hours * 60 * 60)
+        assert ask(0).status_code == 429, f"after {hours} h"
+    limiter_clock.advance(23 * 60 * 60)
+    assert ask(0).status_code == 400
 
 
 # ══ 2. Exempt routes stay unthrottled even with the limiter ON ═══════════════
@@ -888,7 +941,7 @@ def test_docs_rate_limit_table_matches_app():
         )
 
 
-# ══ 9. IPv6: one budget per /64, and one per /48 on six routes ════════════════
+# ══ 9. IPv6: one budget per /64, and one per /48 on seven routes ══════════════
 
 # An IPv6 connection usually gets a whole /64 and can switch between its
 # addresses at will, so ``client_ip_key`` counts an IPv6 client per /64.
@@ -934,10 +987,10 @@ def test_failed_api_key_budget_is_shared_within_one_ipv6_64(sample_jpg, rate_lim
 
 
 # A connection with a larger block (a /56, a /48) holds many /64s, each with
-# its own budget. Where that pays — signing in, registering, finishing a
-# registration from its link, asking for a password reset, the contact and
-# cancellation forms — an IPv6 client also counts per /48: four times the
-# route's own budget, so four /64s of one /48 use it up.
+# its own budget. Where that pays — signing in with a password or a passkey,
+# registering, finishing a registration from its link, asking for a password
+# reset, the contact and cancellation forms — an IPv6 client also counts per
+# /48: four times the route's own budget, so four /64s of one /48 use it up.
 _SITE_64S = [f"2001:db8:5:{i:x}::1" for i in range(1, 6)]  # five /64s of 2001:db8:5::/48
 _OTHER_SITE = "2001:db8:6:1::1"
 _SITE_PASSWORD = "rl-site-password-1"
@@ -947,6 +1000,7 @@ _SITE_PASSWORD = "rl-site-password-1"
     ("path", "per_64", "per_48", "window", "answer"),
     [
         ("/api/v1/auth/login", 5, 20, "minute", 200),
+        ("/api/v1/auth/passkey-login", 5, 20, "minute", 400),
         ("/api/v1/auth/register", 5, 20, "minute", 409),
         ("/api/v1/auth/complete-registration", 5, 20, "minute", 409),
         ("/api/v1/auth/forgot-password", 3, 12, "minute", 200),
@@ -954,10 +1008,11 @@ _SITE_PASSWORD = "rl-site-password-1"
         ("/api/v1/billing/cancellation", 10, 40, "hour", 200),
     ],
 )
-def test_six_routes_also_count_an_ipv6_client_per_48(
+def test_seven_routes_also_count_an_ipv6_client_per_48(
     path, per_64, per_48, window, answer, rate_limiter_enabled
 ):
-    """Requests that cost little: signing in with the right password, signing
+    """Requests that cost little: signing in with the right password, or with a
+    passkey answer nobody asked for, signing
     up with a taken address or finishing from a link for one, a reset link
     for an address without an account, a contact message the honeypot drops,
     a cancellation it marks as spam. Four /64s use up their own budgets and
@@ -968,6 +1023,18 @@ def test_six_routes_also_count_an_ipv6_client_per_48(
     )
     body = {
         "/api/v1/auth/login": {"email": user.email, "password": _SITE_PASSWORD},
+        "/api/v1/auth/passkey-login": {
+            "state": "junk",
+            "credential": {
+                "rawId": "",
+                "response": {
+                    "clientDataJSON": "",
+                    "authenticatorData": "",
+                    "signature": "",
+                    "userHandle": "",
+                },
+            },
+        },
         "/api/v1/auth/register": {"email": user.email, "password": _SITE_PASSWORD},
         "/api/v1/auth/complete-registration": {
             "token": create_signup_token(user.email, "en"),

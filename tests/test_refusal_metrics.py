@@ -28,6 +28,7 @@ from sqlalchemy import select, text
 
 from app.api.routes import auth as auth_route
 from app.api.routes import cockpit as cockpit_route
+from app.api.routes import passkeys as passkeys_route
 from app.core import audit as audit_module
 from app.core import metrics as metrics_module
 from app.core.audit import AuditWriteError
@@ -258,23 +259,22 @@ def test_every_route_limit_is_counted_under_a_budget():
     assert not limiter._dynamic_route_limits, "count a dynamic limit as well"
 
 
-def test_the_card_of_refused_sign_ins_adds_up_every_budget_of_the_sign_in_route():
-    """The cockpit's card takes the sign-in route's own limits and the budget
-    per address, and its line names each of them: a limit added to the route
-    shows up there as well."""
+def test_the_card_of_refused_sign_ins_adds_up_every_budget_of_both_sign_in_routes():
+    """The cockpit's card takes the own limits of signing in with a password
+    and with a passkey, and the budget per address, and its line names each of
+    them: a limit added to one of the routes shows up there as well."""
     login = auth_route.login
-    limits = limiter._route_limits[f"{login.__module__}.{login.__name__}"]
-    budgets = {_BUDGET_OF_KEY_FUNC[limit.key_func] for limit in limits} | {RefusalBudget.ADDRESS}
-    assert cockpit_route._SIGN_IN_REFUSAL_KEYS == {
-        refusal_metric_key(login.__name__, budget): budget.value for budget in budgets
-    }
+    keys = {refusal_metric_key(login.__name__, RefusalBudget.ADDRESS): RefusalBudget.ADDRESS.value}
+    for route in (login, passkeys_route.passkey_login):
+        for limit in limiter._route_limits[f"{route.__module__}.{route.__name__}"]:
+            budget = _BUDGET_OF_KEY_FUNC[limit.key_func]
+            keys[refusal_metric_key(route.__name__, budget)] = budget.value
+    assert cockpit_route._SIGN_IN_REFUSAL_KEYS == keys
     listed = re.search(
         r"const budgets = \[(.*)\];", _COCKPIT_METRICS_JS.read_text(encoding="utf-8")
     )
     assert listed, "the card's budgets not found in cockpit-metrics.js"
-    assert set(re.findall(r"\['([a-z0-9-]+)',", listed.group(1))) == {
-        budget.value for budget in budgets
-    }
+    assert set(re.findall(r"\['([a-z0-9-]+)',", listed.group(1))) == set(keys.values())
 
 
 # ── The audit entry ───────────────────────────────────────────────────────────

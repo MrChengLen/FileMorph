@@ -6,7 +6,7 @@ Every limit is per route, set by an explicit ``@limiter.limit(...)`` on the
 route, and counted per client IP (an IPv6 client per /64 network, see
 ``ip_key``) — or per account on routes that need a signed-in user
 (``key_func=account_or_ip``); deleting the account counts per IP and per
-account on top. Six routes anyone can call also count an
+account on top. Seven routes anyone can call also count an
 IPv6 client per /48 network on top (``client_site_key``). No
 ``SlowAPIMiddleware`` is installed, so a route without a decorator is not
 limited at all — which is why there are no ``default_limits`` here: without
@@ -20,7 +20,7 @@ Every request a route's limit refuses, and every sign-in the budget per
 address refuses (app/core/login_budget.py), adds one to a per-day counter
 ``refused.<route>.<budget>`` in the anonymous usage counters
 (app/core/metrics.py): the route's name and which budget refused it, never
-an address, an IP or a key. The cockpit shows the sign-in route's.
+an address, an IP or a key. The cockpit shows those of the two sign-in routes.
 """
 
 import ipaddress
@@ -95,12 +95,13 @@ def client_site_key(request: Request) -> str:
 
     Counted per /64 alone, a client with a larger block gets one budget per
     /64 in it: 256 for a /56, 65,536 for a /48. Where that pays — signing
-    in, registering and finishing a registration from its link, a password
-    reset request, the contact and cancellation forms — the route adds a
-    limit per /48, with ``exempt_when=not_ipv6_client`` (any other client
-    counts per IP, as without it). Its decorator goes above the route's
-    own: slowapi checks the bottom one first and stops at the first
-    refusal, so a /64 past its own budget adds nothing to its site's count.
+    in with a password or a passkey, registering and finishing a
+    registration from its link, a password reset request, the contact and
+    cancellation forms — the route adds a limit per /48, with
+    ``exempt_when=not_ipv6_client`` (any other client counts per IP, as
+    without it). Its decorator goes above the route's own: slowapi checks
+    the bottom one first and stops at the first refusal, so a /64 past its
+    own budget adds nothing to its site's count.
     """
     return _ipv6_site(request) or client_ip_key(request)
 

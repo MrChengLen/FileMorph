@@ -73,7 +73,15 @@ def test_no_script_joins_markup_with_a_value(script):
 
 def test_the_account_menu_and_the_key_list_escape_their_values():
     auth = (JS / "auth.js").read_text(encoding="utf-8")
-    for value in ("initial", "user.email", "user.tier", "lDashboard", "lSignOut", "lSignIn"):
+    for value in (
+        "initial",
+        "user.email",
+        "user.tier",
+        "lDashboard",
+        "lPasskeys",
+        "lSignOut",
+        "lSignIn",
+    ):
         assert "${" + value + "}" not in auth, value
         assert "${escapeHtml(" + value + ")}" in auth, value
     keys = (JS / "dashboard.js").read_text(encoding="utf-8")

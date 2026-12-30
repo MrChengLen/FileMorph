@@ -20,14 +20,14 @@ Session ownership
 -----------------
 
 ``increment`` always opens its own ``AsyncSession`` from the global
-``AsyncSessionLocal`` factory and commits in isolation. That keeps the
-metrics write off the request transaction — a metrics-write failure cannot
-clobber a partially-built user transaction (and vice versa), and the
-metrics commit is not visible in the request span if the request later
-rolls back.
+``SideSessionLocal`` factory (a pool of its own, ``app/db/base.py``) and
+commits in isolation. That keeps the metrics write off the request
+transaction — a metrics-write failure cannot clobber a partially-built user
+transaction (and vice versa), and the metrics commit is not visible in the
+request span if the request later rolls back.
 
 Tests pass an explicit session via the ``db=`` kwarg (the in-memory
-SQLite engine isn't reachable through ``AsyncSessionLocal``); production
+SQLite engine isn't reachable through ``SideSessionLocal``); production
 callers must NOT pass ``db=`` — they go through the global factory.
 """
 
@@ -43,7 +43,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.db.base import AsyncSessionLocal
+from app.db.base import SideSessionLocal as AsyncSessionLocal
 from app.db.models import DailyMetric
 
 logger = logging.getLogger(__name__)

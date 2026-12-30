@@ -82,7 +82,7 @@
       </div>`;
   }
 
-  // The refused sign-ins card's line: the sign-in route's budgets, in this
+  // The refused sign-ins card's line: the sign-in routes' budgets, in this
   // order. Non-breaking spaces: the line breaks only between the budgets.
   function refusalNote(byBudget) {
     const budgets = [['address', _t('refusalBudgetEmail', 'email')], ['ip', 'IP'], ['ipv6-48', 'IPv6\u00a0/48']];

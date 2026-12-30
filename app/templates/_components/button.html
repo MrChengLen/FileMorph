@@ -1,4 +1,4 @@
-{# button(label=None, href=None, variant='primary', size='md', disabled=False, type='button', id=None, full_width=False, hidden=False, download=False, external=False)
+{# button(label=None, href=None, variant='primary', size='md', disabled=False, type='button', id=None, full_width=False, hidden=False, download=False, external=False, touch=False, attrs=None)
 
    The single source of truth for buttons. Renders <a> when href is
    set, else <button>.
@@ -26,11 +26,16 @@
    hidden   — start hidden with the `hidden` class (a script removes it).
    download — adds the download attribute to a link (a result file).
    external — a link that opens in a new tab (rel="noopener"), like chip.
+   touch    — at least 44 px high on a phone, 36 px from 640 px: for an sm
+              button that is tapped on a phone.
+   attrs    — extra data-* attributes as a dict (e.g. a part a script looks
+              up), rendered by data_attrs.html.
 
    Called with {% call %}, the body replaces `label` — for an icon next to
    the text, or a label span that a script rewrites.
 #}
-{% macro button(label=None, href=None, variant='primary', size='md', disabled=False, type='button', id=None, full_width=False, hidden=False, download=False, external=False) %}
+{% import "_components/data_attrs.html" as uda %}
+{% macro button(label=None, href=None, variant='primary', size='md', disabled=False, type='button', id=None, full_width=False, hidden=False, download=False, external=False, touch=False, attrs=None) %}
 {# Class composition uses {% if %} branches so every literal class is
    statically extractable by the Tailwind JIT scanner. Do not
    concatenate variant names into class strings. #}
@@ -39,6 +44,7 @@
 {%- elif size == 'lg' -%}{%- set size_cls = 'px-7 py-3.5 text-base' -%}
 {%- else -%}{%- set size_cls = 'px-6 py-3 text-base' -%}
 {%- endif -%}
+{%- if touch -%}{%- set size_cls = size_cls ~ ' min-h-11 sm:min-h-9' -%}{%- endif -%}
 {%- if variant == 'secondary' -%}
   {%- set variant_cls = 'border border-hairline text-ink hover:border-brand hover:text-ink' -%}
 {%- elif variant == 'ghost' -%}
@@ -59,7 +65,7 @@
    {% if download %}download{% endif %}
    data-component="button"
    data-variant="{{ variant }}"
-   data-size="{{ size }}">{% if caller is defined %}{{ caller() }}{% else %}{{ label or '' }}{% endif %}</a>
+   data-size="{{ size }}"{{ uda.data_attrs(attrs) }}>{% if caller is defined %}{{ caller() }}{% else %}{{ label or '' }}{% endif %}</a>
 {%- else -%}
 <button type="{{ type }}"
         class="{{ base }} {{ size_cls }} {{ variant_cls }} {{ width_cls }} {{ hidden_cls }}"
@@ -67,6 +73,6 @@
         {% if disabled %}disabled{% endif %}
         data-component="button"
         data-variant="{{ variant }}"
-        data-size="{{ size }}">{% if caller is defined %}{{ caller() }}{% else %}{{ label or '' }}{% endif %}</button>
+        data-size="{{ size }}"{{ uda.data_attrs(attrs) }}>{% if caller is defined %}{{ caller() }}{% else %}{{ label or '' }}{% endif %}</button>
 {%- endif -%}
 {% endmacro %}

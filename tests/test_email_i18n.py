@@ -36,6 +36,7 @@ _CTX = dict(
     link_url="http://localhost:8000/complete-registration#token=abc",
     login_url="http://localhost:8000/login",
     forgot_url="http://localhost:8000/forgot-password",
+    added_at="2027-01-08 10:00 UTC",
 )
 
 _ALL_STEMS = sorted(EMAIL_SUBJECTS)

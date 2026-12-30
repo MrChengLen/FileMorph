@@ -126,8 +126,9 @@
         {# Sign In only: registering is reachable from the login page, the
            pricing page and the developer teaser, not from the main navigation.
            Without accounts neither auth container renders, so auth.js has
-           nothing to fill. #}
-        <div id="nav-auth-desktop" class="hidden lg:flex items-center gap-3 text-sm">
+           nothing to fill. With data-passkeys, the account menu (both widths)
+           gets that entry. #}
+        <div id="nav-auth-desktop" class="hidden lg:flex items-center gap-3 text-sm"{% if passkeys_offered(request.url.hostname) %} data-passkeys="{{ _('Passkeys') }}"{% endif %}>
           <a href="{{ localized_url('/login', current_prefix) }}" class="text-sm text-ink-soft hover:text-ink-strong transition-colors">{{ _('Sign In') }}</a>
         </div>
         {% endif %}

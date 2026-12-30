@@ -8,8 +8,8 @@ but the wrong issuer/audience (e.g. minted by a sibling FileMorph
 deployment, or by another service that shares a leaked secret) is
 rejected before any business logic runs.
 
-These tests pin, across the five token types (access, refresh, reset,
-verify, signup):
+These tests pin, across the seven token types (access, refresh, reset,
+verify, signup, passkey_add, passkey_login):
 
 1. The minted token actually contains the configured ``iss`` / ``aud``.
 2. A token with a *wrong* ``aud`` is rejected (PyJWT raises
@@ -46,15 +46,22 @@ from app.core.tokens import (
     MAX_TOKEN_LENGTH,
     create_access_token,
     create_email_verify_token,
+    create_passkey_add_token,
+    create_passkey_login_token,
     create_password_reset_token,
     create_refresh_token,
     create_signup_token,
     decode_email_verify_token,
+    decode_passkey_add_token,
+    decode_passkey_login_token,
     decode_password_reset_token,
     decode_session_token,
     decode_signup_token,
     decode_token,
 )
+
+
+_MICROSECOND = timedelta(microseconds=1)
 
 
 def _decode_unverified(token: str) -> dict:
@@ -113,6 +120,18 @@ def test_signup_token_carries_iss_and_aud():
     assert claims["aud"] == settings.jwt_audience
 
 
+def test_passkey_add_token_carries_iss_and_aud():
+    claims = _decode_unverified(create_passkey_add_token("user-1", "phv-1", "challenge-1"))
+    assert claims["iss"] == settings.jwt_issuer
+    assert claims["aud"] == settings.jwt_audience
+
+
+def test_passkey_login_token_carries_iss_and_aud():
+    claims = _decode_unverified(create_passkey_login_token("challenge-1"))
+    assert claims["iss"] == settings.jwt_issuer
+    assert claims["aud"] == settings.jwt_audience
+
+
 # ── 2. Round-trip still works (regression guard) ─────────────────────────────
 
 
@@ -144,6 +163,22 @@ def test_signup_token_round_trips():
         "a@example.com",
         "de",
     )
+
+
+def test_passkey_add_token_round_trips():
+    token = create_passkey_add_token("user-42", "phv-xyz", "challenge-1")
+    assert decode_passkey_add_token(token, subject="user-42", phv="phv-xyz") == "challenge-1"
+
+
+def test_passkey_login_token_round_trips():
+    """The time of issue keeps its fraction: two sign-ins within one second
+    would otherwise look like one."""
+    before = datetime.now(timezone.utc)
+    challenge, issued_at = decode_passkey_login_token(create_passkey_login_token("challenge-1"))
+    after = datetime.now(timezone.utc)
+    assert challenge == "challenge-1"
+    # A float holds a time of today to a quarter of a microsecond.
+    assert before - _MICROSECOND <= issued_at <= after + _MICROSECOND
 
 
 # ── 3. Wrong audience is rejected ────────────────────────────────────────────
@@ -259,6 +294,18 @@ _DECODERS = [
         400,
         id="signup",
     ),
+    pytest.param(
+        {"type": "passkey_add", "chl": "challenge-1"},
+        partial(decode_passkey_add_token, subject="user-123", phv="phv-1"),
+        400,
+        id="passkey_add",
+    ),
+    pytest.param(
+        {"type": "passkey_login", "chl": "challenge-1", "iat": 1.5},
+        decode_passkey_login_token,
+        400,
+        id="passkey_login",
+    ),
 ]
 
 
@@ -294,6 +341,41 @@ def test_signup_decoder_needs_the_address_and_the_language(claims):
     token = _hand_mint({"iss": settings.jwt_issuer, "aud": settings.jwt_audience, **token_claims})
     with pytest.raises(HTTPException) as exc:
         decode_signup_token(token)
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        pytest.param({"sub": "user-456"}, id="another-account"),
+        pytest.param({"phv": "phv-2"}, id="another-password"),
+        pytest.param({"chl": None}, id="no-challenge"),
+        pytest.param({"chl": 1}, id="challenge-not-text"),
+    ],
+)
+def test_passkey_add_decoder_needs_the_account_its_password_and_the_challenge(claims):
+    token_claims = {"type": "passkey_add", "chl": "challenge-1", **claims}
+    token = _hand_mint({"iss": settings.jwt_issuer, "aud": settings.jwt_audience, **token_claims})
+    with pytest.raises(HTTPException) as exc:
+        decode_passkey_add_token(token, subject="user-123", phv="phv-1")
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        pytest.param({"chl": None}, id="no-challenge"),
+        pytest.param({"chl": 1}, id="challenge-not-text"),
+        pytest.param({"iat": None}, id="no-time"),
+        pytest.param({"iat": "1"}, id="time-not-a-number"),
+    ],
+)
+def test_passkey_login_decoder_needs_the_challenge_and_the_time(claims):
+    token_claims = {"type": "passkey_login", "chl": "challenge-1", "iat": 1.5, **claims}
+    token_claims = {k: v for k, v in token_claims.items() if v is not None}
+    token = _hand_mint({"iss": settings.jwt_issuer, "aud": settings.jwt_audience, **token_claims})
+    with pytest.raises(HTTPException) as exc:
+        decode_passkey_login_token(token)
     assert exc.value.status_code == 400
 
 

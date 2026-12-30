@@ -220,6 +220,7 @@ cascades. The relevant `ON DELETE` clauses live in
 |---|---|---|---|---|
 | `User` | (target row) | Hard delete | **Retained**, fields nulled selectively | Subject of erasure (free) / tax-restricted (paid). |
 | `ApiKey.user_id` | `ON DELETE CASCADE` | Auto-deleted | Application-level hard delete (no tax relevance) | API keys are 1:1 with the user and not invoice-relevant. |
+| `Passkey.user_id` | `ON DELETE CASCADE` | Deleted with the account, in the same transaction | Application-level hard delete (no tax relevance) | A way to sign in: useless without the account and not invoice-relevant. |
 | `FileJob.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Aggregate analytics value; without `user_id`, the row is not personal data. |
 | `UsageRecord.user_id` | `ON DELETE SET NULL` | Anonymized; row retained | Anonymized; row retained | Tier-metric continuity. Billing is a flat subscription fee per plan (prices on `/pricing`) — usage rows do not feed invoice line items, so anonymization is permissible even on paid accounts. |
 | `UsageRecord.api_key_id` | `ON DELETE SET NULL` | Anonymized via the `api_keys` cascade | Anonymized via the application-level ApiKey delete | Same reasoning, applied transitively. |
@@ -373,8 +374,8 @@ the original hard-delete path from § 4 runs unchanged.
 | `preferred_lang` | set to `NULL` | Not needed to match an invoice to a person. |
 | `subscription_status` | set to `NULL` | The subscription is cancelled first; its history stays with Stripe. |
 
-`ApiKey` rows are still removed at the application level
-(equivalent to the CASCADE the free path triggers — keys are not
+`ApiKey` and `Passkey` rows are still removed at the application
+level (equivalent to the CASCADE the free path triggers — neither is
 invoice-relevant). `FileJob`, `UsageRecord` and `AiUsageRecord`
 are still anonymized via `SET NULL` on `user_id`.
 
@@ -423,7 +424,7 @@ here so the purge job has something to act on.
   ephemerally and not stored (`RETENTION_HOURS=0`); their temp files
   are removed after each request.
 - `password_hash` — replaced with a sentinel as described.
-- `api_keys` — fully removed.
+- `api_keys` and `passkeys` — fully removed.
 - `FileJob.user_id`, `UsageRecord.user_id` and
   `AiUsageRecord.user_id` — `SET NULL`. The
   rows survive as anonymous aggregate data; without `user_id`
@@ -585,7 +586,7 @@ paid, see § 4 + § 5.B):
 1. **What happened, and when.** "Your FileMorph account
    (`<email>`) was deleted on `<ISO timestamp>`."
 2. **What was deleted / anonymized in both paths.**
-   - Login credentials (password) are erased.
+   - All login credentials are erased.
    - All API keys are removed.
    - Any active paid subscription is cancelled.
    - The conversion-job history is anonymized (account ID
@@ -716,7 +717,7 @@ Replacement:
 > lifetime of your account. You can delete your account at any
 > time through the dashboard's "Delete account" flow, or by
 > request to privacy@filemorph.io. On deletion we erase your
-> password hash and API keys, and cancel any active paid
+> password hash, passkeys and API keys, and cancel any active paid
 > subscription. Conversion-job records are anonymized — your
 > account ID is removed — and the resulting anonymous rows are
 > retained for aggregate service-quality analytics; under GDPR
@@ -749,7 +750,7 @@ Replacement:
 > from the dashboard ("Delete account" in the Danger zone). The
 > flow asks you to re-enter your email, password, and the word
 > `DELETE` before deletion proceeds. Deletion permanently erases
-> your password hash and API keys; cancels any active paid
+> your password hash, passkeys and API keys; cancels any active paid
 > subscription; and anonymizes your conversion-job history
 > (your account ID is stripped, the records are retained for
 > analytics). Stripe retains transaction records independently
@@ -782,8 +783,8 @@ directly.
    with the right password, the right `confirm_email`,
    `confirm_word="DELETE"`, and a valid bearer JWT returns `204`.
    The user has no `stripe_customer_id` and has never paid.
-   After the response, the `users` row is gone, all `api_keys`
-   rows for that user are gone, every related `file_jobs` row
+   After the response, the `users` row is gone, all `api_keys` and
+   `passkeys` rows for that user are gone, every related `file_jobs` row
    has `user_id=NULL`, and every related `usage` row has
    `user_id=NULL`.
 
@@ -846,7 +847,7 @@ directly.
     are unchanged; `is_active` is `false`; `password_hash`
     starts with the sentinel prefix `"DELETED:"`; `deleted_at`
     is set to a timestamp within the last few seconds; all
-    `api_keys` rows for that user are gone; related `file_jobs`,
+    `api_keys` and `passkeys` rows for that user are gone; related `file_jobs`,
     `usage` and `ai_usage` rows have `user_id=NULL`.
 
 14. **Login blocked after paid-path delete.** Posting the

@@ -3,6 +3,12 @@ function _t(key, fallback) {
   return (window.FM_I18N && window.FM_I18N[key]) || fallback;
 }
 
+// The signed-in session, for either way in: password or passkey.
+function storeTokens(data) {
+  localStorage.setItem('fm_access_token', data.access_token);
+  localStorage.setItem('fm_refresh_token', data.refresh_token);
+}
+
 async function doLogin() {
   const btn = document.getElementById('login-btn');
   // Enter again while signing in: one request, not two.
@@ -22,8 +28,7 @@ async function doLogin() {
     });
     if (res.ok) {
       const data = await res.json();
-      localStorage.setItem('fm_access_token', data.access_token);
-      localStorage.setItem('fm_refresh_token', data.refresh_token);
+      storeTokens(data);
       // Back restores this page from the back/forward cache: a button left
       // disabled there would make the guard above ignore every click and
       // Enter (openBillingPortal resets its button the same way).

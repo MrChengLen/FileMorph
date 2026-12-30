@@ -239,8 +239,8 @@ refers to and attaches to the counter-signed contract.
 ### 3.5 How are data-subject rights handled?
 
 - **Access (Art. 15):** by request to `privacy@filemorph.io`. The data
-  set is small — email, tier, usage records, audit events — and can be
-  exported as JSON.
+  set is small — email, tier, passkeys (name, when added and last used),
+  usage records, audit events — and can be exported as JSON.
 - **Rectification (Art. 16):** by request to `privacy@filemorph.io` — the
   dashboard has no email or password change; a password is changed
   through the reset email. Tier changes happen via the Stripe customer
@@ -252,9 +252,9 @@ refers to and attaches to the counter-signed contract.
     but never paid) → restricted delete (HGB §257 / AO §147,
     Art. 17(3)(b)): `email`, `stripe_customer_id`, `tier`, `created_at`
     retained for tax purposes; the rest is nulled, `password_hash` is
-    replaced with a sentinel, `deleted_at` is set; ApiKeys deleted,
-    FileJob / UsageRecord anonymised; Stripe subscriptions cancelled
-    first.
+    replaced with a sentinel, `deleted_at` is set; ApiKeys and Passkeys
+    deleted, FileJob / UsageRecord anonymised; Stripe subscriptions
+    cancelled first.
   Full design in [`docs/gdpr-account-deletion-design.md`](./gdpr-account-deletion-design.md).
 - **Portability (Art. 20):** the export above is JSON; nothing is held
   in a proprietary format.
@@ -320,6 +320,8 @@ and renews certificates automatically.
   provisioning.
 - **Passwords:** bcrypt with an adaptive cost factor —
   `app/core/auth.py`. Never reversible; never logged.
+- **Passkeys:** the public key only — `app/db/models.py`. It signs
+  nobody in; the private key never reaches the server.
 - **API keys:** SHA-256 hashes only — `app/core/security.py`. Raw key
   is shown once at creation and never logged.
 - **Audit log:** plain Postgres rows protected by an append-only
@@ -353,6 +355,7 @@ and renews certificates automatically.
 | API-key comparison | Key file: `hmac.compare_digest` (constant-time); per-user keys: lookup by SHA-256 hash | `app/core/security.py::validate_api_key`, `::find_active_api_key` |
 | Password hashing | bcrypt, adaptive cost | `app/core/auth.py::hash_password` |
 | Password verification | bcrypt `checkpw` | `app/core/auth.py::verify_password` |
+| Passkey signatures | ES256, EdDSA (Ed25519) or RS256; only public keys are stored | `app/core/passkeys.py` |
 | Session tokens | JWT HS256, 15-min access + 30-day refresh | `app/core/tokens.py::create_access_token` |
 | Audit-log integrity | SHA-256 hash chain | `app/core/audit.py` |
 | Output integrity | Streaming SHA-256, returned as `X-Output-SHA256` header and recorded in the audit-log payload | `app/core/audit.py`, `app/api/routes/convert.py`, `compress.py` |
@@ -368,7 +371,7 @@ and renews certificates automatically.
 
 ### 5.1 How are end-users authenticated?
 
-Two paths:
+Three paths:
 
 - **API key** (`X-API-Key` header) — single static key for Community
   Edition (`data/api_keys.json`), per-user keys for Cloud Edition.
@@ -376,6 +379,10 @@ Two paths:
   `hmac.compare_digest`, per-user keys by lookup of that hash.
 - **Email + password** (Cloud Edition) — bcrypt hash, short-lived JWT
   (15-min access / 30-day refresh).
+- **Passkey** (Cloud Edition, if a user adds one) — WebAuthn, with the
+  owner verified by the device; starts the same JWT session. Adding one
+  takes the password. See
+  [`security-overview.md` § Passkeys](./security-overview.md#passkeys-cloud-edition).
 
 Where the server sends mail, registering mails a sign-up link (JWT with
 the address in the `eml` claim, 24-hour TTL), and the account is created
@@ -387,7 +394,8 @@ in `get_current_user`; the verified-state flag is recorded on
 `users.email_verified_at` either way.
 
 Password reset uses a JWT + password-hash-version (`phv`) claim,
-30-minute TTL, single-use (current `phv` invalidates after reset).
+30-minute TTL, single-use (current `phv` invalidates after reset). It
+ends every session and removes every passkey of the account.
 
 ### 5.2 How are administrators authenticated?
 
@@ -407,7 +415,8 @@ concrete customer engagement.
 
 ### 5.4 What about MFA?
 
-End-user MFA is not currently bundled. Operators who require MFA front
+End-user MFA is not currently bundled: a passkey (5.1) stands beside the
+password and is not asked for on top of it. Operators who require MFA front
 the log-in path with a reverse-proxy MFA enforcer (Authelia, Cloudflare
 Access). The same applies to the administrative cockpit. Built-in MFA
 is on the roadmap.
@@ -515,11 +524,12 @@ Regression guards in `tests/test_security_headers.py` and
 
 - **Per-endpoint slowapi limits** — `app/core/rate_limit.py`. API
   endpoints have explicit limits, from 1 to 120 requests per minute
-  (the contact form: 5 per hour; a new verification email: also 5 per
-  day; deleting an account: also 5 per hour per account), counted per
-  client IP; the account endpoints (API keys,
+  (the contact form: 5 per hour; an online cancellation: 10 per hour;
+  a new verification email: also 5 per day; adding a passkey: also 20
+  per day; deleting an account: also 5 per hour per account), counted per
+  client IP; the account endpoints (API keys, passkeys,
   billing, email language, a new verification email) count per
-  signed-in account instead. Every limit, and the four endpoints
+  signed-in account instead. Every limit, and the five endpoints
   exempt on purpose, are listed in
   [`api-reference.md` § Rate Limiting](./api-reference.md#rate-limiting).
   Emails with an account link (registration, a new verification
@@ -527,10 +537,10 @@ Regression guards in `tests/test_security_headers.py` and
   counted under a keyed hash of the address
   (`app/core/mail_budget.py`). Failed sign-ins are capped at 10 per
   address in 15 minutes, counted the same way
-  (`app/core/login_budget.py`); sign-in, registration, finishing a
-  registration from its link, a password reset request and the
-  contact and cancellation forms also count an IPv6 client per /48
-  network.
+  (`app/core/login_budget.py`); sign-in (with a password or a
+  passkey), registration, finishing a registration from its link, a
+  password reset request and the contact and cancellation forms also
+  count an IPv6 client per /48 network.
   In-memory; effective for a single instance. Multi-instance
   deployments need an external store (Redis); on the backlog.
 - **Failed API keys** — rejected `X-API-Key` attempts have their own

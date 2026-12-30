@@ -59,8 +59,8 @@ users. Processing operations include:
 - Writing structured logs (no file content; only metadata: tier, format
   pair, byte counts, duration, success flag)
 - Recording audit events for account and billing actions (registration,
-  login, email verification, password reset, account deletion,
-  subscription changes), for admin changes in the cockpit and for
+  login, email verification, password reset, passkeys added or removed,
+  account deletion, subscription changes), for admin changes in the cockpit and for
   single-file conversions and compressions — not for API-key
   management, batch jobs, or the `/pdf/*` tools
 
@@ -77,8 +77,9 @@ or data sale.
 
 **Personal data:**
 - User identifiers: email address (registration), bcrypt password hash,
-  IP address (request logs only, rotated within 30 days), session JWT
-  identifiers
+  credential ID, public key and name of each passkey a user adds and
+  when it was added and last used, IP address (request logs only,
+  rotated within 30 days), session JWT identifiers
 - File contents during processing — deleted from memory and disk
   immediately after the converted output is returned (typical
   retention: seconds). A temp directory left behind, e.g. by a crashed

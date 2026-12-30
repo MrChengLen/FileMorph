@@ -68,8 +68,8 @@ docker compose up -d
 
 ## Method 2: Docker, Cloud Edition (user accounts + Stripe + cockpit)
 
-The Cloud-Edition features (registration, JWT login, billing, admin cockpit,
-audit log, daily metrics) need a Postgres database. The codebase ships a
+The Cloud-Edition features (registration, JWT login, passkeys, billing, admin
+cockpit, audit log, daily metrics) need a Postgres database. The codebase ships a
 Cloud overlay (`docker-compose.cloud.yml`) that adds the Postgres service
 and switches the app into Cloud mode. The entrypoint runs
 `alembic upgrade head` automatically on every Cloud-mode start.
@@ -93,7 +93,8 @@ Then edit `.env` and set:
 Optional but recommended for production:
 
 - `CORS_ORIGINS` — your public origin(s) the browser is allowed to call from
-- `APP_BASE_URL` — your public URL (used in email links and OG tags)
+- `APP_BASE_URL` — your public URL (used in email links and OG tags; users'
+  [passkeys](self-hosting.md#passkeys) work only there, and only with https)
 - `STRIPE_*` envs — if you want billing
 - `SMTP_*` envs — if you want password-reset / email-verification flows
   (see [`docs/email-setup.md`](email-setup.md) for a step-by-step walkthrough)
